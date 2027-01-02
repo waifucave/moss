@@ -1,15 +1,49 @@
 {
   "manifest": 1,
   "name": "Azure OpenAI",
-  "description": "Azure OpenAI's models, through its own adapter. Generated from the SDK's catalog; its host module is hand-written.",
+  "description": "Azure OpenAI's models, through its own adapter, and a voice to talk with for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
   "engines": {
     "moss": "^1.0.0"
+  },
+  "settings": {
+    "resource": {
+      "type": "string",
+      "title": "Azure resource name",
+      "description": "Enter the resource name, without the rest of the address.",
+      "required": true
+    },
+    "deployments": {
+      "type": "string",
+      "title": "Deployment names",
+      "description": "If the deployment differs from the model ID, enter model=deployment. Separate pairs with commas.",
+      "required": false
+    },
+    "apiVersion": {
+      "type": "string",
+      "title": "API version",
+      "description": "Leave blank for OpenAI v1. For a classic deployment, enter its API version.",
+      "required": false
+    },
+    "websocket": {
+      "type": "boolean",
+      "title": "Keep a connection open",
+      "description": "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one.",
+      "scope": "account",
+      "default": true
+    },
+    "wordsDeployment": {
+      "type": "string",
+      "title": "Deployment that writes down what you say",
+      "description": "Only to talk with GPT Realtime: the name of a transcription deployment in the same resource. Leave it empty to talk without your words being written down.",
+      "required": false
+    }
   },
   "host": {
     "entry": "host/index.ts",
     "runtime": "bun"
   },
   "capabilities": [
+    "network:${setting:resource}.openai.azure.com",
     "network:*.openai.azure.com",
     "network:*.cognitiveservices.azure.com"
   ],
@@ -30,6 +64,30 @@
           }
         ],
         "adapter": "adapter"
+      }
+    ],
+    "moss.voice.conversations": [
+      {
+        "id": "azure-openai",
+        "name": "Azure OpenAI",
+        "talk": "talk",
+        "ready": "ready",
+        "models": [
+          {
+            "id": "gpt-realtime-2.1",
+            "title": "GPT Realtime 2.1",
+            "words": "itself",
+            "detail": "$32 per million tokens heard, $64 spoken",
+            "help": "It talks by itself and hands work to the agent. What you say is written down only if you enter a deployment for it in this provider's settings. Billed by tokens on your own Azure account, at the price of a global deployment (as of 30 December 2026), beside what the agent costs. What writes your words down is billed beside it and not counted here."
+          },
+          {
+            "id": "gpt-realtime-2.1-mini",
+            "title": "GPT Realtime 2.1 mini",
+            "words": "itself",
+            "detail": "$10 per million tokens heard, $20 spoken",
+            "help": "It talks by itself and hands work to the agent. What you say is written down only if you enter a deployment for it in this provider's settings. Billed by tokens on your own Azure account, at the price of a global deployment (as of 30 December 2026), beside what the agent costs. What writes your words down is billed beside it and not counted here."
+          }
+        ]
       }
     ]
   }

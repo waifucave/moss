@@ -25,7 +25,7 @@ MOSS Code comes with a plugin for each of these agents. You install the agent it
 | Claude Code | Your `claude`, through a small adapter MOSS downloads once (below) |
 | Codex | Your `codex`, through a small adapter MOSS downloads once |
 | Gemini CLI | `gemini --acp` |
-| Antigravity CLI | `agy acp` |
+| Antigravity CLI | `agy acp --disable-telemetry` |
 | Cursor | `cursor-agent acp` |
 | Copilot | `copilot --acp` |
 | Devin | `devin acp`, and `devin acp --cloud` for Devin in the cloud |
@@ -151,7 +151,7 @@ Each session shows as much of the agent's work as you like. Choose **Transcript*
 - **Standard**: each group of steps is a line you can open.
 - **Every step**: all steps are open.
 
-The session keeps your choice.
+A [chat](#chats) has **Short** and **Every step**. The session keeps your choice.
 
 ## What changed
 
@@ -180,7 +180,7 @@ Click a block to write to that session without leaving the canvas, or open it in
 
 Each agent runs as its own program, with its own sign-in; MOSS doesn't wrap it in a sandbox of its own. It puts the agent in the permission mode of its own that fits the session's [level](/docs/approvals/#the-levels), and every permission the agent asks for goes through that level: answered at once where the level allows, read by MOSS's safety reviewer where it checks, otherwise shown to you as a card, the same cards MOSS shows for its bots.
 
-MOSS's own agent works as a bot does: from **Ask before risky actions** up its commands run as your own would, below that in [a sandbox](/docs/sandbox/). Another agent that has no sandbox on an environment, or one whose sandbox MOSS hasn't checked there, starts only after you OK it, on a card that says what that means.
+For coding sessions, from **Ask before risky actions** up, commands run as yours would. At lower levels they run in [a sandbox](/docs/sandbox/). Another agent that has no sandbox on an environment, or one whose sandbox MOSS hasn't checked there, starts only after you OK it, on a card that says what that means.
 
 ## Sessions that talk to each other
 
@@ -200,7 +200,7 @@ Any agent that speaks ACP can be added with a plugin: a folder with a `moss.json
 {
   "manifest": 1,
   "name": "OpenCode",
-  "description": "OpenCode CLI (`opencode acp`) as an agent bots can delegate to.",
+  "description": "OpenCode for your coding sessions, and for work your bots hand on.",
   "engines": { "moss": "^1.0.0" },
   "contributes": {
     "agentBackends": [

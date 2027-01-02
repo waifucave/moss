@@ -1,4 +1,5 @@
 import { windowWords } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import en from "../locales/en.json" with { type: "json" };
 
 const t = windowWords(en.strings);
@@ -25,6 +26,8 @@ export const S = {
   get talkNotOpened() { return t("moss.voice.talkNotOpened"); },
   get talkListening() { return t("moss.voice.talkListening"); },
   get talkHearing() { return t("moss.voice.talkHearing"); },
+  get talkWaitHold() { return t("moss.voice.talkWaitHold"); },
+  get talkWaitAgain() { return t("moss.voice.talkWaitAgain"); },
   get talkSlow() { return t("moss.voice.talkSlow"); },
   get talkInBox() { return t("moss.voice.talkInBox"); },
   get talkNothing() { return t("moss.voice.talkNothing"); },
@@ -43,7 +46,7 @@ export const S = {
   listensNot: ({ name, why }: { name: string; why?: string }) => {
     const reason = why ?? t("moss.voice.unset");
     if (reason.startsWith(`${name} `)) return t("moss.voice.reason", { reason });
-    return t(reason.startsWith("set to ") ? "moss.voice.is" : "moss.voice.why", { name, reason });
+    return t(reason.startsWith("set to ") ? "moss.voice.is" : "moss.voice.why", { name: saidWords(name), reason: saidWords(reason) });
   },
   get listensKey() { return t("moss.voice.listensKey"); },
   get talks() { return t("moss.voice.talks"); },

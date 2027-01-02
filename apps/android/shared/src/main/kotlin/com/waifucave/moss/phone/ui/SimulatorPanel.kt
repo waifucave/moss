@@ -35,13 +35,17 @@ internal fun SimulatorPanel(client: EngineClient, row: SessionRow, close: () -> 
     var selected by remember(row.id) { mutableStateOf<RunningDevice?>(null) }
     var revision by remember { mutableIntStateOf(0) }
     val device = selected
-    Column(Modifier.fillMaxSize().background(MossTheme.colors.background).safeDrawingPadding().imePadding()) {
+    val beside = LocalPanelColumn.current != null
+    val tab = com.waifucave.moss.phone.vm.PanelTab.Own(com.waifucave.moss.phone.model.CodePage.Simulator)
+    Column(if (beside) Modifier.fillMaxSize() else Modifier.fillMaxSize().background(MossTheme.colors.background).safeDrawingPadding().imePadding()) {
+        if (beside) PanelHead(tab, close)
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (device != null) TextButton({ selected = null }) { Text(phoneText("Back")) }
-            Text(device?.name ?: phoneText("Device preview"), Modifier.weight(1f), style = MossType.title, color = MossTheme.colors.text)
+            Text(device?.name ?: if (beside) "" else phoneText("Device preview"), Modifier.weight(1f), style = MossType.title, color = MossTheme.colors.text)
             if (device == null) TextButton({ revision++ }) { Text(phoneText("Refresh")) }
-            TextButton(close) { Text(phoneText("Done")) }
+            if (!beside) TextButton(close) { Text(phoneText("Done")) }
         }
+        if (!beside) PanelTabs(tab, Modifier.padding(horizontal = 12.dp))
         if (device == null) CodeRead(row.id to revision, {
             client.host(HostRequest("session.simulators", JSONObject().put("id", row.id)) { reply, visible ->
                 val devices = reply.getJSONArray("devices")

@@ -79,6 +79,7 @@ const TYPED = {
       { value: "m3", title: "M3 · Anthropic", detail: "$4 in · $20 out / 1M tokens" },
       { value: "m4", title: "M4 · Anthropic", off: "M4 isn't available with “Only in Europe”. Change where Claude runs." },
     ],
+    more: true,
   }),
   "settings.set": resultOf("settings.set", {
     applied: true,

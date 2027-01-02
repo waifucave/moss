@@ -9,7 +9,6 @@ import { botApprovalCheck } from "../../approvals/bot-check";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { agentToolJudge } from "../plugin-reach";
 import { NO_PLUGIN_TOOLS, type AgentSessionFacts, type BridgeToolSource } from "../bridge/tools";
-import { ExchangeDepths, EXCHANGE_DEPTH_LIMIT } from "../../sessions/exchange-depth";
 import { waitFor, World } from "./world";
 
 setDefaultTimeout(60_000);
@@ -23,11 +22,11 @@ const FACTS: AgentSessionFacts = { id: "agent_x", kind: "agent", backend: "fake"
 const CTX = { computer: "Studio", origin: "user", bot: "alpha", session: FACTS } as const;
 
 /** The judge over the real broker and the real approval check, with the levels given by computer and where `to` lands. */
-function judgeAt(levels: Record<string, Level>, target: { own: boolean; computer: string }) {
+function judgeAt(levels: Record<string, Level>, target: { own: boolean; computer: string; plugin?: { id: string; name: string } }) {
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: (c) => levels[c] ?? "read-only" });
   const check = botApprovalCheck(broker, {
     hostTools: () => ["SendMessage"], levelOf: (c) => levels[c],
-    messageTarget: (_ctx, to) => ({ session: to, own: target.own, computer: target.computer, label: "the session" }),
+    messageTarget: (_ctx, to) => ({ session: to, own: target.own, computer: target.computer, label: "the session", ...(target.plugin === undefined ? {} : { plugin: target.plugin }) }),
   });
   const judge = agentToolJudge(check);
   const asked = (): Promise<"card" | "none"> => new Promise((resolve) => { const off = broker.watch((e) => { if (e.type === "requested") { off(); resolve("card"); } }); setTimeout(() => { off?.(); resolve("none"); }, 150); });
@@ -42,6 +41,22 @@ describe("a bot's agent's SendMessage by the environment's level", () => {
       expect(broker.pending()).toEqual([]);
     }
   });
+
+  for (const [level, expected] of [["read-only", "refused"], ["ask", "card"], ["automatic", "allowed"]] as const) {
+    test(`to an address a plugin added at ${level}: ${expected}, as that plugin's tool is, and the card names the plugin`, async () => {
+      const j = judgeAt({ Studio: level }, { own: false, computer: "Studio", plugin: { id: "letters", name: "Letters" } });
+      const cards: string[] = [], off = j.broker.watch((e) => { if (e.type === "requested") cards.push(JSON.stringify(e.card)); });
+      const asked = j.asked(), verdict = j.send();
+      if (expected === "card") {
+        expect(await asked).toBe("card");
+        off();
+        expect(cards[0]).toContain("SendMessage through letters");
+        expect(cards[0]).toContain("send this message through a plugin");
+        j.broker.cancelSession(FACTS.id);
+      }
+      expect((await verdict).allowed).toBe(expected === "allowed");
+    });
+  }
 
   for (const [level, expected] of [["read-only", "refused"], ["ask", "card"], ["ask-risky", "allowed"], ["accept-edits", "allowed"], ["automatic", "allowed"]] as const) {
     test(`to the bot's own session at ${level}: ${expected}`, async () => {
@@ -113,18 +128,6 @@ describe("the manager asks for a bot's agent's message, at the target the rule r
     const err = await w.manager.bridgeHandlers().sendMessage(sessionId, { text: "progress" }).catch((e: unknown) => e as Error);
     expect((err as Error).message).toContain("approvals aren't running");
     expect(w.parentInputs("agent").length).toBe(before);
-  });
-
-  test("an agent a bot starts begins at the starting session's depth + 1, never at a fresh 0, and never past the limit", async () => {
-    for (const [at, begins] of [[0, 1], [3, 4], [EXCHANGE_DEPTH_LIMIT - 1, EXCHANGE_DEPTH_LIMIT], [EXCHANGE_DEPTH_LIMIT, EXCHANGE_DEPTH_LIMIT]] as const) {
-      const depths = new ExchangeDepths();
-      depths.turnStarted("s_alpha", { from: "session", session: "s_other", text: "x", depth: at });
-      const w = (world = new World({ script: [[{ say: "ok" }]], depths }));
-      const { sessionId } = await w.manager.start({ caller: BOT, backend: "fake", prompt: "Go.", root: "home/Studio/project1" });
-      const first = w.host.history(sessionId).find((r) => r.type === "input");
-      expect([at, first?.type === "input" ? (first.input as { depth?: number }).depth : undefined]).toEqual([at, begins]);
-      await world.close();
-    }
   });
 
   test("a coding session the person started is not asked", async () => {

@@ -8,25 +8,23 @@ user decides by what the sealed frames say, and only a press the app saw itself,
 
 | You want | You do | You need |
 |---|---|---|
-| Make the card look like your bot | put `card.*` tokens in your bot's tab theme | nothing: a theme is data |
-| Put your bot's card where your page wants it | place it with `<Card>` from `@waifucave/moss-plugin-sdk/ui` | `approvals` in the manifest's `capabilities` |
+| Give the cards your look | put `card.*` tokens in a theme the user picks | nothing: a theme is data |
+| Put a card of your own tools where your page wants it | place it with `<Card>` from `@waifucave/moss-plugin-sdk/ui` | `approvals` in the manifest's `capabilities` |
 | Know which cards wait (ids, places, options, never text) | `useApprovals()`, or `api.approvals.pending()` / `api.approvals.watch(fn)` in a component | `approvals` |
-| Know about, and place, every card (a plugin's OK, a change from Settings, any bot's), not only your own bot's | the same calls | `approvals` and `approvals.all` (its OK card says it shows all the user's cards) |
+| Know about, and place, every card (a plugin's OK, a change from Settings, any bot's), not only your own tools' | the same calls | `approvals` and `approvals.all` (its OK card says it shows all the user's cards) |
 | Send text it chooses as the user (to any bot, session or `pill.target`) on any real click or key press in its window, or once within 30 s after a press it held and released there (hold-to-talk) | `useUserSend()` | `user.send` (its OK card says so; a warning) |
-| Draw the pending cards in a surface of your own while MOSS's window is not in front | `window.cards: true` on your `app.surface` entry | `approvals` and `approvals.all` |
 
 ### 1. Styling: the `card.*` tokens
 
-While your bot's tab shows, a card of that bot's conversation wears your tab's `card.*` tokens. The names are these (all in the theme schema, with defaults
-for both appearances):
+A card wears the `card.*` tokens of the part that shows it, and a theme the user picked sets them. The names are these (all in the theme schema, with
+defaults for both appearances):
 
 `card.background`, `card.text`, `card.muted`, `card.rim`, `card.radius`, `card.padding`, `card.approve.background`, `card.approve.text`,
 `card.deny.background`, `card.deny.text`, `card.button.radius`, `card.font.family`, `card.font.size`.
 
-Alpha's `plugins/alpha/tab/theme.json` is a worked set (ink on cream by day, gold on navy by night). Sealed frames take only these names: any other token
-is ignored, so a theme cannot restyle the words into something unreadable by another route.
+Sealed frames take only these names: any other token is ignored, so a theme cannot restyle the words into something unreadable by another route.
 
-The island and the pill (the app's own surfaces) wear the app's `island.*` and `pill.*` tokens, not a bot's. A card shown there looks like the app's.
+The pill (the app's own surface) wears the app's `pill.*` tokens. A card shown there looks like the app's.
 
 ### 2. Placing: the card kit
 
@@ -34,7 +32,7 @@ The island and the pill (the app's own surfaces) wear the app's `island.*` and `
 import { Card, useApprovals } from "@waifucave/moss-plugin-sdk/ui";
 
 export function SideCard() {
-  const { cards } = useApprovals();            // this plugin's own bot's pending cards, as ids and places
+  const { cards } = useApprovals();            // the pending cards your own tools' calls raised, as ids and places
   const mine = cards.find((c) => c.kind === "tool");
   if (mine === undefined) return null;
   return (
@@ -58,9 +56,9 @@ You place frames and size the boxes around them; you cannot read, change, screen
 
 ### Whose cards you hear and place
 
-A plugin hears and places only the cards **of its own bots** (a bot's id is `<plugin>` or `<plugin>/<name>`; the top-level id decides). The core sends
-`card_pending` to your plugin only for those, `card.pending` lists only those, and the app refuses to place a frame of any other card, including the
-user's own sessions' and a plugin's OK card. The bundled `moss` tree (the shell, the island, the pill) hears all of them.
+With `approvals` alone, a plugin hears and places only the cards **a call to one of its own tools raised**, in any session or bot's turn. The core sends
+`card_pending` to your plugin only for those, `card.pending` lists only those, and the app refuses to place a frame of any other card: one a core tool
+raised, another plugin's, a plugin's OK or a change from Settings. With `approvals.all` as well, it hears and places every card.
 
 ## When an answer counts
 
@@ -81,12 +79,12 @@ per card. It is the app's, and a plugin cannot style or suppress it.
 
 ## Which cards you can place
 
-| Card | Carries a session | Where it can be placed |
-|---|---|---|
-| A session's card: a tool call (including RequestAccess), an agent's permission or unsandboxed start | yes | the conversation, a part of the bot's own tab (your page, a side area), the island, the pill, the fallback |
-| A plugin's OK, a bot's provider consent, a change from Settings, a confirm | no | the island, the pill, the fallback (and the bundled tree's parts) |
+| Card | Where it can be placed |
+|---|---|
+| A call to one of your own tools | a part of yours, with `approvals` |
+| Any other: another tool's call, an agent's permission, a plugin's OK, a change from Settings, a confirm | a part of yours, with `approvals` and `approvals.all` |
 
-A card with no session or no bot reaches the bundled `moss` tree alone: a third-party plugin is never offered it.
+MOSS Code's own conversation, the pill and the fallback show cards too.
 
 ## Questions are not cards
 

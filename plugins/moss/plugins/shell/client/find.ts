@@ -1,4 +1,5 @@
 import { windowText } from "./window-text";
+import { plainWords as plain, searchWords as wordsOf } from "@waifucave/moss-plugin-sdk/plain";
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // What the search window finds, and in what order: pure, so 1,000 sessions are narrowed while the person types and a test can say how long it takes.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
@@ -35,9 +36,7 @@ export interface SaidHit {
   text: string;
 }
 
-/** Small letters, accents off (a plain text has none to take off). */
-export const plain = (text: string): string => (/^[\x00-\x7f]*$/.test(text) ? text : text.normalize("NFD").replace(/\p{M}+/gu, "")).toLowerCase();
-export const wordsOf = (query: string): string[] => plain(query).split(/\s+/).filter((w) => w !== "");
+export { wordsOf };
 
 const read = new WeakMap<Thing, { title: string; rest: string }>();
 const textOf = (t: Thing) => {
@@ -117,7 +116,7 @@ const RECENTS = 8, FIRST_ACTIONS = 6;
 
 /** A row: a thing, and the words said in it that were found where its title doesn't hold them. */
 export interface Row<T extends Thing> { thing: T; said?: SaidHit }
-export interface Group<T extends Thing> { kind: FoundKind | "recent"; rows: Row<T>[] }
+export interface Group<T extends Thing> { kind: FoundKind | "recent"; rows: Row<T>[]; limited?: true }
 
 /** The groups the window draws, the one with the best find first; with nothing typed the latest and what is done most, or, `narrowed` by a filter, all it keeps. `said` joins the sessions: one its title found keeps its row. */
 export function groupsOf<T extends Thing>(everything: readonly T[], query: string, only: FoundKind | undefined, said: readonly SaidHit[] = [], narrowed = false): Group<T>[] {
@@ -128,7 +127,7 @@ export function groupsOf<T extends Thing>(everything: readonly T[], query: strin
     const actions = things.filter((t) => t.kind === "action").slice(0, FIRST_ACTIONS);
     return [{ kind: "recent" as const, rows: latest.map((thing) => ({ thing })) }, { kind: "action" as const, rows: actions.map((thing) => ({ thing })) }].filter((g) => g.rows.length > 0);
   }
-  const groups: { kind: FoundKind; rows: Row<T>[]; best: number }[] = [];
+  const groups: (Group<T> & { kind: FoundKind; best: number })[] = [];
   for (const kind of KINDS) {
     if (only !== undefined && only !== kind) continue;
     const max = only !== undefined || (narrowed && !typed) ? ROWS_MAX : SHOWN[kind];
@@ -140,7 +139,7 @@ export function groupsOf<T extends Thing>(everything: readonly T[], query: strin
       const byId = new Map(everything.filter((t) => t.kind === kind).map((t) => [t.id, t] as const));
       for (const s of said) { const thing = byId.get(s.session); if (thing !== undefined && !have.has(s.session)) { have.add(s.session); rows.push({ thing, said: s }); } }
     }
-    if (rows.length > 0) groups.push({ kind, rows: rows.slice(0, max), best: found[0]?.fit ?? 0.5 });
+    if (rows.length > 0) groups.push({ kind, rows: rows.slice(0, max), ...(rows.length > max ? { limited: true } : {}), best: found[0]?.fit ?? 0.5 });
   }
   return typed ? groups.sort((a, b) => b.best - a.best || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind)).map(({ best: _, ...g }) => g) : groups.map(({ best: _, ...g }) => g);
 }

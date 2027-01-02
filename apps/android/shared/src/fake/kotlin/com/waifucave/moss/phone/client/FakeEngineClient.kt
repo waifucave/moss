@@ -22,10 +22,16 @@ class FakeEngineClient(
 ) : EngineClient {
     var voice: PhoneTalk? = null
     override suspend fun phoneTalk() = voice
+    /** The MOSS version the environment says it has. */
+    var environmentRuns: String? = null
+    override suspend fun environmentVersion() = environmentRuns
     override val code = FakeCodeTools().also { tools ->
         tools.createInLibrary = ::makeLibraryFile
-        tools.privateStart = { computer, model, effort -> startSession(StartRequest("moss-code", computer, "", model, effort, chat = true)) }
+        // (As an environment does: no list has it, and no event tells of it.)
+        tools.privateStart = { _, _, _ -> "private-${++privateChats}".also { conversations[it] = mutableListOf() } }
         tools.privateClose = { id -> removePrivate(id) }
+        // What the newest MOSS lets a phone do besides.
+        if (scenario == Scenario.work) tools.controls.value = tools.controls.value.let { it.copy(features = it.features + setOf("settingsFile", "account", "otherAgents", "onePicks", "pluginPanels")) }
     }
     enum class Scenario {
         /** Paired; a bot asks to set up GitHub, whose token is still missing, or kept already. */
@@ -79,8 +85,11 @@ class FakeEngineClient(
         botLimit,
         /** Paired; the one card waiting is the provider-consent card, whose provider is only in its `host` field. */
         providerConsent,
+        /** A plugin was installed from a terminal: its card is no bot's and no session's. */
+        looseCard,
         /** Paired; the one card waiting is the engine's with no internet. */
         noInternet,
+        pictureCard,
         /** Paired; Alpha asks to start a coding agent on another environment, as an older engine sends that card. */
         startAgentOld,
         /** The same, from an engine that says the card in words. */
@@ -98,7 +107,7 @@ class FakeEngineClient(
         /** Paired; Alpha asks to use an app: the small card; and all three such cards (an app, one that can run commands, the mouse and keyboard). */
         appAccess,
         appAccessAll,
-        unlockScreen, unlockKept, unlockWrong,
+        unlockScreen, unlockKept, unlockWrong, macosAsks, macosStays,
         /** What a bot proposes to connect: one in its conversation, and all of them. */
         connect,
         connectAll,
@@ -112,6 +121,8 @@ class FakeEngineClient(
         codeQuestionsOver,
         /** A coding session that plans: its finished plan waits, one is over. */
         codePlan,
+        /** The agent of the coding session c1 left a card as its turn ended: a question with two answers; the same in Japanese, with four. */
+        closingCard, closingCardJa,
         /** Paired; Luna asks a call of two questions, answered together. */
         severalQuestions,
         /** Paired; the one card waiting is a plugin's OK card with a checkbox per child plugin. */
@@ -124,6 +135,8 @@ class FakeEngineClient(
         browserTab,
         /** Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape. */
         screenShare,
+        /** Paired; Ember and the coding session c2 use the computer. */
+        computer,
         /** Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined. */
         approvals,
         /** Paired; every warning a bot's chat can hold, one of each kind, at the foot of Alpha's conversation. */
@@ -190,6 +203,7 @@ class FakeEngineClient(
 
     private var paired: PairedComputer?
     private var botList = SampleData.bots.toMutableList()
+    private val archivedBots = mutableMapOf<String, Pair<Bot, BotSummary?>>()
     private var summaryList = SampleData.summaries.toMutableList()
     private val conversations = mutableMapOf<String, MutableList<ChatMessage>>()
     private val sessionList = SampleData.sessions.toMutableList()
@@ -205,7 +219,10 @@ class FakeEngineClient(
         choices = listOf("always" to "Always allow", "ask" to "Ask", "refuse" to "Refuse").map { (value, words) -> SettingChoice(SettingValue.Text(value), words) },
         value = SettingValue.Text(answer), change = SettingChange.yes)
     private var settingsEnvironments = SampleData.settingsEnvironments.map { env ->
-        if (scenario != Scenario.quiet || !env.isSelf) env else env.copy(entries = env.entries + listOf(
+        if (scenario == Scenario.work && env.isSelf) env.copy(entries = env.entries + SettingsEntry("talks.enabled", "coding", "Talk with your agents",
+            "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it.",
+            apps = listOf("moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes, asOf = SampleData.ago(10)))
+        else if (scenario != Scenario.quiet || !env.isSelf) env else env.copy(entries = env.entries + listOf(
             SettingsEntry("plugin:moss/shell.appearance.shard", "appearance", "Shard", apps = listOf("moss-code"), kind = "text",
                 value = SettingValue.Text("session-5"), belongs = SettingBelongs.Person, change = SettingChange.yes),
             SettingsEntry("bot:alpha.name", "bot:alpha", "Alpha: name", apps = listOf("moss"), kind = "text",
@@ -214,11 +231,15 @@ class FakeEngineClient(
             trait("color", "coral", "mint", "gold", "violet", "ink"),
             trait("eyes", "round", "tall", "dot", "calm", "capsule"),
             trait("temper", "steady", "restless", "slow", "bright"),
+            trait("speed", "standard", "fast"),
+            trait("effort", "default", "low", "high"),
             trait("material", "flat", "glow", "clay", "glass", "fold"),
             SettingsEntry("bot:alpha.model", "bot:alpha", "Alpha: model", apps = listOf("moss"), kind = "state",
                 value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha")),
-            SettingsEntry("bot:alpha.ownWork", "bot:alpha", "Alpha: starts things by itself", "Its own first words, and a look a few times a day for something useful to do.",
+            SettingsEntry("bot:alpha.ownWork", "bot:alpha", "Alpha: sets routines by itself", "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made with no message from you wait.",
                 apps = listOf("moss"), kind = "toggle", value = SettingValue.Bool(true), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
+            SettingsEntry("bot:alpha.lan", "bot:alpha", "Alpha: local network", "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.",
+                apps = listOf("moss"), kind = "toggle", value = SettingValue.Bool(false), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             field("weather.units", "Units", "choice", SettingValue.Text("metric"), choices = listOf(SettingChoice(SettingValue.Text("metric"), "Metric"), SettingChoice(SettingValue.Text("imperial"), "Imperial"))),
             field("weather.homeTown", "homeTown", "text", SettingValue.Text("Lisbon")),
             // It decides what the plugin reaches: the engine asks on its card.
@@ -233,14 +254,32 @@ class FakeEngineClient(
                 apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
             SettingsEntry("computer.attachedPointer", "opensky", "Show a pointer in attached apps",
                 apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
+            SettingsEntry("browser.proxy", "opensky", "Proxy for MOSS's browser", "How the pages of the built-in browser reach the internet. Pages that are open take a change at once. Your local network is always reached directly.",
+                apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Text("explicit"), change = SettingChange.yes,
+                choices = listOf(SettingChoice(SettingValue.Text("off"), "No proxy"), SettingChoice(SettingValue.Text("system"), "This system's proxy"), SettingChoice(SettingValue.Text("explicit"), "Your own address"))),
+            SettingsEntry("browser.proxyAddress", "opensky", "Your proxy's address", "Like http://192.168.1.5:3128 or socks5://proxy.example:1080. Saving an address turns it on. Empty: none.",
+                apps = listOf("moss", "moss-code"), kind = "text", value = SettingValue.Text("http://192.168.1.5:3128"), change = SettingChange.yes),
             SettingsEntry("opensky:connect", "opensky", "Connect Chrome", apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
             SettingsEntry("opensky:connect.state", "opensky", "OpenSky for Chrome", apps = listOf("moss", "moss-code"), kind = "state", value = SettingValue.Text("Connected")),
+            SettingsEntry("opensky:unlock.who", "opensky", "May unlock this Mac",
+                "You chose Always allow on their card. They unlock Studio without asking you, and it is locked again when they are done. When you remove the last one, the password is deleted too.",
+                apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Text("who"), change = SettingChange.yes,
+                choices = listOf("who" to "Juniper, Notes", "bot:juniper" to "Remove Juniper", "session:s_notes" to "Remove Notes").map { (value, words) -> SettingChoice(SettingValue.Text(value), words) }),
+            SettingsEntry("opensky:question.who", "opensky", "May answer macOS",
+                "You chose Always allow on their card. They answer macOS's questions on Studio without asking you: MOSS can then open programs and give them access to this Mac. Passwords stay yours.",
+                apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Text("who"), change = SettingChange.yes,
+                choices = listOf("who" to "Juniper", "bot:juniper" to "Remove Juniper").map { (value, words) -> SettingChoice(SettingValue.Text(value), words) }),
+            SettingsEntry("opensky:unlock", "opensky", "Password to unlock this Mac", "Kept on Studio alone. MOSS types it at the lock screen only for a bot or session you chose Always allow for.",
+                apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Text("kept"), change = SettingChange.yes,
+                choices = listOf(SettingChoice(SettingValue.Text("kept"), "Kept"), SettingChoice(SettingValue.Text("removed"), "Delete"))),
             app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"), app("com.example.notebook", "Notebook", "always"), app("com.example.shell", "Shell", "refuse"),
             SettingsEntry("tools:moss/web", "tools", "Web", apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Null, belongs = SettingBelongs.Person, change = SettingChange.yes)))
     }.toMutableList()
     var offersSettingsList: Boolean = scenario != Scenario.olderSettings
     var refuseNextSetting: String? = null
     val settingsSetCalls = mutableListOf<SettingsSetCall>()
+    /** The lists that aren't all there is. */
+    val openLists = mutableSetOf<String>()
     val settingsChoicesCalls = mutableListOf<Pair<String, String>>()
     private val waiting = mutableMapOf<String, MutableList<MessageBox.Waiting>>()
     private val statusLines = linkedMapOf<String, String>()
@@ -300,7 +339,11 @@ class FakeEngineClient(
             Scenario.branches -> {
                 cardList = mutableListOf()
                 sessionList.clear(); sessionList.addAll(SampleData.sessions.map { it.copy(needsYou = null, waiting = null) })
-                for (id in listOf("c2", "c3", "c5", "c6")) conversations[id] = SampleData.sessionMessages("c2").mapIndexed { i, m -> m.copy(id = "$id#${i * 3 + 1}") }.toMutableList()
+                for (id in listOf("c2", "c3", "c5", "c6")) conversations[id] = SampleData.sessionMessages("c2").flatMapIndexed { i, m ->
+                    // Its turn begins behind the person's message, as an environment says it.
+                    val said = m.copy(id = "$id#${i * 3 + 1}")
+                    if (said.role == MessageRole.user) listOf(said, quietLine(QuietLine.Began, "$id#${i * 3 + 2}", said.at)) else listOf(said)
+                }.toMutableList()
                 conversations["c4"] = mutableListOf()
             }
             Scenario.newReplies, Scenario.newRepliesDone -> {
@@ -337,6 +380,16 @@ class FakeEngineClient(
                     ChatMessage("side2-2", MessageRole.agent, "The four words come from the other device, so the test has to wait until they are there.", clock() - 1_300_000))
             }
             Scenario.quiet -> cardList = mutableListOf()
+            Scenario.computer -> {
+                cardList = mutableListOf()
+                sessionList.replaceAll { if (it.id == "c2") it.copy(needsYou = null) else it }
+                statusLines["s_ember"] = "Ember is using the computer"
+                statusLines["c2"] = "Using the computer"
+                conversations["s_ember"] = mutableListOf(ChatMessage("u1", MessageRole.user, "Book me the 9:40 to the coast on Friday, two seats together, and put it in my notes.", SampleData.ago(60)),
+                    ChatMessage("u2", MessageRole.bot, "On it. I'll use the browser for the seats.", SampleData.ago(40)))
+                conversations["c2"] = mutableListOf(ChatMessage("c2#1", MessageRole.user, "Open the booking page and check that two seats can be picked.", SampleData.ago(60)),
+                    ChatMessage("c2#2", MessageRole.agent, "I'll open it in the browser and go through it like a visitor would.", SampleData.ago(40)))
+            }
             Scenario.work -> {
                 cardList = mutableListOf()
                 sessionList.replaceAll { if (it.id == "c3") it.copy(title = "Check the folder picker", backend = "moss-code") else it }
@@ -367,7 +420,9 @@ class FakeEngineClient(
                 botList = mutableListOf(); summaryList = mutableListOf(); sessionList.clear(); cardList = mutableListOf()
             }
             Scenario.providerConsent -> cardList = mutableListOf(SampleData.providerConsentCard)
+            Scenario.looseCard -> cardList = mutableListOf(SampleData.looseCard)
             Scenario.noInternet -> cardList = mutableListOf(SampleData.noInternetCard)
+            Scenario.pictureCard -> cardList = mutableListOf(SampleData.pictureCard)
             Scenario.startAgentOld -> cardList = mutableListOf(SampleData.startAgentOldCard)
             Scenario.startAgent -> cardList = mutableListOf(SampleData.startAgentCard)
             Scenario.startAgentModel -> cardList = mutableListOf(SampleData.startAgentModelCard)
@@ -379,8 +434,10 @@ class FakeEngineClient(
             Scenario.unlockScreen, Scenario.unlockKept, Scenario.unlockWrong -> {
                 val card = SampleData.unlockCard
                 cardList = mutableListOf(if (scenario == Scenario.unlockWrong)
-                    card.copy(fields = card.fields + ("reason" to SealedValue.Text(SampleData.wrongPassword))) else card)
+                    card.copy(fields = card.fields + ("reason" to SealedValue.Text(SampleData.changedPassword))) else card)
             }
+            Scenario.macosAsks -> cardList = mutableListOf(SampleData.questionCard)
+            Scenario.macosStays -> cardList = mutableListOf(SampleData.questionStaysCard)
             Scenario.connect -> cardList = mutableListOf(SampleData.connectCards[0])
             Scenario.connectThere -> {
                 cardList = mutableListOf(SampleData.setUpThereCard)
@@ -400,6 +457,10 @@ class FakeEngineClient(
             Scenario.tallCard -> cardList = mutableListOf(SampleData.tallCard)
             Scenario.pluginOk -> cardList = mutableListOf(SampleData.pluginOkCard)
             Scenario.codeQuestionsOver -> { cardList = mutableListOf(); conversations["c1"] = SampleData.codeQuestionsOver.toMutableList() }
+            Scenario.closingCard, Scenario.closingCardJa -> {
+                cardList = mutableListOf(); conversations["c1"] = SampleData.closingTurn(scenario == Scenario.closingCardJa).toMutableList()
+                sessionList.replaceAll { if (it.id == "c1") SampleData.withClosing(it, scenario == Scenario.closingCardJa) else it }
+            }
             Scenario.codePlan -> {
                 cardList = mutableListOf(); conversations["c1"] = SampleData.codePlan.toMutableList()
                 val i = sessionList.indexOfFirst { it.id == "c1" }
@@ -624,6 +685,8 @@ class FakeEngineClient(
     fun setFace(bot: String, face: BotFaceSpec) { botList.replaceAll { if (it.id == bot) it.copy(face = face) else it } }
     /** Tests: a live record as the engine sends it, changing nothing stored. */
     fun hear(session: String, m: ChatMessage) = emit(EngineEvent.Message(session, m))
+    /** Tests: the request that holds a message went out. */
+    fun wentOut(session: String, id: String) = emit(EngineEvent.Delivered(session, id, Delivery.Taken))
     /** Tests: events went past before they were read (the core's `Lagged`). */
     fun linkSessions(from: String, to: String) = emit(EngineEvent.SessionLink(from, to))
     fun missEvents() = emit(EngineEvent.EventsMissed)
@@ -632,8 +695,11 @@ class FakeEngineClient(
 
     /** How many times a pairing was dialled (a code reached the engine): tests read it. */
     var pairingDials = 0
+    /** While set and not completed, a dialled environment hasn't answered yet. */
+    var dialsUntil: CompletableDeferred<Unit>? = null
     override suspend fun beginPairing(code: String): PairingProposal {
         pairingDials += 1
+        dialsUntil?.await()
         // Adding a host when another host is unreachable still dials the new host cleanly.
         if (scenario == Scenario.loading) awaitCancellation()
         failNext?.let { failNext = null; throw it }
@@ -650,10 +716,16 @@ class FakeEngineClient(
         return PairingProposal("pair_1", hostName, listOf("maple", "orbit", "velvet", "canyon"))
     }
     var waitingForComputer = false
+    /** What the environment's person says while it is asked ([waitingForComputer]): the first answer counts, a cancel here among them. */
+    var pairingAnswer: CompletableDeferred<Boolean>? = null
+        private set
     var confirmationCount = 0
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer {
         confirmationCount++
-        if (waitingForComputer) awaitCancellation()
+        if (waitingForComputer) {
+            val asked = CompletableDeferred<Boolean>().also { pairingAnswer = it }
+            if (!asked.await()) throw PairingException(PairingError.computerDeclined)
+        }
         if (scenario == Scenario.loading) awaitCancellation()
         failNext?.let { failNext = null; throw it }
         saveActiveHostSnapshot()
@@ -717,7 +789,7 @@ class FakeEngineClient(
         }
         return p
     }
-    override suspend fun cancelPairing(proposal: PairingProposal) {}
+    override suspend fun cancelPairing(proposal: PairingProposal) { pairingAnswer?.complete(false); kotlinx.coroutines.yield() }
 
     // Bots
 
@@ -730,12 +802,6 @@ class FakeEngineClient(
     override suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing {
         maybeFail()
         return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.filter { it.bot == bot }.map { it.view(bot) }, routinesAway)
-    }
-
-    override suspend fun looks(session: String): com.waifucave.moss.phone.model.OwnWorkListing {
-        maybeFail()
-        val its = session == botList.firstOrNull { it.id == "alpha" }?.mainSession
-        return com.waifucave.moss.phone.model.OwnWorkListing(if (its) SampleData.looks else emptyList(), if (its) SampleData.now + 4 * 3_600_000L else null)
     }
 
     override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)
@@ -816,6 +882,8 @@ class FakeEngineClient(
     private val hostCards = mutableMapOf<String, HostRequest<*>>()
     /** Tests: an older MOSS that doesn't know what else can start a routine. */
     fun knowsStarts(knows: Boolean) { hostState.knowsStarts = knows }
+    /** Tests: a device of the person's that is off is on. */
+    fun turnOn(device: String) = hostState.turnOn(device)
     /** Tests: a service a routine can wait for is connected, wherever that was done. */
     fun connectService(plugin: String) { hostState.connected += plugin }
     /** Tests: an older MOSS that keeps these pages to its own window. */
@@ -834,13 +902,57 @@ class FakeEngineClient(
     var knowsOthers = true
     /** Tests: whether another environment can be reached. */
     fun setOnline(computer: String, online: Boolean) { settingsEnvironments.replaceAll { if (it.computer == computer) it.copy(online = online) else it } }
+    private var character: SampleCharacter? = null
+    private var characterOf = ""
+    /** Gives one bot a character; null: this environment is from before characters. */
+    fun setCharacter(c: SampleCharacter?, of: String, portrait: String?) {
+        val had = characterOf
+        character = c; characterOf = of
+        botList.replaceAll { if (it.id == of) it.copy(portrait = portrait) else it }
+        for (id in setOf(had, of)) if (id.isNotEmpty()) emit(EngineEvent.BotRecordChanged(id))
+    }
     override suspend fun <T> host(request: HostRequest<T>): T {
         maybeFail()
+        if (request.method == "bot.figure" || request.method == "bot.figureRead") {
+            hostCalls.add(request.method to request.params.toString())
+            val c = character ?: throw HostSettingsNotOffered()
+            return request.answer(if (request.params.optString("bot") == characterOf) c.answer(request.method, request.params) else "{}") { it }
+        }
         if (!offersHostPages || !offersSettingsList || keepsInstructions && request.method == "bot.instructions.set") throw HostSettingsNotOffered()
+        if (request.method == "session.phoneFeatures") return request.answer(org.json.JSONObject().put("features", org.json.JSONArray(if (scenario == Scenario.work) code.controls.value.features.toList() else emptyList<String>())).toString()) { it }
         hostCalls.add(request.method to request.params.toString())
+        // A plugin's panel: a tab of the environment's own, with the sample page's pictures.
+        if (request.method == "session.pluginPanels") return request.answer("""{"panels":[{"id":"mcp-board#board","title":"Task board","plugin":"mcp-board"},{"id":"mcp-notes#notes","title":"Notes","plugin":"mcp-notes"}]}""") { it }
+        if (request.method == "session.openPluginPanel") {
+            val title = if (request.params.getString("panel") == "mcp-notes#notes") "Notes" else "Task board"
+            openedPanel = "sample-panel-$title"
+            return request.answer("""{"tab":{"id":"$openedPanel","computer":"${SampleData.computerName}","title":"$title","viewport":{"width":${request.params.getInt("width")},"height":${request.params.getInt("height")}},"heldByUser":false}}""") { it }
+        }
+        if (request.method in setOf("bot.remove", "bot.archived", "bot.restore")) {
+            val id = request.params.optString("id")
+            fun row(bot: Bot) = org.json.JSONObject().put("id", bot.id).put("name", bot.name)
+            val reply = org.json.JSONObject()
+            when (request.method) {
+                "bot.remove" -> {
+                    val bot = botList.firstOrNull { it.id == id } ?: throw NotSaved()
+                    archivedBots[id] = bot to summaryList.firstOrNull { it.id == id }
+                    removeBot(id)
+                    reply.put("ok", true)
+                }
+                "bot.restore" -> {
+                    val (bot, summary) = archivedBots.remove(id) ?: throw NotSaved()
+                    botList.add(bot)
+                    emit(EngineEvent.BotChanged(bot))
+                    if (summary != null) { summaryList.add(summary); emit(EngineEvent.BotSummaryChanged(summary)) }
+                    reply.put("bot", row(bot))
+                }
+                else -> reply.put("bots", org.json.JSONArray(archivedBots.values.map { row(it.first) }))
+            }
+            return request.answer(reply.toString()) { it }
+        }
         if (request.method == "routine.edit" && request.params.optJSONObject("patch")?.has("trigger") == true || request.method == "routine.create" && request.params.has("trigger")) checksHeld?.await()
-        // Three calls may name another environment, which answers them itself.
-        val named = if (request.method in setOf("plugin.list", "plugin.setEnabled", "plugin.auth.list")) request.params.opt("computer") as? String else null
+        // These calls may name another environment, which answers them itself.
+        val named = if (request.method in setOf("plugin.list", "plugin.setEnabled", "plugin.auth.list", "account.status", "account.signIn", "account.signOut", "settings.file", "settings.saveFile")) request.params.opt("computer") as? String else null
         val there = named.takeIf { knowsOthers && it != paired?.name }
         if (there != null && settingsEnvironments.none { it.computer == there && it.online }) throw SettingsRefused("$there can't be reached now. Try again when it is back.")
         return when (val answer = stateOf(there).answer(request.method, request.params)) {
@@ -896,11 +1008,11 @@ class FakeEngineClient(
         else settingsEnvironments.filter { it.computer == computer }
     }
 
-    override suspend fun settingsChoices(computer: String, list: String): List<SettingChoice> {
+    override suspend fun settingsChoices(computer: String, list: String): SettingChoices {
         maybeFail()
         if (!offersSettingsList) throw SettingsNotOffered()
         settingsChoicesCalls.add(computer to list)
-        return (if (scenario == Scenario.claudeOnGoogle && list == "models") SampleData.claudeOnGoogleModels else emptyList()) + (SampleData.settingsChoicesByList[list] ?: emptyList())
+        return SettingChoices((if (scenario == Scenario.claudeOnGoogle && list == "models") SampleData.claudeOnGoogleModels else emptyList()) + (SampleData.settingsChoicesByList[list] ?: emptyList()), list in openLists)
     }
 
     override suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean): SettingsEntry {
@@ -953,17 +1065,28 @@ class FakeEngineClient(
         emit(EngineEvent.SecretPromptsChanged)
     }
     override suspend fun pendingSecrets() = prompts
+    override suspend fun refuseSecret(prompt: SecretPrompt): Boolean {
+        maybeFail()
+        check(prompt in prompts)
+        showPrompts(prompts - prompt)
+        return true
+    }
     override suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean {
         maybeFail()
         check(prompt in prompts)
         showPrompts(prompts - prompt)
-        return value.isNotEmpty()
+        if (value.isEmpty()) return false
+        val session = botList.first { it.id == prompt.bot }.mainSession
+        val row = ChatMessage(prompt.request, MessageRole.note, prompt.name, System.currentTimeMillis(), savedSecret = prompt.name)
+        conversations.getOrPut(session) { mutableListOf() }.add(row)
+        hear(session, row)
+        return true
     }
 
     val deletedCodingSessions = mutableListOf<String>()
     override suspend fun deleteCodingSession(id: String, confirmed: Boolean): List<String> {
         maybeFail()
-        check(confirmed && sessionList.any { it.id == id && it.canDeleteFromCode })
+        check(confirmed && sessionList.any { it.id == id && (it.canDeleteFromCode || it.sideOf != null) })
         check(id !in code.controls.value.privateChats)
         deletedCodingSessions.add(id)
         conversations.remove(id)
@@ -1057,6 +1180,15 @@ class FakeEngineClient(
         return count
     }
     override suspend fun clearTasks(id: String) { jobs.removeAll { !it.running } }
+    val putAway = mutableListOf<Pair<String, String>>()
+    override suspend fun putAway(id: String, card: String) { maybeFail(); putAway += id to card; if (sessionList.any { it.id == id && it.closing?.id == card }) closingGoes(id) }
+    /** The person wrote or put it away, here or on another device. */
+    fun closingGoes(session: String) {
+        val i = sessionList.indexOfFirst { it.id == session && it.closing != null }
+        if (i < 0) return
+        sessionList[i] = sessionList[i].copy(closing = null, needsYou = null)
+        emit(EngineEvent.SessionChanged(sessionList[i]))
+    }
     val proposalAnswers = mutableListOf<Triple<String, String, Boolean>>()
     override suspend fun answerProposal(id: String, proposal: String, start: Boolean): String? {
         proposalAnswers += Triple(id, proposal, start)
@@ -1088,12 +1220,22 @@ class FakeEngineClient(
             "" -> return SessionFilePage(entries = listOf(FolderItem("src", true), FolderItem("notes.md", false)))
             "src" -> return SessionFilePage(entries = listOf(FolderItem("theme.kt", false)))
         }
-        val bytes = when (path) {
-            "notes.md" -> "Ready for review"
-            "src/theme.kt" -> "val padding = 16"
-            else -> error("Unavailable")
-        }.toByteArray()
-        return SessionFilePage(data = bytes, size = bytes.size.toLong(), modified = 1L)
+        val (bytes, modified) = files[path] ?: error("Unavailable")
+        return SessionFilePage(data = bytes, size = bytes.size.toLong(), modified = modified)
+    }
+    /** The sample folder's files, each with when it was last changed; a test changes one here as an agent would. */
+    val files = mutableMapOf("notes.md" to ("Ready for review".toByteArray() to 1L), "src/theme.kt" to ("val padding = 16".toByteArray() to 1L))
+    var saveWaits: CompletableDeferred<Unit>? = null
+    override suspend fun saveSessionFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved {
+        maybeFail()
+        // Judged on another environment, which asks the person first.
+        saveWaits?.await()
+        val now = files[path]
+        if (was != null && now == null) return FileSaved.Not(gone = true)
+        if (was != null && now != null && FileStamp(now.first.size.toLong(), now.second) != was) return FileSaved.Not(gone = false)
+        val at = (now?.second ?: 0) + 1
+        files[path] = bytes to at
+        return FileSaved.Yes(FileStamp(bytes.size.toLong(), at))
     }
 
     // Moving a session
@@ -1215,6 +1357,7 @@ class FakeEngineClient(
         val m = ChatMessage(clientMessageId, MessageRole.user, text, clock()).answers(to?.let { ReplyLink(it.id, it.thread ?: it.id, ReplyLink.Said(it.role == MessageRole.user, it.text), on) })
         conversations.getOrPut(session) { mutableListOf() }.add(m)
         emit(EngineEvent.Message(session, m))
+        closingGoes(session)
         val bot = botList.firstOrNull { it.mainSession == session }
         val line = if (bot != null) "${bot.name} is thinking" else "Working"
         statusLines[session] = line
@@ -1254,7 +1397,7 @@ class FakeEngineClient(
         if (boxSays == null) throw MessageBoxNotOffered()
         acts.add(act)
         fun leaves(seq: Long, mark: Delivery?): MessageBox.Waiting {
-            val m = waiting[session]?.firstOrNull { it.seq == seq } ?: throw Failure("that message isn't waiting any more")
+            val m = waiting[session]?.firstOrNull { it.seq == seq } ?: throw MessageNotWaiting()
             waiting[session]?.remove(m)
             val id = "$session#$seq"
             if (mark == Delivery.TakenBack) conversations[session]?.removeAll { it.id == id }
@@ -1359,7 +1502,10 @@ class FakeEngineClient(
         staged.add(path); return path
     }
     val stagedFiles = mutableListOf<String>()
+    /** An upload that stands still until this is completed. */
+    var uploadGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     override suspend fun stageFile(session: String, name: String, data: ByteArray): StagedFile {
+        uploadGate?.await()
         maybeFail()
         if (data.size > FILE_LIMIT) throw FileTooLarge(FILE_LIMIT)
         val path = "staged/$session/$name"
@@ -1410,8 +1556,11 @@ class FakeEngineClient(
     val removed = mutableListOf<List<String>>()
     /** The next so many answers come before the list was made: nothing in them, and it is still looked for. */
     var libraryLooks = 0
+    /** Tests: the next page further back waits on its way. */
+    var libraryGate: CompletableDeferred<Unit>? = null
     override suspend fun library(ask: com.waifucave.moss.phone.model.LibraryAsk, cursor: String?): com.waifucave.moss.phone.model.LibraryPage {
         maybeFail()
+        if (cursor != null) libraryGate?.let { libraryGate = null; it.await() }
         if (libraryLooks > 0) { libraryLooks--; return com.waifucave.moss.phone.model.LibraryPage(emptyList(), null, asking = true) }
         val words = ask.words.lowercase().split(" ").filter { it.isNotEmpty() }
         fun by(i: com.waifucave.moss.phone.model.LibraryItem) = if (i.attached || i.own) com.waifucave.moss.phone.model.LibraryAsk.By.person else if (i.session == null && i.bot != null) com.waifucave.moss.phone.model.LibraryAsk.By.bots else com.waifucave.moss.phone.model.LibraryAsk.By.sessions
@@ -1553,7 +1702,8 @@ class FakeEngineClient(
     }
 
     /** Tests: a session was deleted on the computer. */
-    private fun removePrivate(id: String) { conversations.remove(id); removeSession(id) }
+    private var privateChats = 0
+    private fun removePrivate(id: String) { conversations.remove(id) }
 
     fun removeSession(id: String) {
         sessionList.removeAll { it.id == id }
@@ -1605,13 +1755,13 @@ class FakeEngineClient(
 
     override suspend fun cards(): List<Card> { maybeFail(); return cardList.toList() }
     override suspend fun unlockAbout(card: String): UnlockAbout? =
-        if (card == SampleData.unlockCard.id) SampleData.unlockAbout.copy(field = scenario != Scenario.unlockKept) else null
+        if (card == SampleData.unlockCard.id) SampleData.unlockAbout.copy(kept = scenario == Scenario.unlockKept) else null
 
-    /** Record only the request and its switch. No typed value is retained. */
-    val unlockEntries = mutableListOf<Pair<String, Boolean>>()
-    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String, keep: Boolean): String? {
+    /** Record only the request. No typed value is retained. */
+    val unlockEntries = mutableListOf<String>()
+    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String): String? {
         check(about == unlockAbout(card) && about.field)
-        unlockEntries.add(card to keep)
+        unlockEntries.add(card)
         return if (password == "made up for a test") null else SampleData.wrongPassword
     }
 
@@ -1647,8 +1797,8 @@ class FakeEngineClient(
     }
 
     override suspend fun shows(card: Card, app: PhoneApp): Boolean {
-        // One a press in Settings raised is neither a bot's nor a session's: both apps show it, as the real client does.
-        if (!otherAppInstalled || card.id in hostCards) return true
+        // One that is neither a bot's nor a session's: both apps show it, as the real client does.
+        if (!otherAppInstalled || card.id in hostCards || card.bot == null && card.session == null) return true
         return (card.bot != null) == (app == PhoneApp.moss)
     }
     /** Whether the other phone app is on this phone; when it is not, each app shows every pending card. */
@@ -1722,17 +1872,47 @@ class FakeEngineClient(
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         if (!offersWatching) throw Failure("no such door")
         if (connection is ConnectionState.Unreachable) throw Failure("unreachable")
-        return if (scenario == Scenario.browserTab) listOf(SampleData.alphaTab) else emptyList()
+        if (on != null && on in offPlaces) { kotlinx.coroutines.delay(5_000); throw Failure("not reachable") }
+        return tabs ?: if (scenario == Scenario.browserTab) listOf(SampleData.alphaTab) else emptyList()
     }
+    private var stills = 1L
+    private var still: TabStill? = null
+    private var stillSet = false
+    /** The agent takes a picture of its tab; null: there is none of the page it is on. */
+    fun setTabPicture(jpeg: ByteArray?) { stills += 1; stillSet = true; still = jpeg?.let { TabStill(stills, it) } }
+    /** An older engine: no single pictures of a tab. */
+    var offersPictures = true
+    /** The next calls for a picture find the tab closed, or the environment out of reach. */
+    var tabProblem: Exception? = null
+    /** What each call for a picture said it had, in order. */
+    val pictureAsks = mutableListOf<Long?>()
+    /** The plugin's panel that was opened last, by its tab. */
+    private var openedPanel: String? = null
+    override suspend fun tabPicture(id: String, after: Long?, on: String?): TabStill? {
+        reaches(on)
+        pictureAsks.add(after)
+        tabProblem?.let { throw it }
+        if (!offersPictures) throw TabPicturesNotOffered()
+        if ((scenario != Scenario.browserTab || id != SampleData.alphaTab.id) && id != openedPanel) throw Failure("no such tab")
+        if (!stillSet) { stillSet = true; still = TabStill(1, tabStill()) }
+        return (still ?: throw TabPageLoading()).takeIf { it.number != after }
+    }
+    /** The tab's first picture; a test without the platform's graphics gives its own. */
+    var tabStill: () -> ByteArray = { SampleData.tabJPEG(242, "Quarterly report") }
+    /** The tabs a test lists; null: the sample's. */
+    var tabs: List<ViewableTab>? = null
     override suspend fun watchTab(id: String, on: String?): TabWatching {
         reaches(on)
         maybeFail()
-        if (scenario != Scenario.browserTab || id != SampleData.alphaTab.id) throw Failure("no such tab")
+        if ((scenario != Scenario.browserTab || id != SampleData.alphaTab.id) && id != openedPanel) throw Failure("no such tab")
         val w = FakeTabWatch(tabScript ?: SampleData.tabPieces(), relayedWatches)
         w.refusesTake = takeRefused
+        if (gatesTakes) w.gateTake()
         watches.add(w)
         return w
     }
+    /** The next watches answer a take-over only once `releaseTake()` is called on them. */
+    var gatesTakes = false
     /** How often a tab was asked for as pictures alone. */
     var pictureWatches = 0
         private set
@@ -1758,23 +1938,55 @@ class FakeEngineClient(
         if (on != null && on in offPlaces) { kotlinx.coroutines.delay(5_000); throw Failure("not reachable") }
         botScreenAsks.add(after)
         if (connectionState() != ConnectionState.Connected) throw Failure("not reachable")
-        val now = botScreens[bot] ?: return null
+        val now = botScreens[bot] ?: atWork.takeIf { scenario == Scenario.computer && bot == "ember" && on == null } ?: return null
         return if (now.number != after) now else BotScreenNow(now.whole, now.app, now.doing, now.number, null, now.pointer, now.taken)
     }
-    override suspend fun giveBackScreen(bot: String, on: String?) { givenBack.add(bot) }
+    /** What the sample computer shows a bot at work. */
+    private val atWork by lazy { BotScreenNow(whole = true, app = "Browser", doing = SAMPLE_DOING, number = 1, picture = sampleDesktop, pointer = SAMPLE_POINTER) }
+    private val sampleDesktop by lazy { FakeDesktop.jpeg() }
+    /** The computers in use, the newest use first, as a test or a picture sets them; Ember's and c2's in `computer`. */
+    private val works = mutableListOf<ScreenWork>().apply {
+        if (scenario == Scenario.computer) for (w in listOf(ScreenWorker.OfBot("ember"), ScreenWorker.OfSession("c2"))) add(ScreenWork(w, SampleData.computerName, app = "Browser", doing = SAMPLE_DOING, picture = 1, pointer = SAMPLE_POINTER))
+    }
+    private val workPictures = mutableMapOf<Long, ByteArray>()
+    /** The number each picture was asked with. */
+    val workAsks = mutableListOf<Long?>()
+    /** An older environment, which doesn't know the calls. */
+    var olderScreens = false
+    fun setWork(work: ScreenWork, jpeg: ByteArray? = null) {
+        if (work.picture != null && jpeg != null) workPictures[work.picture] = jpeg
+        works.removeAll { it.worker == work.worker && it.computer == work.computer }
+        works.add(0, work)
+        emit(EngineEvent.ScreenWorkChanged(work.worker, work.computer, work))
+    }
+    fun endWork(worker: ScreenWorker, computer: String = SampleData.computerName) {
+        works.removeAll { it.worker == worker && it.computer == computer }
+        emit(EngineEvent.ScreenWorkChanged(worker, computer, null))
+    }
+    override suspend fun screenWorks(): List<ScreenWork> { if (olderScreens) throw ScreenNotOffered(); return works.toList() }
+    override suspend fun screenWork(worker: ScreenWorker, after: Long?, on: String?): ScreenWorkNow? {
+        reaches(on.takeIf { it != SampleData.computerName })
+        if (on != null && on in offPlaces) { kotlinx.coroutines.delay(5_000); throw Failure("not reachable") }
+        if (olderScreens) throw ScreenNotOffered()
+        workAsks.add(after)
+        val work = works.firstOrNull { it.worker == worker && (on == null || it.computer == on) } ?: return null
+        return ScreenWorkNow(work, work.picture?.takeIf { it != after }?.let { n -> (workPictures[n] ?: sampleDesktop.takeIf { scenario == Scenario.computer })?.let { ScreenPicture(n, it) } })
+    }
+    override suspend fun giveBackScreen(worker: ScreenWorker, on: String?) { givenBack.add(worker.id) }
 
+    private val sharesScreen get() = scenario == Scenario.screenShare || scenario == Scenario.computer || botScreens.isNotEmpty() || works.isNotEmpty()
     override suspend fun computerDisplays(on: String?): ComputerDisplays {
         reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
-        return if (scenario == Scenario.screenShare || botScreens.isNotEmpty()) ComputerDisplays(screens.displays, away = FakeScreenSamples.away)
+        return if (sharesScreen) ComputerDisplays(screens.displays, away = FakeScreenSamples.away)
         else ComputerDisplays(emptyList(), "screen control is not on this environment yet")
     }
     override suspend fun watchScreen(display: Long, on: String?): ScreenWatching {
         reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
-        if ((scenario != Scenario.screenShare && botScreens.isEmpty()) || screens.displays.none { it.id == display }) throw Failure("no such display")
+        if (!sharesScreen || screens.displays.none { it.id == display }) throw Failure("no such display")
         screens.asked.add(display)
         screens.refusal?.let { throw ScreenRefused(it) }
         return screens.start()
@@ -1905,7 +2117,8 @@ class FakeEngineClient(
     fun setConnection(c: ConnectionState) { connection = c; emit(EngineEvent.Connection(c)) }
     var unpairCount = 0
         private set
-    override suspend fun unpair() {
+    override suspend fun unpair(pressed: String?) {
+        if (pressed != null && pressed != activeHostId) return
         unpairCount += 1
         val id = activeHostId
         if (scenario == Scenario.joinedHosts) hostEntries.map { it.paired.id }.sortedBy { it == id }.forEach { removeHost(it) }
@@ -1931,6 +2144,11 @@ class FakeEngineClient(
 /** A scripted watch: it brings its pieces in order, then waits (the tab goes on being shown) until stopped. */
 class FakeTabWatch(pieces: List<TabPiece>, override val relayed: Boolean = false) : TabWatching {
     private val channel = Channel<TabPiece>(Channel.UNLIMITED)
+    override val stream = "tab-stream"
+    /** The page's size changed: the stream says the new one, and brings a picture of it. */
+    fun resize(width: Int, height: Int, picture: ByteArray) {
+        channel.trySend(TabPiece.Config(TabVideoCodec.jpeg, width, height, "jpeg")); channel.trySend(TabPiece.Frame(true, 9_000, picture))
+    }
     /** What was acknowledged, in order. */
     val acked = mutableListOf<Long>()
     var stopped = false
@@ -1989,3 +2207,6 @@ class FakeTabWatch(pieces: List<TabPiece>, override val relayed: Boolean = false
         channel.close()
     }
 }
+
+private const val SAMPLE_DOING = "Looking for a train on Coast Railway"
+private val SAMPLE_POINTER = Pt(0.42, 0.55)

@@ -686,6 +686,11 @@ impl TabWatch {
         self.shared.tab.clone()
     }
 
+    /// The id of this watch's stream, as a call about the watch names it (`browser.device`).
+    pub fn stream(&self) -> String {
+        self.shared.stream.clone()
+    }
+
     /// The link to the computer goes through a slow relay: the computer sends no video, only pictures at a low rate. False
     /// from a computer that doesn't say.
     pub fn relayed(&self) -> bool {

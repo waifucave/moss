@@ -72,7 +72,7 @@ export interface InstalledPlugin {
   dev: boolean;
   /** Its child plugins' names. */
   children: string[];
-  /** The small labels for what it brings (Bot, Tools, Island tab…), from its contributions; its children's included. */
+  /** The small labels for what it brings (Bot, Tools, App page…), from its contributions; its children's included. */
   labels?: string[];
   /** A plugin with a bot and parts beside it: their own switch (`plugin.setEnabled` with `part: "app"`), and what they are. */
   appParts?: { enabled: boolean; has: string[]; bot?: string };
@@ -168,6 +168,8 @@ export interface PluginDetailView extends InstalledPlugin {
   /** What the person does before it works, one step each. */
   guide?: { text: string; url?: string }[];
   settings: DetailSetting[];
+  /** From where its tools on a device are used; absent where it has none there. */
+  place?: "attached" | "home";
   signIns: DetailSignIn[];
   /** A local server's plugin: whether it answers now, and how many models it lists. */
   local?: { running: boolean; models: number };
@@ -252,6 +254,8 @@ export interface DetailProps {
   onSignOut: (index: number) => void;
   /** Holds its updates back on this computer (none offered), or lets them through (an index or npm plugin's). */
   onPin?: (pinned: boolean) => void;
+  /** Changes where its tools run (`plugin.setPlace`). */
+  onPlace?: (place: "attached" | "home") => void;
   /** Mutes its notifications, or lets them through (lane D's `notify.setMuted`). */
   onMute?: (muted: boolean) => void;
   /** Changes one of its plain settings (`plugin.settings.set`; null puts the default back). */

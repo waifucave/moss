@@ -152,6 +152,20 @@
         "efforts": [],
         "continuation": "none"
       },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -286,6 +300,20 @@
       },
       "canonicalModelId": "gpt-4.1",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -410,6 +438,27 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "promptCache": {
         "value": {
@@ -539,6 +588,27 @@
       },
       "canonicalModelId": "gpt-4.1-mini",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -664,6 +734,20 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "promptCache": {
         "value": {
@@ -793,6 +877,27 @@
         "efforts": [],
         "continuation": "none"
       },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -920,6 +1025,27 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "promptCache": {
         "value": {
@@ -1049,6 +1175,27 @@
       },
       "canonicalModelId": "gpt-4o",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1174,6 +1321,27 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "promptCache": {
         "value": {
@@ -1303,6 +1471,27 @@
       },
       "canonicalModelId": "gpt-4o-mini",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1454,6 +1643,34 @@
         "sourceRef": "https://developers.openai.com/api/docs/pricing (read 2026-09-27): \"[\"gpt-5\"],[1.25],[0.125],[10]\" — USD 1.25 input / 10 output / 0.125 cached input per 1M tokens",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Responses uses prompt_cache_key for routing before GPT-5.6 and optional separate accounting thereafter."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "promptCache": {
         "value": {
@@ -1623,6 +1840,34 @@
       },
       "canonicalModelId": "gpt-5",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Responses uses prompt_cache_key for routing before GPT-5.6 and optional separate accounting thereafter."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1770,6 +2015,27 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Responses uses prompt_cache_key for routing before GPT-5.6 and optional separate accounting thereafter."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
       "canonicalModelId": "gpt-5-pro",
       "modelFamily": "gpt",
       "strength": "strong"
@@ -1916,6 +2182,34 @@
         "sourceRef": "https://developers.openai.com/api/docs/pricing (read 2026-09-27): \"[\"gpt-5.1\"],[1.25],[0.125],[10]\" — USD 1.25 input / 10 output / 0.125 cached input per 1M tokens",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Responses uses prompt_cache_key for routing before GPT-5.6 and optional separate accounting thereafter."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "promptCache": {
         "value": {
@@ -2079,6 +2373,34 @@
       },
       "canonicalModelId": "gpt-5.1",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Responses uses prompt_cache_key for routing before GPT-5.6 and optional separate accounting thereafter."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2224,6 +2546,34 @@
         "sourceRef": "https://developers.openai.com/api/docs/pricing (read 2026-09-27): \"[\"gpt-5.2\"],[1.75],[0.175],[14]\" — USD 1.75 input / 14 output / 0.175 cached input per 1M tokens",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Responses uses prompt_cache_key for routing before GPT-5.6 and optional separate accounting thereafter."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "promptCache": {
         "value": {
@@ -2388,6 +2738,34 @@
       },
       "canonicalModelId": "gpt-5.2",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Responses uses prompt_cache_key for routing before GPT-5.6 and optional separate accounting thereafter."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2528,6 +2906,27 @@
         "sourceRef": "https://developers.openai.com/api/docs/pricing (read 2026-09-27): \"[\"gpt-5.2-pro\"],[21],[\"-\"],[168]\" — USD 21 input / 168 output per 1M tokens",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Responses uses prompt_cache_key for routing before GPT-5.6 and optional separate accounting thereafter."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "canonicalModelId": "gpt-5.2-pro",
       "modelFamily": "gpt",
@@ -2673,6 +3072,34 @@
         "sourceRef": "https://developers.openai.com/api/docs/pricing (read 2026-09-27): \"[\"gpt-5.3-codex\"],[1.75],[0.175],[14]\" — USD 1.75 input / 14 output / 0.175 cached input per 1M tokens",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Responses uses prompt_cache_key for routing before GPT-5.6 and optional separate accounting thereafter."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "promptCache": {
         "value": {
@@ -2835,6 +3262,34 @@
       },
       "canonicalModelId": "gpt-5.3-codex",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Responses uses prompt_cache_key for routing before GPT-5.6 and optional separate accounting thereafter."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -3022,15 +3477,22 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -3213,15 +3675,15 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "variant": {
         "value": {
@@ -3237,6 +3699,13 @@
       },
       "canonicalModelId": "gpt-5.4",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -3422,15 +3891,22 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -3621,15 +4097,15 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "variant": {
         "value": {
@@ -3645,6 +4121,13 @@
       },
       "canonicalModelId": "gpt-5.4-mini",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -3834,26 +4317,19 @@
         "observedAt": "2026-09-25T19:30:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — the Responses API takes prompt_cache_key: \"Use a stable prompt_cache_key to optimize cache routing for requests that share a reusable prefix\" (pre-GPT-5.6); on GPT-5.6+ routing is automatic and the key is \"optional for separate cache accounting\"."
       },
-      "clientToolSearch": {
-        "value": true,
-        "source": "official-doc",
-        "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"Only gpt-5.4 and later models support tool_search\" in the Responses API; client execution: {\"type\":\"tool_search\",\"execution\":\"client\",description,parameters}, tool_search_call -> tool_search_output {call_id, execution:\"client\", status, tools}, deferred functions keep defer_loading:true, optionally inside {\"type\":\"namespace\",name,description,tools}. Retrieved 2026-09-26."
-      },
-      "additionalToolsItem": {
-        "value": true,
-        "source": "official-doc",
-        "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
-      },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -4025,15 +4501,22 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "canonicalModelId": "gpt-5.4-pro",
       "modelFamily": "gpt",
@@ -4209,15 +4692,22 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -4400,15 +4890,15 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "variant": {
         "value": {
@@ -4424,6 +4914,13 @@
       },
       "canonicalModelId": "gpt-5.5",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -4587,26 +5084,40 @@
         "observedAt": "2026-09-25T19:30:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — the Responses API takes prompt_cache_key: \"Use a stable prompt_cache_key to optimize cache routing for requests that share a reusable prefix\" (pre-GPT-5.6); on GPT-5.6+ routing is automatic and the key is \"optional for separate cache accounting\"."
       },
-      "clientToolSearch": {
-        "value": true,
-        "source": "official-doc",
-        "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"Only gpt-5.4 and later models support tool_search\" in the Responses API; client execution: {\"type\":\"tool_search\",\"execution\":\"client\",description,parameters}, tool_search_call -> tool_search_output {call_id, execution:\"client\", status, tools}, deferred functions keep defer_loading:true, optionally inside {\"type\":\"namespace\",name,description,tools}. Retrieved 2026-09-26."
-      },
-      "additionalToolsItem": {
-        "value": true,
-        "source": "official-doc",
-        "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
-      },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — The retention table explicitly includes GPT-5.5 Pro. Its model card states there is no cached input discount."
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "seconds": 1800,
+            "basis": "typical",
+            "atMostSeconds": 86400
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching#prompt-cache-retention",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-5.5-pro",
       "modelFamily": "gpt",
@@ -4769,15 +5280,22 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -4966,15 +5484,22 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -5173,15 +5698,15 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "variant": {
         "value": {
@@ -5197,6 +5722,13 @@
       },
       "canonicalModelId": "gpt-5.6-luna",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -5382,15 +5914,22 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -5589,15 +6128,15 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "variant": {
         "value": {
@@ -5613,6 +6152,13 @@
       },
       "canonicalModelId": "gpt-5.6-sol",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -5798,15 +6344,22 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -6005,15 +6558,15 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "variant": {
         "value": {
@@ -6029,6 +6582,13 @@
       },
       "canonicalModelId": "gpt-5.6-terra",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -6195,8 +6755,8 @@
           },
           "source": "official-doc",
           "confidence": "declared",
-          "observedAt": "2026-09-26T00:00:00Z",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"Configuration updates are supported by the GPT-6 model family in standard, single-agent mode. They change only reasoning effort.\" Shape {\"type\":\"configuration_update\",\"reasoning\":{\"effort\":…}}, placed \"before the next user message in the input array\"; \"the API rejects adjacent updates\"; \"The response's reasoning.effort continues to report the request-level setting\"; with store:false, replay updates \"in their original positions\". Retrieved 2026-09-26. NOT set on codex-oauth/gpt-6-* (codex-rs enables it only behind an off-by-default feature, backend acceptance unprobed — scripts/probe-openai-midconv.ts decides) nor on azure-openai (undocumented there)."
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -6240,15 +6800,22 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -6419,8 +6986,8 @@
           },
           "source": "official-doc",
           "confidence": "declared",
-          "observedAt": "2026-09-26T00:00:00Z",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"Configuration updates are supported by the GPT-6 model family in standard, single-agent mode. They change only reasoning effort.\" Shape {\"type\":\"configuration_update\",\"reasoning\":{\"effort\":…}}, placed \"before the next user message in the input array\"; \"the API rejects adjacent updates\"; \"The response's reasoning.effort continues to report the request-level setting\"; with store:false, replay updates \"in their original positions\". Retrieved 2026-09-26. NOT set on codex-oauth/gpt-6-* (codex-rs enables it only behind an off-by-default feature, backend acceptance unprobed — scripts/probe-openai-midconv.ts decides) nor on azure-openai (undocumented there)."
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -6464,15 +7031,15 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "variant": {
         "value": {
@@ -6488,6 +7055,13 @@
       },
       "canonicalModelId": "gpt-6-astra",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -6655,8 +7229,8 @@
           },
           "source": "official-doc",
           "confidence": "declared",
-          "observedAt": "2026-09-26T00:00:00Z",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"Configuration updates are supported by the GPT-6 model family in standard, single-agent mode. They change only reasoning effort.\" Shape {\"type\":\"configuration_update\",\"reasoning\":{\"effort\":…}}, placed \"before the next user message in the input array\"; \"the API rejects adjacent updates\"; \"The response's reasoning.effort continues to report the request-level setting\"; with store:false, replay updates \"in their original positions\". Retrieved 2026-09-26. NOT set on codex-oauth/gpt-6-* (codex-rs enables it only behind an off-by-default feature, backend acceptance unprobed — scripts/probe-openai-midconv.ts decides) nor on azure-openai (undocumented there)."
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -6700,15 +7274,15 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "variant": {
         "value": {
@@ -6724,6 +7298,13 @@
       },
       "canonicalModelId": "gpt-6-astra",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -6891,8 +7472,8 @@
           },
           "source": "official-doc",
           "confidence": "declared",
-          "observedAt": "2026-09-26T00:00:00Z",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"Configuration updates are supported by the GPT-6 model family in standard, single-agent mode. They change only reasoning effort.\" Shape {\"type\":\"configuration_update\",\"reasoning\":{\"effort\":…}}, placed \"before the next user message in the input array\"; \"the API rejects adjacent updates\"; \"The response's reasoning.effort continues to report the request-level setting\"; with store:false, replay updates \"in their original positions\". Retrieved 2026-09-26. NOT set on codex-oauth/gpt-6-* (codex-rs enables it only behind an off-by-default feature, backend acceptance unprobed — scripts/probe-openai-midconv.ts decides) nor on azure-openai (undocumented there)."
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -6936,15 +7517,22 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -7116,8 +7704,8 @@
           },
           "source": "official-doc",
           "confidence": "declared",
-          "observedAt": "2026-09-26T00:00:00Z",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"Configuration updates are supported by the GPT-6 model family in standard, single-agent mode. They change only reasoning effort.\" Shape {\"type\":\"configuration_update\",\"reasoning\":{\"effort\":…}}, placed \"before the next user message in the input array\"; \"the API rejects adjacent updates\"; \"The response's reasoning.effort continues to report the request-level setting\"; with store:false, replay updates \"in their original positions\". Retrieved 2026-09-26. NOT set on codex-oauth/gpt-6-* (codex-rs enables it only behind an off-by-default feature, backend acceptance unprobed — scripts/probe-openai-midconv.ts decides) nor on azure-openai (undocumented there)."
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -7161,15 +7749,15 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "variant": {
         "value": {
@@ -7185,6 +7773,13 @@
       },
       "canonicalModelId": "gpt-6-luna",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -7352,8 +7947,8 @@
           },
           "source": "official-doc",
           "confidence": "declared",
-          "observedAt": "2026-09-26T00:00:00Z",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"Configuration updates are supported by the GPT-6 model family in standard, single-agent mode. They change only reasoning effort.\" Shape {\"type\":\"configuration_update\",\"reasoning\":{\"effort\":…}}, placed \"before the next user message in the input array\"; \"the API rejects adjacent updates\"; \"The response's reasoning.effort continues to report the request-level setting\"; with store:false, replay updates \"in their original positions\". Retrieved 2026-09-26. NOT set on codex-oauth/gpt-6-* (codex-rs enables it only behind an off-by-default feature, backend acceptance unprobed — scripts/probe-openai-midconv.ts decides) nor on azure-openai (undocumented there)."
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -7397,15 +7992,22 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -7577,8 +8179,8 @@
           },
           "source": "official-doc",
           "confidence": "declared",
-          "observedAt": "2026-09-26T00:00:00Z",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"Configuration updates are supported by the GPT-6 model family in standard, single-agent mode. They change only reasoning effort.\" Shape {\"type\":\"configuration_update\",\"reasoning\":{\"effort\":…}}, placed \"before the next user message in the input array\"; \"the API rejects adjacent updates\"; \"The response's reasoning.effort continues to report the request-level setting\"; with store:false, replay updates \"in their original positions\". Retrieved 2026-09-26. NOT set on codex-oauth/gpt-6-* (codex-rs enables it only behind an off-by-default feature, backend acceptance unprobed — scripts/probe-openai-midconv.ts decides) nor on azure-openai (undocumented there)."
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -7622,15 +8224,15 @@
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — {\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[...]}: \"Tools in an additional_tools item become available only after that item appears in the input\"; its position is kept on replay. The page names no model list, so it is set only on the rows the same page documents tool_search for (GPT-5.4 and later). NOT on codex-oauth: codex-rs sends one only at input[0] (core/src/client.rs:910-941), never mid-conversation -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
         "confidence": "declared",
-        "observedAt": "2026-09-26T00:00:00Z",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[{\"type\":\"function\",\"name\":…}]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\"; \"When you use tool search, tool_choice still applies to the tools that are currently callable in the turn.\" No model list on the page; set on the same GPT-5.4+ rows. NOT on codex-oauth: codex-rs always sends tool_choice \"auto\" (core/src/client.rs:1004) and its allowed_tools is a client-side filter (ext/extension-api/src/tool_policy.rs:14-36) -- the live probe decides. Retrieved 2026-09-26."
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "variant": {
         "value": {
@@ -7646,6 +8248,13 @@
       },
       "canonicalModelId": "gpt-6-sol",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -7811,9 +8420,9 @@
             "item": "configuration_update"
           },
           "source": "official-doc",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"Configuration updates are supported by the GPT-6 model family in standard, single-agent mode. They change only reasoning effort.\" (read 2026-10-07); https://developers.openai.com/api/docs/guides/latest-model names gpt-6.1-sol a GPT-6 family member (\"Set model to gpt-6-astra, gpt-6.1-sol, or gpt-6-luna\"), and https://developers.openai.com/api/docs/guides/prompt-caching's configuration_update example runs on \"model\": \"gpt-6.1-sol\". Same shape as openai/gpt-6-sol. NOT set on codex-oauth/gpt-6.1-sol (probe-gated there, as on every codex row).",
           "confidence": "declared",
-          "observedAt": "2026-10-07T09:00:00Z"
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -7858,16 +8467,16 @@
       "additionalToolsItem": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"you can use an additional_tools input item to make tools available at a specific point in the conversation\" (read 2026-10-07). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6-sol.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\" (read 2026-10-07). No model list on the page; set on the same GPT-5.4+ rows.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "parallelTools": {
         "value": true,
@@ -7875,6 +8484,13 @@
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — \"On supported models beginning with GPT-5, functions can be called in parallel when built-in tools are also available … You can prevent this by setting parallel_tool_calls to false\" (read 2026-10-07); the Responses adapter already sends parallel_tool_calls: true unless this is false.",
         "confidence": "declared",
         "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -8044,9 +8660,9 @@
             "item": "configuration_update"
           },
           "source": "official-doc",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"Configuration updates are supported by the GPT-6 model family in standard, single-agent mode. They change only reasoning effort.\" (read 2026-10-07); https://developers.openai.com/api/docs/guides/latest-model names gpt-6.1-sol a GPT-6 family member (\"Set model to gpt-6-astra, gpt-6.1-sol, or gpt-6-luna\"), and https://developers.openai.com/api/docs/guides/prompt-caching's configuration_update example runs on \"model\": \"gpt-6.1-sol\". Same shape as openai/gpt-6-sol. NOT set on codex-oauth/gpt-6.1-sol (probe-gated there, as on every codex row).",
           "confidence": "declared",
-          "observedAt": "2026-10-07T09:00:00Z"
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -8091,16 +8707,16 @@
       "additionalToolsItem": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"you can use an additional_tools input item to make tools available at a specific point in the conversation\" (read 2026-10-07). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6-sol.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\" (read 2026-10-07). No model list on the page; set on the same GPT-5.4+ rows.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "parallelTools": {
         "value": true,
@@ -8123,6 +8739,13 @@
       },
       "canonicalModelId": "gpt-6.1-sol",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -8289,9 +8912,9 @@
             "item": "configuration_update"
           },
           "source": "official-doc",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"Configuration updates are supported by the GPT-6 model family in standard, single-agent mode. They change only reasoning effort.\" (read 2026-10-07); https://developers.openai.com/api/docs/guides/latest-model names gpt-6.1-sol a GPT-6 family member (\"Set model to gpt-6-astra, gpt-6.1-sol, or gpt-6-luna\"), and https://developers.openai.com/api/docs/guides/prompt-caching's configuration_update example runs on \"model\": \"gpt-6.1-sol\". Same shape as openai/gpt-6-sol. NOT set on codex-oauth/gpt-6.1-sol (probe-gated there, as on every codex row).",
           "confidence": "declared",
-          "observedAt": "2026-10-07T09:00:00Z"
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -8336,16 +8959,16 @@
       "additionalToolsItem": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"you can use an additional_tools input item to make tools available at a specific point in the conversation\" (read 2026-10-07). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6-sol.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\" (read 2026-10-07). No model list on the page; set on the same GPT-5.4+ rows.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "parallelTools": {
         "value": true,
@@ -8368,6 +8991,13 @@
       },
       "canonicalModelId": "gpt-6.1-sol",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -8534,9 +9164,9 @@
             "item": "configuration_update"
           },
           "source": "official-doc",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"Configuration updates are supported by the GPT-6 model family in standard, single-agent mode. They change only reasoning effort.\" (read 2026-10-29); https://developers.openai.com/api/docs/guides/latest-model names gpt-6.1-terra a GPT-6 family member (\"Set `model` to `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, or `gpt-6-luna`\"). Same shape as openai/gpt-6.1-sol. NOT set on codex-oauth/gpt-6.1-terra (probe-gated there, as on every codex row).",
           "confidence": "declared",
-          "observedAt": "2026-10-29T12:00:00Z"
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -8581,16 +9211,16 @@
       "additionalToolsItem": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — the `additional_tools` input item makes tools available at a point in the conversation (read 2026-10-29). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6.1-sol.",
         "confidence": "declared",
-        "observedAt": "2026-10-29T12:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]} (read 2026-10-29). No model list on the page; set on the same GPT-5.4+ rows, as on openai/gpt-6.1-sol.",
         "confidence": "declared",
-        "observedAt": "2026-10-29T12:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "parallelTools": {
         "value": true,
@@ -8598,6 +9228,13 @@
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — \"On supported models beginning with GPT-5, functions can be called in parallel ... You can prevent this by setting `parallel_tool_calls` to `false`\" (read 2026-10-29); the Responses adapter already sends parallel_tool_calls: true unless this is false.",
         "confidence": "declared",
         "observedAt": "2026-10-29T12:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -8768,9 +9405,9 @@
             "item": "configuration_update"
           },
           "source": "official-doc",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"Configuration updates are supported by the GPT-6 model family in standard, single-agent mode. They change only reasoning effort.\" (read 2026-10-29); https://developers.openai.com/api/docs/guides/latest-model names gpt-6.1-terra a GPT-6 family member (\"Set `model` to `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, or `gpt-6-luna`\"). Same shape as openai/gpt-6.1-sol. NOT set on codex-oauth/gpt-6.1-terra (probe-gated there, as on every codex row).",
           "confidence": "declared",
-          "observedAt": "2026-10-29T12:00:00Z"
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -8815,16 +9452,16 @@
       "additionalToolsItem": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — the `additional_tools` input item makes tools available at a point in the conversation (read 2026-10-29). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6.1-sol.",
         "confidence": "declared",
-        "observedAt": "2026-10-29T12:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]} (read 2026-10-29). No model list on the page; set on the same GPT-5.4+ rows, as on openai/gpt-6.1-sol.",
         "confidence": "declared",
-        "observedAt": "2026-10-29T12:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "parallelTools": {
         "value": true,
@@ -8847,6 +9484,13 @@
       },
       "canonicalModelId": "gpt-6.1-terra",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -9012,9 +9656,9 @@
             "item": "configuration_update"
           },
           "source": "official-doc",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — configuration_update is \"supported on GPT-6 and later models in standard, single-agent mode\"; it changes only reasoning effort (read 2026-11-18). NOT set on the codex-oauth row (probe-gated there, as on every codex row).",
           "confidence": "declared",
-          "observedAt": "2026-11-18T12:00:00Z"
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -9059,16 +9703,16 @@
       "additionalToolsItem": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"you can use an additional_tools input item to make tools available at a specific point in the conversation\" (read 2026-10-07). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6-sol.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\" (read 2026-10-07). No model list on the page; set on the same GPT-5.4+ rows.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "parallelTools": {
         "value": true,
@@ -9076,6 +9720,13 @@
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — \"On supported models beginning with GPT-5, functions can be called in parallel when built-in tools are also available … You can prevent this by setting parallel_tool_calls to false\" (read 2026-10-07); the Responses adapter already sends parallel_tool_calls: true unless this is false.",
         "confidence": "declared",
         "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -9245,9 +9896,9 @@
             "item": "configuration_update"
           },
           "source": "official-doc",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — configuration_update is \"supported on GPT-6 and later models in standard, single-agent mode\"; it changes only reasoning effort (read 2026-11-18). NOT set on the codex-oauth row (probe-gated there, as on every codex row).",
           "confidence": "declared",
-          "observedAt": "2026-11-18T12:00:00Z"
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -9292,16 +9943,16 @@
       "additionalToolsItem": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"you can use an additional_tools input item to make tools available at a specific point in the conversation\" (read 2026-10-07). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6-sol.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\" (read 2026-10-07). No model list on the page; set on the same GPT-5.4+ rows.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "parallelTools": {
         "value": true,
@@ -9324,6 +9975,13 @@
       },
       "canonicalModelId": "gpt-6.2-astra",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -9490,9 +10148,9 @@
             "item": "configuration_update"
           },
           "source": "official-doc",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — configuration_update is \"supported on GPT-6 and later models in standard, single-agent mode\"; it changes only reasoning effort (read 2026-11-18). NOT set on the codex-oauth row (probe-gated there, as on every codex row).",
           "confidence": "declared",
-          "observedAt": "2026-11-18T12:00:00Z"
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -9510,10 +10168,28 @@
               "cacheReadPerMTokUsd": 2.4,
               "cacheWritePerMTokUsd": 60
             }
+          ],
+          "changes": [
+            {
+              "from": "2027-03-01T00:00:00Z",
+              "inputPerMTokUsd": 48,
+              "outputPerMTokUsd": 240,
+              "cacheReadPerMTokUsd": 2.4,
+              "cacheWritePerMTokUsd": 60,
+              "longContextTiers": [
+                {
+                  "minPromptTokens": 272001,
+                  "inputPerMTokUsd": 96,
+                  "outputPerMTokUsd": 360,
+                  "cacheReadPerMTokUsd": 4.8,
+                  "cacheWritePerMTokUsd": 120
+                }
+              ]
+            }
           ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/fast-mode (read 2026-12-10): \"To opt in to Fast mode for an individual request, set the `service_tier` parameter to `fast`\" (Responses and Chat Completions; a ramp-limited request may be served at standard and answers `service_tier: \"default\"`); https://developers.openai.com/api/docs/guides/ultrafast-mode: \"Set `model` to `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra`, or `gpt-6.1-sol`\" with `service_tier: \"ultrafast\"` (Responses API). Prices: https://developers.openai.com/api/docs/pricing?latest-pricing=fast, short-context input / cached / output per 1M; Ultrafast GPT-6.2 at the promotion rate (3x Standard through 2027-02-28, 6x from 2027-03-01). Cache writes and long-context tiers are the base row's rates times the mode's input multiplier (the page lists short context only).",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/fast-mode (read 2026-12-10): \"To opt in to Fast mode for an individual request, set the `service_tier` parameter to `fast`\" (Responses and Chat Completions; a ramp-limited request may be served at standard and answers `service_tier: \"default\"`); https://developers.openai.com/api/docs/guides/ultrafast-mode: \"Set `model` to `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra`, or `gpt-6.1-sol`\" with `service_tier: \"ultrafast\"` (Responses API). Prices: https://developers.openai.com/api/docs/pricing?latest-pricing=fast, short-context input / cached / output per 1M; Ultrafast GPT-6.2 at the promotion rate (3x Standard through 2027-02-28, 6x from 2027-03-01). Cache writes and long-context tiers are the base row's rates times the mode's input multiplier (the page lists short context only). — https://developers.openai.com/api/docs/guides/ultrafast-mode (read 2026-12-29): from March 1, 2027 Ultrafast costs 6x the Standard rate",
         "observedAt": "2026-12-10T00:00:00Z",
         "confidence": "declared"
       },
@@ -9538,16 +10214,16 @@
       "additionalToolsItem": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"you can use an additional_tools input item to make tools available at a specific point in the conversation\" (read 2026-10-07). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6-sol.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\" (read 2026-10-07). No model list on the page; set on the same GPT-5.4+ rows.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "parallelTools": {
         "value": true,
@@ -9570,6 +10246,13 @@
       },
       "canonicalModelId": "gpt-6.2-astra",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -9735,9 +10418,9 @@
             "item": "configuration_update"
           },
           "source": "official-doc",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — configuration_update is \"supported on GPT-6 and later models in standard, single-agent mode\"; it changes only reasoning effort (read 2026-11-18). NOT set on the codex-oauth row (probe-gated there, as on every codex row).",
           "confidence": "declared",
-          "observedAt": "2026-11-18T12:00:00Z"
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -9782,16 +10465,16 @@
       "additionalToolsItem": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"you can use an additional_tools input item to make tools available at a specific point in the conversation\" (read 2026-10-07). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6-sol.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\" (read 2026-10-07). No model list on the page; set on the same GPT-5.4+ rows.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "parallelTools": {
         "value": true,
@@ -9799,6 +10482,13 @@
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — \"On supported models beginning with GPT-5, functions can be called in parallel when built-in tools are also available … You can prevent this by setting parallel_tool_calls to false\" (read 2026-10-07); the Responses adapter already sends parallel_tool_calls: true unless this is false.",
         "confidence": "declared",
         "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -9968,9 +10658,9 @@
             "item": "configuration_update"
           },
           "source": "official-doc",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — configuration_update is \"supported on GPT-6 and later models in standard, single-agent mode\"; it changes only reasoning effort (read 2026-11-18). NOT set on the codex-oauth row (probe-gated there, as on every codex row).",
           "confidence": "declared",
-          "observedAt": "2026-11-18T12:00:00Z"
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -10015,16 +10705,16 @@
       "additionalToolsItem": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"you can use an additional_tools input item to make tools available at a specific point in the conversation\" (read 2026-10-07). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6-sol.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\" (read 2026-10-07). No model list on the page; set on the same GPT-5.4+ rows.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "parallelTools": {
         "value": true,
@@ -10047,6 +10737,13 @@
       },
       "canonicalModelId": "gpt-6.2-sol",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -10213,9 +10910,9 @@
             "item": "configuration_update"
           },
           "source": "official-doc",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — configuration_update is \"supported on GPT-6 and later models in standard, single-agent mode\"; it changes only reasoning effort (read 2026-11-18). NOT set on the codex-oauth row (probe-gated there, as on every codex row).",
           "confidence": "declared",
-          "observedAt": "2026-11-18T12:00:00Z"
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -10233,10 +10930,28 @@
               "cacheReadPerMTokUsd": 0.6,
               "cacheWritePerMTokUsd": 15
             }
+          ],
+          "changes": [
+            {
+              "from": "2027-03-01T00:00:00Z",
+              "inputPerMTokUsd": 12,
+              "outputPerMTokUsd": 60,
+              "cacheReadPerMTokUsd": 0.6,
+              "cacheWritePerMTokUsd": 15,
+              "longContextTiers": [
+                {
+                  "minPromptTokens": 272001,
+                  "inputPerMTokUsd": 24,
+                  "outputPerMTokUsd": 90,
+                  "cacheReadPerMTokUsd": 1.2,
+                  "cacheWritePerMTokUsd": 30
+                }
+              ]
+            }
           ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/fast-mode (read 2026-12-10): \"To opt in to Fast mode for an individual request, set the `service_tier` parameter to `fast`\" (Responses and Chat Completions; a ramp-limited request may be served at standard and answers `service_tier: \"default\"`); https://developers.openai.com/api/docs/guides/ultrafast-mode: \"Set `model` to `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra`, or `gpt-6.1-sol`\" with `service_tier: \"ultrafast\"` (Responses API). Prices: https://developers.openai.com/api/docs/pricing?latest-pricing=fast, short-context input / cached / output per 1M; Ultrafast GPT-6.2 at the promotion rate (3x Standard through 2027-02-28, 6x from 2027-03-01). Cache writes and long-context tiers are the base row's rates times the mode's input multiplier (the page lists short context only).",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/fast-mode (read 2026-12-10): \"To opt in to Fast mode for an individual request, set the `service_tier` parameter to `fast`\" (Responses and Chat Completions; a ramp-limited request may be served at standard and answers `service_tier: \"default\"`); https://developers.openai.com/api/docs/guides/ultrafast-mode: \"Set `model` to `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra`, or `gpt-6.1-sol`\" with `service_tier: \"ultrafast\"` (Responses API). Prices: https://developers.openai.com/api/docs/pricing?latest-pricing=fast, short-context input / cached / output per 1M; Ultrafast GPT-6.2 at the promotion rate (3x Standard through 2027-02-28, 6x from 2027-03-01). Cache writes and long-context tiers are the base row's rates times the mode's input multiplier (the page lists short context only). — https://developers.openai.com/api/docs/guides/ultrafast-mode (read 2026-12-29): from March 1, 2027 Ultrafast costs 6x the Standard rate",
         "observedAt": "2026-12-10T00:00:00Z",
         "confidence": "declared"
       },
@@ -10261,16 +10976,16 @@
       "additionalToolsItem": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"you can use an additional_tools input item to make tools available at a specific point in the conversation\" (read 2026-10-07). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6-sol.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\" (read 2026-10-07). No model list on the page; set on the same GPT-5.4+ rows.",
         "confidence": "declared",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "parallelTools": {
         "value": true,
@@ -10293,6 +11008,13 @@
       },
       "canonicalModelId": "gpt-6.2-sol",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -10458,9 +11180,9 @@
             "item": "configuration_update"
           },
           "source": "official-doc",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"On supported GPT-6 and later models, you can update reasoning effort and response format in standard, single-agent mode\" (read 2026-12-23). NOT set on the codex-oauth row (probe-gated there, as on every codex row).",
           "confidence": "declared",
-          "observedAt": "2026-12-23T00:00:00Z"
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -10505,16 +11227,16 @@
       "additionalToolsItem": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"you can use an additional_tools input item to make tools available at a specific point in the conversation\" (read 2026-10-07). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6-sol. INFERRED for gpt-6.3-astra: carried from the sibling row; not read for this model.",
-        "confidence": "inferred",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\" (read 2026-10-07). No model list on the page; set on the same GPT-5.4+ rows. INFERRED for gpt-6.3-astra: carried from the sibling row; not read for this model.",
-        "confidence": "inferred",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "parallelTools": {
         "value": true,
@@ -10522,6 +11244,13 @@
         "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — \"On supported models beginning with GPT-5, functions can be called in parallel when built-in tools are also available … You can prevent this by setting parallel_tool_calls to false\" (read 2026-10-07); the Responses adapter already sends parallel_tool_calls: true unless this is false. INFERRED for gpt-6.3-astra: carried from the sibling row; not read for this model.",
         "confidence": "inferred",
         "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
       },
       "promptCache": {
         "value": {
@@ -10691,9 +11420,9 @@
             "item": "configuration_update"
           },
           "source": "official-doc",
-          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"On supported GPT-6 and later models, you can update reasoning effort and response format in standard, single-agent mode\" (read 2026-12-23). NOT set on the codex-oauth row (probe-gated there, as on every codex row).",
           "confidence": "declared",
-          "observedAt": "2026-12-23T00:00:00Z"
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — GPT-6 Responses, standard single-agent mode. Keep the initial effort and replay configuration_update in position."
         }
       },
       "pricing": {
@@ -10738,16 +11467,16 @@
       "additionalToolsItem": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"you can use an additional_tools input item to make tools available at a specific point in the conversation\" (read 2026-10-07). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6-sol. INFERRED for gpt-6.3-astra-fast: carried from the sibling row; not read for this model.",
-        "confidence": "inferred",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — Append a developer additional_tools item and preserve its position. Limited here to the documented GPT-5.4+ search family."
       },
       "allowedToolsChoice": {
         "value": true,
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\" (read 2026-10-07). No model list on the page; set on the same GPT-5.4+ rows. INFERRED for gpt-6.3-astra-fast: carried from the sibling row; not read for this model.",
-        "confidence": "inferred",
-        "observedAt": "2026-10-07T09:00:00Z"
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "parallelTools": {
         "value": true,
@@ -10770,6 +11499,13 @@
       },
       "canonicalModelId": "gpt-6.3-astra",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -10952,6 +11688,20 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T19:30:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — the Responses API takes prompt_cache_key: \"Use a stable prompt_cache_key to optimize cache routing for requests that share a reusable prefix\" (pre-GPT-5.6); on GPT-5.6+ routing is automatic and the key is \"optional for separate cache accounting\"."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "promptCache": {
         "value": {
@@ -11142,6 +11892,20 @@
       },
       "canonicalModelId": "o3",
       "modelFamily": "o-series",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -11286,6 +12050,27 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T19:30:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — the Responses API takes prompt_cache_key: \"Use a stable prompt_cache_key to optimize cache routing for requests that share a reusable prefix\" (pre-GPT-5.6); on GPT-5.6+ routing is automatic and the key is \"optional for separate cache accounting\"."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — Automatic prefix caching on OpenAI Responses."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "promptCache": {
         "value": {
@@ -11463,6 +12248,20 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T19:30:00Z",
         "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — the Responses API takes prompt_cache_key: \"Use a stable prompt_cache_key to optimize cache routing for requests that share a reusable prefix\" (pre-GPT-5.6); on GPT-5.6+ routing is automatic and the key is \"optional for separate cache accounting\"."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/keep-prefix-unchanged — Responses appends developer messages to update reusable instructions. From GPT-6.2 keep the initial instructions in input too."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — Responses tool_choice.allowed_tools restricts callable functions while keeping declarations stable. Independent of tool search. See https://developers.openai.com/api/docs/guides/prompt-caching."
       },
       "promptCache": {
         "value": {

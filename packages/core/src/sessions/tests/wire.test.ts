@@ -9,8 +9,16 @@ import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { SessionRecord } from "../../contracts/session-host";
 import { crashNoticeText } from "../../plugin-host/crash-notice";
+import { PACKING_LABEL, packingWords } from "../../agents/move-list";
+import { arrivedWords, chatArrivedWords, projectArrivedWords } from "../../agents/moves";
+import { connectedText, setUpAwayText } from "../../registry/suggest";
+import { HANDBACK_LABEL, pageOpenedText, tabClosedWhileHeldText, tabGivenBackText, tabTakenText } from "../../browser/handback";
+import { SCREEN_LABEL, screenGivenBackText, screenTakenText } from "../../screen/bot-screen";
 import { DurableSessionHost } from "../durable-host";
 import { projectRecord, projectRecords, WIRE_EVENT_TYPES } from "../wire";
+import { planNearlyUsedWords } from "../../bots/own-work";
+import { WAITING_TEXT } from "../../local-model/offline";
+import { cutRulesText } from "../atomic-file";
 
 const homes: string[] = [];
 afterEach(() => {
@@ -187,7 +195,10 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
     expect(projectRecord(back, { kind: "bot" })).toEqual({ type: "message_delivery", seq: 9, sessionId: "b_alpha", ts: 1, messages: [4], state: "waiting" });
     const taken: SessionRecord = { type: "driver", seq: 10, sessionId: "b_alpha", ts: 2, event: { type: "inputs_withdrawn", orders: [4, 6] } };
     expect(projectRecord(taken, { kind: "bot" })).toEqual({ type: "message_delivery", seq: 10, sessionId: "b_alpha", ts: 2, messages: [4, 6], state: "taken" });
-    for (const e of [projectRecord(back, { kind: "bot" })!, projectRecord(taken, { kind: "bot" })!]) expect(MossSessionEvent.safeParse(e).success).toBe(true);
+    // One that went out to the model reads the same: what an older client knows.
+    const sent: SessionRecord = { type: "driver", seq: 11, sessionId: "b_alpha", ts: 3, event: { type: "inputs_sent", orders: [4] } };
+    expect(projectRecord(sent, { kind: "bot" })).toEqual({ type: "message_delivery", seq: 11, sessionId: "b_alpha", ts: 3, messages: [4], state: "taken" });
+    for (const e of [projectRecord(back, { kind: "bot" })!, projectRecord(taken, { kind: "bot" })!, projectRecord(sent, { kind: "bot" })!]) expect(MossSessionEvent.safeParse(e).success).toBe(true);
   });
 
   test("a driver's own message_delivery never reaches clients; a log written before turn_started named its messages reads its input's seq", () => {
@@ -203,7 +214,6 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
       { from: "agent", agent: "s_1", text: "Halfway" }, { from: "bot", bot: "luna", session: "b_luna", text: "Hello" },
       { from: "session", session: "s_2", text: "Hello" }, { from: "plugin", pluginId: "weather", text: "Rain" },
       { from: "notice", label: "Not delivered", text: "It ended." }, { from: "task", task: "bash_1", status: "completed", text: "Built." },
-      { from: "note", label: "Browser", text: "The person took over the tab.", by: { kind: "core" } },
       // What became of a command they answered, and that a routine was paused (the owner, 2026-12-27: "just the approval cards").
       { from: "notice", label: "Command approval", text: "It ran.", approval: { callId: "call_1", tool: "Bash", command: "ls", outcome: "finished", exitCode: 0 } },
       // Nor a plugin's own note, and where the conversation went on before (the owner, the same day).
@@ -222,6 +232,13 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
       { from: "user", text: "Hi", device: "d", sentAt: 1, clientMessageId: "c" }, { from: "plugin", pluginId: "weather", text: "Rain", app: { callId: "call_1" } },
       { from: "note", label: "Paused by itself", text: "Your plan is nearly used.", by: { kind: "core" } },
     ]) expect(projectRecord(record(input), { kind: "bot" })).toMatchObject({ text: input.text });
+    // MOSS's own words to them go with their key; the log keeps the English alone.
+    const { text } = planNearlyUsedWords({ usedPercent: 95, plan: "Claude" }), plan = record({ from: "note", label: "Paused by itself", text, by: { kind: "core" } });
+    expect(projectRecord(plan, { kind: "bot" })).toMatchObject({ text, told: { key: "notice.plan", names: { percent: "95", plan: "Claude" } } });
+    expect(JSON.stringify(plan)).not.toContain("told");
+    for (const [type, warning, words, key] of [["continuity_warning", "waiting_for_internet", WAITING_TEXT, "notice.internet"], ["agent_notice", "waiting_for_internet", WAITING_TEXT, "notice.internet"], ["agent_notice", "project_rules_unfinished", cutRulesText("/a/settings.json"), "said.couldntBeFinishedAfterASave"]] as const)
+      expect(projectRecord({ type: "driver", seq: 5, sessionId: "s_1", ts: 1, event: { type, warning, text: words } } as unknown as SessionRecord, { kind: type === "agent_notice" ? "coding" : "bot" })).toMatchObject({ type: "continuity_warning", text: words, told: { key } });
+    expect(projectRecord(record({ from: "note", label: "Paused by itself", text, by: { kind: "plugin", pluginId: "pack" } }), { kind: "bot", botsOwn: true })).not.toHaveProperty("told");
     // A plugin a bot built that stands still after a crash: the bot is woken by it, reads where the log is, and tells the person.
     const stopped = record({ from: "notice", label: "Plugin stopped", text: crashNoticeText("Weather", "weather", "it crashed 3 times", true) });
     expect(projectRecord(stopped, { kind: "bot" })).toBeUndefined();
@@ -230,5 +247,62 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
     for (const kind of ["bot", "coding"] as const) expect(projectRecord(record({ from: "notice", label: "App access", text: "The person lets you use Notes." }), { kind })).toBeUndefined();
     const refused: SessionRecord = { type: "driver", seq: 5, sessionId: "b_alpha", ts: 1, event: { type: "agent_start_refused", backend: "codex", reason: "The person declined it." } };
     expect(projectRecord(refused, { kind: "bot" })).toBeUndefined();
+  });
+
+  test("coding notices show the outcome and moved files while the agent keeps its instructions", () => {
+    const moved = arrivedWords({ from: "Studio", to: "Laptop", root: "/old" }, { outside: [{ path: "/notes", rel: "notes" }] }, { path: "/new", files: "/files" }, []);
+    for (const [label, text, shown, fact] of [
+      ["Connected", connectedText("Notes", "connected"), "Connected", "Notes"],
+      ["Connected", connectedText("Notes", "not-allowed"), "Not connected", "Privacy & Security"],
+      ["Connected", setUpAwayText("Notes", "Studio", true), "Finish setup", "Sign in on Studio"],
+      ["Moved to Laptop", moved, "Moved to Laptop", "/notes -> /files/notes"],
+    ] as const) {
+      const saved = { type: "input", disposition: "note", seq: 50_000, sessionId: "c_1", ts: 1, input: { from: "notice", label, text } } as SessionRecord;
+      const event = projectRecord(saved, { kind: "coding" });
+      expect(event?.label).toBe(shown);
+      expect(event?.text).toContain(fact);
+      expect(event?.text).not.toMatch(/Glossary|say what|tell them|you run|check quickly/i);
+      expect(projectRecord(saved, { kind: "coding", botsOwn: true })).toMatchObject({ label, text });
+    }
+  });
+
+  test("after a move the person reads where things are, in each kind of session, and the agent all it was told", () => {
+    const m = { from: "Studio", to: "Laptop", root: "/old", packed: { leave: [], note: "Run the tests next." }, looked: { items: [{ path: "/big/data.bin" }], ignored: [] } } as unknown as Parameters<typeof arrivedWords>[0];
+    const there = { path: "/w/My app. v2", branch: "fix/one", files: "/files", scratch: "/s/2", sent: "/sent" }, outside = [{ path: "/notes", rel: "notes" }];
+    const facts = ["Its folder is now /w/My app. v2, on the branch fix/one.", "The scratch folder is now /s/2.", "The files and pictures you sent are in /sent now.", "Files from elsewhere are here now:", "- /notes -> /files/notes", "These stayed on Studio:", "- /big/data.bin"];
+    const project = (lead: boolean) => projectArrivedWords(m, { stays: [{ session: "s_9", title: "Docs (old)", environment: "Attic", why: "elsewhere" }], apart: ["/w/app"] } as unknown as Parameters<typeof projectArrivedWords>[1], { looked: { items: [], ignored: [] } } as unknown as Parameters<typeof projectArrivedWords>[2], there, { files: "/files", list: outside }, [], lead);
+    const waited = (text: string) => `${text}\n\n[This waited for you:\n- Background task: It ended.]`;
+    for (const [text, shown] of [
+      [arrivedWords(m, { outside }, there, []), facts],
+      [project(false), facts],
+      [waited(project(true)), [...facts, "Its sessions moved with it.", "Those that came to Laptop before work in another copy of /w/app.", "These sessions stayed where they were:", '- "Docs (old)" on Attic']],
+      [waited(chatArrivedWords(m, { path: "/c/new", scratch: "/s/2" }, ["/a/b", "/c d"])), ["Its folder is now /c/new.", "The scratch folder is now /s/2.", "The folders you added stayed on Studio: /a/b, /c d."]],
+      [chatArrivedWords(m, { path: "/c/new" }, []), ["Its folder is now /c/new."]],
+    ] as const) {
+      const saved = { type: "input", disposition: "note", seq: 50_000, sessionId: "c_1", ts: 1, input: { from: "notice", label: "Moved to Laptop", text } } as SessionRecord;
+      expect(projectRecord(saved, { kind: "coding" })).toMatchObject({ label: "Moved to Laptop", text: shown.join("\n") });
+      expect(projectRecord(saved, { kind: "coding", botsOwn: true })).toMatchObject({ label: "Moved to Laptop", text });
+    }
+  });
+
+  test("what is said to the agent alone after the person took or gave back a screen or a tab, opened a page, worked on the project or moves the session is in no conversation", () => {
+    const tab = { title: "Cart", url: "https://shop.example/cart" }, core = { kind: "core" };
+    const told = [
+      { from: "note", label: SCREEN_LABEL, text: screenTakenText("Studio"), by: core }, { from: "notice", label: SCREEN_LABEL, text: screenGivenBackText("Studio") },
+      { from: "note", label: HANDBACK_LABEL, text: tabTakenText(tab), by: core }, { from: "notice", label: HANDBACK_LABEL, text: tabGivenBackText(tab) },
+      { from: "note", label: HANDBACK_LABEL, text: pageOpenedText(tab), by: core }, { from: "notice", label: HANDBACK_LABEL, text: tabClosedWhileHeldText(tab) },
+      { from: "note", label: "Project", text: "The person took s_2 out of this project.", by: core }, { from: "notice", label: `${PACKING_LABEL} to Laptop`, text: packingWords("Laptop") },
+    ];
+    const record = (input: unknown) => ({ type: "input", disposition: "note", seq: 5, sessionId: "c_1", ts: 1, input }) as unknown as SessionRecord;
+    for (const input of told) for (const kind of ["bot", "coding", "agent", "side-thread"] as const) {
+      expect(projectRecord(record(input), { kind })).toBeUndefined();
+      // The engine's own look at a log still finds it.
+      expect(projectRecord(record(input), { kind, botsOwn: true })).toMatchObject({ type: "note", text: input.text });
+    }
+    // A plugin's own note under the same name, and what the person needs, stay in a coding session.
+    for (const input of [
+      { from: "note", label: "Screen", text: "Rain", by: { kind: "plugin", pluginId: "weather" } }, { from: "notice", label: "Moved to Laptop", text: "These stayed on Studio: notes.txt" },
+      { from: "notice", label: "Not delivered", text: "It ended." }, { from: "note", label: "Agent", text: "This agent session ended.", by: core },
+    ]) expect(projectRecord(record(input), { kind: "coding" })).toMatchObject({ type: "note", text: input.text });
   });
 });

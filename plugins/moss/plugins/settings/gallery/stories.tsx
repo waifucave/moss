@@ -4,6 +4,7 @@ import { DEFAULT_SHARD, type ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
 import { settingsDoor, toolsView, type SettingsDoor } from "../client/door";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SettingsModal } from "../client/SettingsModal";
+import { PAIRING_REMOVALS, S } from "../client/strings";
 import type { SettingsDevice, SettingsPairing, SettingsSection, ToolsView } from "../client/types";
 import { LANGUAGES, LOG_LINES, VALUES } from "./fixtures";
 import { OwnCardPicture, PairCardFrame } from "./pair-card";
@@ -137,7 +138,7 @@ function CodingDemo({ open, press = open === true ? ["Open: garden"] : [], other
       "coding.get": { text: "Run the tests with make check before you say it works.\nNever change files in vendor/." },
     };
     return settingsDoor(async (method) => answers[method] ?? {}, { changed: async () => {}, environments: [{ computer: "Studio", self: true, online: true, entries: [
-      { id: "computer.level", section: "levels", title: "Approval level", kind: "choice", value: "ask-risky", change: "yes", choices: [{ value: "ask-risky", title: "Ask before risky actions" }, { value: "accept-edits", title: "Accept edits" }] },
+      { id: "computer.level", section: "levels", title: "Approval level", kind: "choice", value: "ask-risky", change: "yes", choices: [{ value: "ask-risky", title: "Ask if risky" }, { value: "automatic", title: "Fully automatic" }] },
       entry("coding.instructions", "Instructions for every project", "text", "Answer in short sentences.\nAsk before you add a dependency.", "Its rules and what it should know of you."),
       entry("coding.memory", "Memory", "toggle", true, "MOSS's agent notes what is worth knowing of a project."),
       { ...entry("coding.transcript", "New sessions show", "choice", "standard", "How much of an agent's work stands between its answers."), choices: [{ value: "short", title: "Short: the answers" }, { value: "standard", title: "Standard: steps in one line" }, { value: "all", title: "Every step" }] },
@@ -181,18 +182,34 @@ function Pressed({ press, children }: { press: string; children: ReactNode }) {
   return <div ref={page} style={{ display: "contents" }}>{children}</div>;
 }
 
+/** The same, with something typed in its search once that is there: beside a list that isn't all there is, what was typed can be taken. */
+function Typed({ text, children }: { text: string; children: ReactNode }) {
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const t = setInterval(() => {
+      const field = page.current?.querySelector<HTMLInputElement>("[data-pick] input");
+      if (!field) return;
+      clearInterval(t);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }, 20);
+    return () => clearInterval(t);
+  }, [text]);
+  return <div ref={page} style={{ display: "contents" }}>{children}</div>;
+}
+
 const APP_CHOICES = [{ value: "always", title: "Always allow" }, { value: "ask", title: "Ask" }, { value: "refuse", title: "Refuse" }];
 
 /** The pages the engine's own list fills: the models, the phone's alerts, the private files, OpenSky's apps. */
-function ListedDemo({ section }: { section: "models" | "notifications" | "privacy" | "opensky" }) {
+function ListedDemo({ section, more }: { section: "models" | "notifications" | "privacy" | "opensky"; more?: true }) {
   const [door] = useState(() => {
     const entry = (id: string, title: string, kind: string, value: unknown, more: object = {}) => ({ id, section, title, kind, value, change: "yes", ...more });
     const logo = (globalThis as { __mossPluginIcons?: Record<string, string> }).__mossPluginIcons?.["moss/opensky/assets/icon.png"]?.split(",")[1];
     const answers: Record<string, unknown> = {
-      "settings.choices": { choices: [{ value: "a/opus", title: "Claude Opus 5.6 · Anthropic" }, { value: "o/astra", title: "GPT-6.3 Astra · OpenAI" }] },
+      "settings.choices": { choices: [{ value: "a/opus", title: "Claude Opus 5.6 · Anthropic" }, { value: "o/astra", title: "GPT-6.3 Astra · OpenAI" }], ...(more ? { more } : {}) },
       "reads.list": { rules: ["Read(~/Private/**)", "Read(~/Documents/Taxes/**)"] },
     };
-    return settingsDoor(async (method, params) => (method === "settings.icon" && ["opensky:connect", "opensky:connect.state", "opensky:locked", "opensky:unlock"].includes((params as { id?: string } | undefined)?.id ?? "") && logo !== undefined ? { png: logo } : answers[method] ?? {}), { changed: async () => {}, environments: [{ computer: "Studio", self: true, online: true, entries: [
+    return settingsDoor(async (method, params) => (method === "settings.icon" && ["opensky:connect", "opensky:connect.state", "opensky:locked", "opensky:unlock", "opensky:unlock.who", "opensky:question.who"].includes((params as { id?: string } | undefined)?.id ?? "") && logo !== undefined ? { png: logo } : answers[method] ?? {}), { changed: async () => {}, environments: [{ computer: "Studio", self: true, online: true, entries: [
       entry("coding.notices", "Tell me about coding sessions", "choice", "all", { help: "Your system's own notification, while the session isn't in front of you.", choices: [{ value: "all", title: "Needs me and done" }, { value: "needs", title: "Needs me" }, { value: "none", title: "None" }] }),
       entry("model.default", "Default model", "choice", "a/opus", { choicesFrom: "models", help: "What a new bot and a new session begin with." }),
       entry("model.local", "Local model", "toggle", true, { help: "A small model on this environment, for when no provider is there." }),
@@ -200,9 +217,13 @@ function ListedDemo({ section }: { section: "models" | "notifications" | "privac
       entry("model.offline", "When there is no internet", "choice", "ask", { choices: [{ value: "ask", title: "Ask" }, { value: "always", title: "Use the local model" }, { value: "never", title: "Never" }] }),
       entry("computer.smallWindow", "Small window while an agent uses your screen", "toggle", true, { help: "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done." }),
       entry("computer.attachedPointer", "Show a pointer in attached apps", "toggle", true),
+      entry("browser.proxy", "Proxy for MOSS's browser", "choice", "explicit", { help: "How the pages of the built-in browser reach the internet. Pages that are open take a change at once. Your local network is always reached directly.", choices: [{ value: "off", title: "No proxy" }, { value: "system", title: "This system's proxy" }, { value: "explicit", title: "Your own address" }] }),
+      entry("browser.proxyAddress", "Your proxy's address", "text", "http://192.168.1.5:3128", { help: "Like http://192.168.1.5:3128 or socks5://proxy.example:1080. Saving an address turns it on. Empty: none." }),
       entry("opensky:connect", "Connect Chrome", "toggle", true),
       entry("opensky:connect.state", "OpenSky for Chrome", "state", "Connected", { change: "no" }),
       entry("opensky:locked", "See apps while this Mac is locked", "toggle", true),
+      entry("opensky:unlock.who", "May unlock this Mac", "choice", "who", { help: "You chose Always allow on their card. They unlock Studio without asking you, and it is locked again when they are done. When you remove the last one, the password is deleted too.", choices: [{ value: "who", title: "Juniper, Notes" }, { value: "bot:juniper", title: "Remove Juniper" }, { value: "session:s_notes", title: "Remove Notes" }] }),
+      entry("opensky:question.who", "May answer macOS", "choice", "who", { help: "You chose Always allow on their card. They answer macOS's questions on Studio without asking you: MOSS can then open programs and give them access to this Mac. Passwords stay yours.", choices: [{ value: "who", title: "Juniper" }, { value: "bot:juniper", title: "Remove Juniper" }] }),
       entry("opensky:unlock", "Password to unlock this Mac", "choice", "kept", { choices: [{ value: "kept", title: "Kept" }, { value: "removed", title: "Delete" }] }),
       entry("opensky:foreground", "Your mouse and keyboard", "choice", "ask", { choices: APP_CHOICES }),
       entry("opensky:com.example.notebook", "Notebook", "choice", "always", { choices: APP_CHOICES }),
@@ -235,6 +256,7 @@ export const settingsStories: Story[] = [
   { id: "settings/levels-open", title: "Settings: Levels, one being picked", notes: "The levels hang from the environment's row, over the rows under it.", width: 1060, height: 820, render: () => <Pressed press="[data-pick-open]"><SettingsDemo start="levels" /></Pressed> },
   { id: "settings/models", title: "Settings: Models", notes: "The default model, the local one, and what happens with no internet.", width: 1060, height: 820, render: () => <ListedDemo section="models" /> },
   { id: "settings/models-open", title: "Settings: Models, one being picked", notes: "A search and the models, hanging from their row.", width: 1060, height: 820, render: () => <Pressed press="[data-pick-open]:not(:disabled)"><ListedDemo section="models" /></Pressed> },
+  { id: "settings/choice-typed", title: "Settings: a value of one's own", notes: "A list that isn't all there is: under what matches, what was typed can be taken.", width: 1060, height: 820, render: () => <Typed text="astra"><Pressed press="[data-pick-open]:not(:disabled)"><ListedDemo section="models" more /></Pressed></Typed> },
   { id: "settings/notifications", title: "Settings: Notifications", notes: "This environment's own, then the phone's; one switch for each session is folded.", width: 1060, height: 820, render: () => <ListedDemo section="notifications" /> },
   { id: "settings/private-files", title: "Settings: Private files", notes: "The places bots and coding sessions may not read.", width: 1060, height: 820, render: () => <ListedDemo section="privacy" /> },
   { id: "settings/opensky", title: "Settings: OpenSky", notes: "The apps bots and agents asked to use, each with its answer.", width: 1060, height: 820, render: () => <ListedDemo section="opensky" /> },
@@ -259,6 +281,8 @@ export const settingsStories: Story[] = [
   { id: "settings/card-main", title: "Settings: another main environment, the card over it", notes: "The card stands in the middle over the window, in the shape of a permission card; its button says what the row's button said.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" cards={<OwnCardPicture of="main" />} /> },
   { id: "settings/card-plugin", title: "Settings: a plugin being removed, the card over it", notes: "Which plugin stands on a row of its own under the question, never in the question.", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" cards={<OwnCardPicture of="plugin" />} /> },
   { id: "settings/card-long", title: "Settings: the longest question, in the narrowest window", notes: "The question stands whole on the lines it needs, never cut.", width: 640, height: 420, render: () => <SettingsDemo start="plugins" cards={<OwnCardPicture of="long" />} /> },
+  { id: "settings/pairing-removed", title: "Settings: a pairing with an environment that was removed", notes: "It ends with what happens next, whole, on the lines it needs.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ ended: S.pairFailed(PAIRING_REMOVALS.removedThere) }} /> },
+  { id: "settings/pairing-new-key", title: "Settings: this environment was removed, in a narrow window", notes: "MOSS starts again for its new key by itself, and says so.", width: 640, height: 820, render: () => <SettingsDemo start="devices" pairing={{ ended: S.pairFailed(PAIRING_REMOVALS.newKey) }} /> },
   { id: "settings/paired", title: "Settings: the device is paired", notes: "After the words matched and the card was answered: the page says so and the device is in the list.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ ended: "The device was added." }} paired /> },
   { id: "settings/pairing-code", title: "Settings: a code to scan", notes: "The code (and its picture for a phone to scan) with the time it stops working.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ code: "KQ7-M2P", qr: "clover-pair:1:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QA", expiresAt: Date.now() + 9 * 60_000 }} /> },
   {

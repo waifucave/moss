@@ -95,8 +95,8 @@ final class NameContrastUITests: XCTestCase {
         for shape in ["ball", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"] { bar("ink,flat,\(shape)", dark: true, size: nil, "dark, ink, \(shape)") }
     }
     /// The iPad's bar over a busy chat, its messages lying under it, as on the iPhone: upright, beside the sidebar, and on its side.
-    func testOnTheIPad() {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+    func testOnTheIPad() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         over(["-scenario", "visualReply", "-scrollTo", "v3"], "busy", [("ink", true, false, "0"), ("ink,flat,tile", true, false, "30"), ("ink,flat,tile", true, true, "0"), ("ink,flat,tile", true, true, "30"), ("coral", true, false, "30"),
             ("ink", false, false, "0"), ("coral", false, false, "30"), ("coral", false, true, "0")])
     }

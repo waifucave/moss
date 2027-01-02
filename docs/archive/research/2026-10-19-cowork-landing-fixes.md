@@ -12,7 +12,7 @@ Fixes for the review findings on the first landing PR, made on integration so th
 Two committed logs carried a machine-specific temp path and are removed (nothing referenced them). The identity scan should also count the per-user temp-dir shape `/var/folders/<2>/<id>/T`.
 
 ## Start-up cost
-`runtime-sdk/host-code-broker.ts` no longer imports `@yanlinglabs/winter-agent-runtime` at module load; the SDK adapter probe loads it on first use (`require`), and `HostCodeExecutionService` resolves its adapter lazily. Measured on module load of `runtime-sdk/create`: about 17 MB RSS and 60 ms less. Probe behaviour is unchanged.
+`runtime-sdk/host-code-broker.ts` no longer imports `winter-agent-runtime` at module load; the SDK adapter probe loads it on first use (`require`), and `HostCodeExecutionService` resolves its adapter lazily. Measured on module load of `runtime-sdk/create`: about 17 MB RSS and 60 ms less. Probe behaviour is unchanged.
 
 ## Messaging and the phone
 - `agent/session-messaging.ts`: a failure reading the Cowork tables degrades only rows that claim `mode: "cowork"`; Code and Dispatch rows stay listed and reachable. Trade-off, stated plainly: while the tables are unreadable a row whose stored mode is not `cowork` cannot be cross-checked against a canonical binding, so the stale-index downgrade guard is suspended for that window. No Cowork session can exist in production.

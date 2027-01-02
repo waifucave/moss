@@ -45,6 +45,7 @@ internal fun SideChatsPanel(session: String, sessions: SessionsListModel, cards:
     var listed by remember(session, chat) { mutableStateOf(chat == null) }
     val chats = sessions.beside.of(session)
     val open = chats.firstOrNull { it.id == shown }
+    if (ask != null) DisposableEffect(ask) { ask.restore(sessions); onDispose { ask.keep(sessions) } }
     if (listed || open == null) ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.background) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).testTag("side-chats")) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -58,7 +59,7 @@ internal fun SideChatsPanel(session: String, sessions: SessionsListModel, cards:
                 items(chats, key = { it.id }) { row -> SideChatRow(row, Modifier.testTag("side-chat-" + row.id)) { shown = row.id } }
             }
             if (ask != null) AskBeside(ask) { begun ->
-                begun.unsent?.let { sessions.unsent[begun.chat] = it }
+                sessions.keepQuestion(begun.unsent, begun.chat)
                 if (sessions.beside.of(session).none { it.id == begun.chat }) sessions.load()
                 // The chat takes the page's place; going back from it shows the list.
                 shown = begun.chat
@@ -68,10 +69,16 @@ internal fun SideChatsPanel(session: String, sessions: SessionsListModel, cards:
     }
     if (open != null) {
         val model = remember(open.id) { sessions.conversation(open) }
+        DisposableEffect(model) { onDispose { sessions.keepSideDraft(model) } }
         val back = { listed = true; shown = null }
+        var renaming by remember(open.id) { mutableStateOf(false) }
+        var deleting by remember(open.id) { mutableStateOf(false) }
         Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-            ConversationScreen(model, cards, onBack = back)
+            ConversationScreen(model, cards, onBack = back, onRename = { renaming = true },
+                onDelete = if (sessions.offersDeletion(open)) ({ deleting = true }) else null)
         }
+        if (renaming) SessionActionPanel(open, sessions, CodeAction.Rename, {}) { renaming = false }
+        if (deleting) DeleteSessionDialog(open, sessions) { deleting = false }
     }
 }
 

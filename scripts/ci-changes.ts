@@ -21,12 +21,13 @@
 // Prints `<area>=true|false` per area, `acceptance_units=<json list>` (the acceptance units the run starts) and the scope
 // (`scope=` one line, `scope_ran=` and `scope_skipped=` the areas that ran and the ones skipped as untouched), and appends
 // the same lines to $GITHUB_OUTPUT when it is set. When the lane's diff hits the push paths of a workflow outside ci.yml that a lane
-// starts by hand (ALSO_DISPATCH: deb mount, fedora mount), the scope line ends by naming it.
+// that runs beside it (scripts/ci/lane-runs.ts COVERED), the scope line ends by naming it.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { planFor, readWorkflow } from "./ci/plan";
 import { partsOf, sensitiveParts } from "./ci/short-first";
+import { coveredFor } from "./ci/lane-runs";
 import { legacyAreasFor } from "./ci/queue-map";
 import { acceptanceUnitsFor, ACCEPTANCE_ALL, unitsWithRowsIn } from "./ci/acceptance-scope";
 import { ON_GITHUB } from "./ci/acceptance-units";
@@ -87,6 +88,8 @@ const READ_BY_CORE_LINUX: readonly Pattern[] = [
   "apps/moss/src/main/settings-calls.ts", "apps/moss/src/main/window-settings.ts", "apps/moss/src/main/app-icon.ts", "apps/moss/src/main/engine.ts", "apps/moss/src/shared/view.ts",
   "apps/ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Models/HostSettings.swift",
   "apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/model/HostSettings.kt", "apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/SettingsScreen.kt",
+  // the words of the local-network row in MOSS and on Android, which settings-list/app-rows.test.ts holds against each other
+  "apps/moss/src/window/locales/", "apps/android/shared/src/main/assets/locales/ja.json",
   // a password the phones' core sealed, which the engine's row opens (approvals/unlock-sealed.test.ts)
   "native/phone-core/tests/fixtures/",
   // the real mount launcher the Linux live-folder rows run (core · linux installs it with this script)
@@ -110,8 +113,14 @@ const READ_BY_WORKSPACES: readonly Pattern[] = [
   "scripts/acceptance/evidence-lines.ts",
   // the opensky plugin's tests and its fetch script use the release's build-file reader and the plugins tree's signing plan
   "scripts/release/plugin-staging.ts", "scripts/release/plugin-signing.ts",
+  // the word MOSS Screen listens for (apps/desktop/test/left-out.test.ts)
+  "native/screen/macos/Sources/ScreenCore/LeftOut.swift",
+  // the screen view's test of its Japanese reads the lines the screen helpers say
+  "native/screen/windows/src/helper.rs", "native/screen/windows/src/injector.rs", "native/screen/linux/src/wayland/lines.rs",
   // the Creative and Office plugins' tests import the Craft editors' shared host theme
   "vendor/craft/",
+  // the site's tests: its version, the release's file names, and the script that names the Android apps' files
+  "VERSION", "scripts/release/artifacts.ts", "apps/android/scripts/sign-release.sh",
 ];
 const READ_BY_MACHINE: readonly Pattern[] = ["docs/live-gates/", "native/input/macos/screen.mm"];
 /** The terminal chat's row against a real engine (packages/cli/test/chat-engine.test.ts): the acceptance runs' engine, client and made-up provider, and of
@@ -178,7 +187,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // the scripts' few macOS-only tests (scripts/**/*.darwin.test.ts, on a macOS runner): the scripts themselves only, so
   // a change under apple/ alone takes no macOS runner for them (a push to main still runs every area)
   // (not the acceptance harness and CI's own scripts: no `*.darwin.test.ts` reads them, and a macOS job per leg is the dear part of a lane's run)
-  scriptsmac: ["scripts/", "!scripts/acceptance/", "!scripts/ci/", ...READ_BY_SCRIPTSMAC],
+  scriptsmac: ["scripts/", "!scripts/acceptance/", "!scripts/ci/", "native/screen/", ...READ_BY_SCRIPTSMAC],
   codegen: ["packages/protocol/"],
   // PARKED (see PARKED): the browser host's Swift tests (apple/ComputerUse/WinterBrowserHost), on a macOS runner: that folder and nothing
   // else. The old Mac app's kits left this repository.
@@ -308,20 +317,11 @@ export function acceptanceUnits(changed: readonly string[] | undefined): string[
   return acceptanceUnitsFor(changed);
 }
 
-/** The workflows outside ci.yml that a lane's diff can need and that run on their own only on pushes to lane-int and main: a lane
- *  whose diff hits their push paths dispatches them on its head by hand and names the runs in its handover. */
-export const ALSO_DISPATCH: readonly string[] = ["deb-mount.yml", "fedora-mount.yml"];
-
-/** The names of the ALSO_DISPATCH workflows whose own `on.push.paths` take a changed path (read from each workflow, never listed
- *  twice). No diff to go on (`undefined`): none (a run of everything is a push's, which starts them itself). */
-export function alsoDispatchFor(changed: readonly string[] | undefined, root = resolve(import.meta.dir, "..")): string[] {
+/** The names of the workflows that run beside a lane's run for this diff (scripts/ci/lane-runs.ts COVERED): the run starts them and its gates read them. No
+ *  diff to go on (`undefined`): none named. */
+export function besideFor(changed: readonly string[] | undefined, root = resolve(import.meta.dir, "..")): string[] {
   if (changed === undefined || changed.length === 0) return [];
-  return ALSO_DISPATCH.flatMap((file) => {
-    const doc = Bun.YAML.parse(readFileSync(join(root, ".github", "workflows", file), "utf8")) as { name?: string; on?: { push?: { paths?: string[] } }; true?: { push?: { paths?: string[] } } };
-    // GitHub's `dir/**` is everything under dir: here that is the prefix `dir/` (this file's `**` stands only between segments).
-    const paths = ((doc.on ?? doc.true)?.push?.paths ?? []).map((g) => g.replace(/\/\*\*$/, "/"));
-    return paths.length > 0 && changed.some((p) => matchesAny(p, paths)) ? [doc.name ?? file] : [];
-  });
+  return coveredFor(changed, { root }).map((file) => (Bun.YAML.parse(readFileSync(join(root, ".github", "workflows", file), "utf8")) as { name?: string }).name ?? file);
 }
 
 function changedSince(base: string, head = "HEAD"): string[] | undefined {
@@ -769,7 +769,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     const rest = ownAreasFor(changed!.filter((p) => !global.includes(p)), opts);
     outputs.macos_legs = rest.outputs.macos_legs || reach.has("macos");
     // (the installers do not run for every edit of ci.yml, NARROW_GLOBAL: an edit of their own job does run them)
-    if (reach.has("installers") || reach.has("installers-windows")) areas.installers = true;
+    if ([...reach].some((id) => id === "installers" || id.startsWith("installers-"))) areas.installers = true;
     const off = rest.mac.off.filter((o) => !reach.has(o === "mount" ? "mount-tests" : o === "macos-legs" ? "macos" : o)).filter((o) => o !== "macos-legs" || !areas.link);
     const macUnits = new Set([...rest.mac.units, ...(reach.has("acceptance") ? STANDING_MAC_UNITS : []), ...(reach.has("acceptance-packaged") ? ["computers"] : [])]);
     return { areas, outputs, units: list, mac: { off, units: list.filter((u) => macUnits.has(u)) }, left, mode: "full", fullWhy };
@@ -806,7 +806,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     if (areas.windows && onWindows.length < files.length) areas.windows = areasFor(onWindows, opts.parked).windows;
     // The core's tests: its Linux shards; its macOS legs when a core file names macOS.
     if (scoped.core) { areas.corelinux = true; areas.core = namesIn("core", "mac"); }
-    areas.scriptsmac = scoped.scriptsmac && namesIn("scriptsmac", "mac");
+    areas.scriptsmac = scoped.scriptsmac && (namesIn("scriptsmac", "mac") || touches(["native/screen/"]));
     // The workspaces' tests: linux-x64 (`workspaces-pr`); the machines (no build: only their workspaces step) when a workspace file names a system.
     outputs.workspaceslinux = scoped.workspaces;
     areas.workspaces = scoped.workspaces && (namesIn("workspaces", "mac") || namesIn("workspaces", "windows"));
@@ -987,6 +987,7 @@ if (import.meta.main) {
     : onlyNone ? (Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>)
     : own !== undefined ? own.areas
     : areaMap(changed, parked);
+  if (onlyArea === "link" && flag("--areas") === "typecheck") areas.typecheck = true;
   const units = onlyAcceptance ? ON_GITHUB.filter((u) => pick.length === 0 || pick.includes(u)) : own !== undefined ? own.units : areas.acceptance ? acceptanceUnits(changed) : [];
   let why = flag("--why") ?? (changed === undefined ? "no diff to go on" : "the diff decides");
   if (emptyDiff) why = `the base ${base!.slice(0, 12)} counts NO changed file: a scoped run over nothing would check nothing, so every job runs. ${why}`;
@@ -996,16 +997,17 @@ if (import.meta.main) {
   if (left) scoped.scope = `NOTHING IS TESTED HERE BUT NAMES AND LAYOUT: ${why}`;
   if (tip) scoped.scope = `TIP CHECKS ONLY, NOT A FULL RUN: names and layout, ${TIP_AREAS.join(", ")} (${why}); the full run is the merge queue's and the all-day run's`;
   const { ran, skipped } = scoped;
-  // The workflows this run does not start that the lane's own diff needs (a run of everything still has the lane's diff when lane
+  // The workflows that run beside this one for the lane's own diff (a run of everything still has the lane's diff when lane
   // start passes it as --parked-base): said in the scope line, which the lane gate prints and annotates.
-  const also = alsoDispatchFor(changed ?? parkedDiff);
+  const also = besideFor(changed ?? parkedDiff);
   // (a scope the run lowered to own says so first: which scope really ran)
   const lowered = flag("--lowered") ?? "";
   const atOnce = own !== undefined && argv.includes("--at-once");
   const named = (lowered ? lowered + "; " : "") + (atOnce ? "SHORT TESTS AT ONCE; " : "") + scoped.scope;
-  const scope = also.length === 0 ? named : `${named}; also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`;
+  const scope = also.length === 0 ? named : `${named}; beside it, on a lane's branch started with it and read by its gates: ${also.join(", ")}`;
   const lines = [
     ...CI_AREA_NAMES.map((a) => `${a}=${areas[a]}`),
+    `screen_tests=${(changed ?? parkedDiff)?.some(p => p.startsWith("native/screen/")) ?? true}`,
     // (an own run's outputs: no other run prints them, so every job reads exactly what it read before)
     ...(own !== undefined ? [...OWN_OUTPUTS.map((o) => `${o}=${own!.outputs[o]}`), `mac_off=${own.mac.off.join(" ")}`, `mac_units=${JSON.stringify(own.mac.units)}`] : []),
     `acceptance_units=${JSON.stringify(units)}`,

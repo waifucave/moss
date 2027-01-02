@@ -23,7 +23,7 @@ on:
         type: string
         default: "web,darwin-arm64,windows-x64,linux-x64,linux-arm64"
       pictures_of:
-        description: "Build nothing: take the before and after pictures of the web build of this earlier run"
+        description: "Build nothing: take the before and after pictures of the web build of this earlier run (craft:<run> for one of waifucave/moss-craft)"
         type: string
         default: ""
       pictures_on:
@@ -76,13 +76,17 @@ jobs:
         id: targets
         env:
           TARGETS: ${{ inputs.targets || 'web,darwin-arm64,windows-x64,linux-x64,linux-arm64' }}
+          ALL_TARGETS: web,darwin-arm64,windows-x64,linux-x64,linux-arm64
         run: |
           set -euo pipefail
           bun -e '
             const all = { "darwin-arm64": "macos-15", "windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm" };
             const reader = process.env.EDITOR_ID === "figcraft" && process.env.TARGETS === "phone-design";
             const asked = reader ? [] : process.env.TARGETS.split(",").map((s) => s.trim()).filter(Boolean);
-            if (["figcraft", "vectorcraft", "pdfcraft", "lightcraft", "wordcraft", "deckcraft", "filmcraft", "effectcraft", "photocraft"].includes(process.env.EDITOR_ID) && asked.some((t) => t !== "web")) throw new Error(`${process.env.EDITOR_ID} ships only the web target`);
+            const program = require("./vendor/craft/pins.json").editors[process.env.EDITOR_ID].program === true;
+            // Unasked, every target the editor ships.
+            if (!program && process.env.TARGETS === process.env.ALL_TARGETS) asked.splice(0, asked.length, "web");
+            if (!program && asked.some((t) => t !== "web")) throw new Error(`${process.env.EDITOR_ID} ships only the web target`);
             const unknown = asked.filter((t) => t !== "web" && !(t in all));
             if (unknown.length) { console.error("unknown targets: " + unknown.join(", ")); process.exit(1); }
             const cli = asked.filter((t) => t in all).map((target) => ({ target, os: all[target] }));
@@ -232,6 +236,9 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
           cargo test -p vectorcraft-ui-egui --lib quiet
+          # The faces the page fetches: each file once, at the address its list says.
+          cargo test -p vectorcraft-text --lib web_fonts_follow_the_list
+          cargo test -p xtask web_fonts
       - name: PDF's MOSS patch tests (the Quiet style)
         if: env.EDITOR_ID == 'pdfcraft'
         working-directory: .craft-work/pdfcraft
@@ -258,6 +265,8 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev libasound2-dev
           cargo test -p effectcraft-ui-egui --lib quiet
+          # Japanese at the weight of the text it stands in, and as wide as before.
+          cargo test -p effectcraft-text --lib moss_weight -- --nocapture
       - name: Video's MOSS patch tests (the Quiet style)
         if: env.EDITOR_ID == 'filmcraft'
         working-directory: .craft-work/filmcraft
@@ -388,7 +397,14 @@ jobs:
           node plugins/moss/plugins/shell/node_modules/playwright/cli.js install chromium
           # The strip over a Quiet editor is in the system's font: on a runner that is one far wider than a Mac's or Windows's.
           if [ "$RUNNER_OS" = Linux ]; then timeout 120 sudo apt-get install -y -qq fonts-inter; fi
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - if: startsWith(inputs.pictures_of, 'craft:')
+        name: The web build of a run of the release repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OF: ${{ inputs.pictures_of }}
+        run: gh run download "${OF#craft:}" -R waifucave/moss-craft -n "craft-$EDITOR_ID-web" -D "$RUNNER_TEMP/after"
+      - if: ${{ !startsWith(inputs.pictures_of, 'craft:') }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: craft-${{ env.EDITOR_ID }}-web
           path: ${{ runner.temp }}/after
@@ -458,21 +474,30 @@ jobs:
           workspaces: .craft-work/${{ env.EDITOR_ID }} -> target
       - name: The command-line program
         working-directory: .craft-work/${{ env.EDITOR_ID }}
-        run: cargo build --release -p "$EDITOR_ID-cli"
+        env:
+          # A shipped program carries no symbol table.
+          CARGO_PROFILE_RELEASE_STRIP: symbols
+        # Photo's draws on the processor alone: MOSS never asks it for the graphics card, and the renderer is a large part of it.
+        run: cargo build --release -p "$EDITOR_ID-cli" ${{ env.EDITOR_ID == 'photocraft' && '--no-default-features' || '' }}
       - name: What MOSS ships of it
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
-          mkdir -p "$out"
-          exe=""; [ "${{ matrix.target }}" = windows-x64 ] && exe=".exe"
-          cp ".craft-work/$EDITOR_ID/target/release/$EDITOR_ID-cli$exe" "$out/"
-          for f in LICENSE-MIT LICENSE-APACHE NOTICE; do cp ".craft-work/$EDITOR_ID/$f" "$out/"; done
-          cp ".craft-work/$EDITOR_ID/crates/ui-egui/moss-fonts/OFL.txt" "$out/OFL-Carlito.txt"
-          cp ".craft-work/$EDITOR_ID/crates/ui-egui/moss-fonts/OFL-Inter.txt" "$out/OFL-inter.txt"
-          printf 'Based on GridCraft by the ArtCraft team.\nMOSS builds it from the pinned source with the changes listed in vendor/craft/README.md of github.com/waifucave/moss-craft.\n' > "$out/MOSS-NOTICE.txt"
-          printf 'Carlito and Inter are embedded under the SIL Open Font License 1.1 (OFL-Carlito.txt and OFL-inter.txt).\n' >> "$out/MOSS-NOTICE.txt"
-          ls -la "$out"
-          "$out/$EDITOR_ID-cli$exe" --help | head -5 || true
+        run: bun scripts/craft/stage-cli.ts --editor "$EDITOR_ID" --target "${{ matrix.target }}" --src ".craft-work/$EDITOR_ID" --out "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
+      # A page of a PDF (Sheets draws no other, Documents and Slides make them too): Poppler turns one into a picture.
+      - name: Poppler
+        if: matrix.editor != 'photocraft' && runner.os == 'Linux'
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends poppler-utils
+      # What a program draws then comes from its own faces, as on a computer that has none for the text.
+      - name: The runner's own fonts aside
+        if: runner.os == 'Linux'
+        run: sudo mv /usr/share/fonts "$RUNNER_TEMP/fonts-aside"
+      - name: It does what MOSS's bots ask of it
+        run: bun scripts/craft/program-check.ts --editor "$EDITOR_ID" --dir "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}" --pictures "$RUNNER_TEMP/program-pictures"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.target == 'linux-x64'
+        with:
+          name: pictures-program-${{ env.EDITOR_ID }}
+          path: ${{ runner.temp }}/program-pictures
+          retention-days: 7
+          if-no-files-found: error
       - name: Names out
         run: bun scripts/craft/names.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
       - name: Every file's SHA-256 (for a build file's ci-artifact entry)

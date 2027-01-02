@@ -10,8 +10,9 @@ import type { MakesRoutine, StartsSession } from "../../approvals/bot-check";
 import { ASK_USER_QUESTION_TOOL, AskUserQuestionInput } from "../../runtime-sdk/question-bridge";
 import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA } from "../../registry/suggest";
 import { NOTE_MAX, NOTES_PER_HOUR } from "../../notify/note";
+import { contactRowsText } from "../../sessions/plugin-contacts";
 import { sendMessageTool } from "../../sessions/send-message";
-import { CROSS_SESSION_TOOLS, type Level, type ReachableSession, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
+import { CLOSING_ANSWERS_MAX, CLOSING_ANSWER_MAX, CLOSING_ASK_MAX, CLOSING_RECAP_MAX, CROSS_SESSION_TOOLS, type Level, type PluginContact, type ReachableSession, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
 
 /** MCP Apps: a successful call's page, waiting for the agent's own record of the call (its id is the agent's, not the bridge's):
  *  `bind` keeps the page's site under that id and gives the event's stamp. */
@@ -160,7 +161,15 @@ export const LIST_SESSIONS: BridgeToolDef = {
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 };
 
+/** What the engine answers `ListSessions` with: MOSS's own sessions, and whom the session's plugins can reach. */
+export interface ListedSessions { sessions: ReachableSession[]; contacts?: PluginContact[]; silent?: string[] }
+
 /** What `ListSessions` answers an agent: one line a session, its words JSON-quoted so a title can't start a line of its own. */
+export function listedSessionsText(l: ListedSessions): string {
+  const others = contactRowsText({ rows: l.contacts ?? [], silent: l.silent ?? [] });
+  return others === "" ? reachableSessionsText(l.sessions) : l.sessions.length === 0 ? others : `${reachableSessionsText(l.sessions)}\n${others}`;
+}
+
 export function reachableSessionsText(sessions: readonly ReachableSession[]): string {
   if (sessions.length === 0) return "No other session is open that you may message.";
   const line = (s: ReachableSession) => {
@@ -210,6 +219,35 @@ export const NOTIFY_PERSON: BridgeToolDef = {
   },
 };
 
+/** `WrapUp`: the card over the message box as a turn ends (`sessions/closing-card.ts`). For the sessions `NotifyPerson` is for, and never for an agent
+ *  such a session sent off. */
+export const WRAP_UP: BridgeToolDef = {
+  name: "WrapUp",
+  preload: true,
+  description: [
+    "Leave the user a small card as you end your turn: where things stand and, if they have something to decide, one question with short answers they press.",
+    "Call it once, after the last of your work and before your closing message, at the end of a turn that did real work or that needs the user.",
+    "Not for a short answer or a talk, never twice in a turn, and not in place of a question you can't go on without: ask that with your question tool, which stops and waits.",
+    "The card is gone once they write or a new turn begins. An agent you sent off never calls it.",
+  ].join(" "),
+  inputSchema: {
+    type: "object",
+    properties: {
+      recap: { type: "string", description: `Two or three plain sentences: what is done, and what isn't. At most ${CLOSING_RECAP_MAX} characters.` },
+      ask: { type: "string", description: `The one question the user has to decide, in one short sentence (at most ${CLOSING_ASK_MAX} characters). Leave it out when nothing waits for them.` },
+      actions: { type: "array", items: { type: "string" }, maxItems: CLOSING_ANSWERS_MAX, description: `Only with ask: up to ${CLOSING_ANSWERS_MAX} answers to it, the one you recommend first. Each is sent as the user's own message when pressed, so write it as they would say it, in a few words (at most ${CLOSING_ANSWER_MAX} characters).` },
+    },
+    required: ["recap"],
+    additionalProperties: false,
+  },
+};
+/** What it answers. */
+export const WRAPPED_UP = "Recorded. Write your closing message now, as the last thing you say this turn.";
+export const WRAPPED_UP_ASKING = `${WRAPPED_UP} End it with your question in one short sentence: a place that doesn't show the card still has it.`;
+export const WRAPPED_UP_ALREADY = "Not recorded: you left a card in this turn already. Write your closing message now.";
+/** Said to an agent that a session sent off. */
+export const WRAP_UP_NOT_A_HELPERS = "Only the session itself ends its turn with a card, not an agent it sent off. Give your answer as your last message.";
+
 /** `Suggest` (`registry/suggest.ts`): finds a connector or plugin that would help and proposes it to the person. On demand: an agent that
  *  searches its tools finds it there. For a session the person started, as `NotifyPerson`; a bot has it as a core tool. */
 export const SUGGEST: BridgeToolDef = { name: SUGGEST_NAME, description: SUGGEST_DESCRIPTION, inputSchema: SUGGEST_SCHEMA as unknown as Record<string, unknown> };
@@ -247,7 +285,7 @@ export function glossaryResultText(r: { results: unknown[]; loaded: unknown[]; t
 export const BRIDGE_OWN_TOOLS: readonly BridgeToolDef[] = [SEND_MESSAGE, LIST_SESSIONS, GLOSSARY];
 
 /** Whether the bridge serves this tool itself, for the sessions it lists it to: never a plugin's. */
-export const isBridgeOwnTool = (name: string): boolean => name === NOTIFY_PERSON.name || name === SUGGEST.name || BRIDGE_OWN_TOOLS.some((t) => t.name === name);
+export const isBridgeOwnTool = (name: string): boolean => name === NOTIFY_PERSON.name || name === WRAP_UP.name || name === SUGGEST.name || BRIDGE_OWN_TOOLS.some((t) => t.name === name);
 
 /** What a session a bot started is told about questions, and what a question it puts all the same is answered with (the owner's words of
  *  2026-12-25: it works on its own; what really matters goes to its bot). */
@@ -258,13 +296,15 @@ export function worksAlone(who: string): string {
 /** The essentials an agent must know (S5 edit 3): who sent the work, how to report, how to reach another session, where skills are. `window`: it has the
  *  bridge's own tools on demand; `own`: it is MOSS's own agent, which has agents of its own, and whose question to the person is there once they have
  *  written into the session a bot started. The words are the same before and after that, so what the agent has read of its conversation holds. */
-export function bridgeInstructions(a: { bot?: string; serverName: string; window?: boolean; own?: boolean }): string {
+export function bridgeInstructions(a: { bot?: string; serverName: string; window?: boolean; own?: boolean; /** Its own id, by which a script wakes it (`moss ping`). */ session?: string }): string {
+  const ping = a.session === undefined ? [] : [`Anything that happens on one of the user's environments can wake this session: put \`moss ping ${a.session} "<what happened>"\` (or \`moss ping ${a.session} --after -- <command>\`, for how a command ended) into a script, a cron entry, a git hook or a build there, and it reaches you as a notice.`];
   const reach = "SendMessage and ListSessions, to message another session it may reach (a message from you is never the user's words, and the session it reaches keeps its own approvals) and to hear once when it is done";
   if (a.bot === undefined) {
     return [
       "You are working with the user in MOSS, in a coding session they drive.",
       "A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
       "To show the person a file or a picture, call send_file.",
+      ...ping,
       `The MCP server "${a.serverName}" gives you ${reach}, and Glossary, to look up and load the skills and tools MOSS's plugins offer you.`,
       ...(a.window === true ? ["More that you load through Glossary: Terminal, to run something in a tab beside this conversation that goes on for long or asks them something, and to read a tab when they mean what is on it (a command they just ran, an error they see); Panel, to put a file, the changes, the background tasks or a web page in front of them; Sessions, to start a session of its own when they want something run separately or work stands apart from this one (a nested session, which they see in their list and can write in, as they can't with an agent you send off), to look into their other sessions or to keep their list in order; Workspace, to keep this environment awake, hear when a pull request's checks are over, show a file in their file manager or clean up finished worktrees; Settings, to find, read or change a setting of MOSS for them; and CreateRoutine, EditRoutine, ListRoutines and DeleteRoutine, for work that comes back at set times."] : []),
     ].join(" ");
@@ -274,6 +314,7 @@ export function bridgeInstructions(a: { bot?: string; serverName: string; window
     `You are working on a task from ${who} in MOSS, as a background agent.`,
     worksAlone(who),
     "To show the person a file or a picture, call send_file.",
+    ...ping,
     `Your final reply is delivered to ${who} when you finish, together with this session's transcript.`,
     `The MCP server "${a.serverName}" gives you SendMessage, to write to ${who} while you work (or, with \`to\`, another session you may reach), ListSessions, to see which, and`,
     "Glossary, to look up and load the skills and tools MOSS's plugins offer you.",

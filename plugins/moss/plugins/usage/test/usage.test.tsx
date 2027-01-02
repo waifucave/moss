@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import {
   agoWords,
-  amountWords,
   breakdown,
   compactCount,
   dayBars,
@@ -13,7 +12,7 @@ import {
   quietRows,
   rangeOf,
   sourceTitle,
-  startOfDay,
+  speedWords,
   totals,
   windowTitle,
   type UsageApi,
@@ -22,10 +21,10 @@ import {
 import { memoryUsage } from "../src/fake";
 import ja from "../locales/ja.json" with { type: "json" };
 import { setLanguage, setTranslator } from "../src/strings";
-import { NOW, LAST_KNOWN, SAMPLE_PLANS, sampleRows } from "../src/fixtures";
-import { UsageTab } from "../src/ui/UsageTab";
+import { NOW, LAST_KNOWN, SAMPLE_PLANS, SAMPLE_SPEEDS, sampleRows } from "../src/fixtures";
 import { UsageView } from "../src/ui/UsageView";
-import { UsageHostContext, UsageSection, UsageTabEntry } from "../src/ui/host";
+import { REREAD } from "../src/ui/data";
+import { UsageHostContext, UsageSection } from "../src/ui/host";
 import manifest from "../moss.json" with { type: "json" };
 import * as client from "../client/index";
 
@@ -40,6 +39,19 @@ describe("words and numbers", () => {
   test("cost: never more digits than it is worth; unpriced says so", () => {
     expect([0, 0.004, 0.42, 12.3, 1234.4].map(formatCost)).toEqual(["$0", "<$0.01", "$0.42", "$12.30", "$1,234"]);
     expect(formatCost(undefined)).toBe("not priced");
+  });
+
+  test("how fast a model answers: its speed, its wait and how many answers that is from; what is missing is left out", () => {
+    expect(speedWords({ tokensPerSecond: 62.3, firstWordMs: 1430, answers: 120 })).toBe("62 tokens a second · first word after 1.4 s · 120 answers");
+    expect(speedWords({ tokensPerSecond: 9.42, firstWordMs: 12_300, answers: 1000 })).toBe("9.4 tokens a second · first word after 12 s · 1,000 answers");
+    expect(speedWords({ firstWordMs: 40, answers: 1 })).toBe("first word after 0.1 s · 1 answer");
+    setTranslator((key, vars = {}) => {
+      const entry = (ja.strings as Record<string, string | { other: string }>)[key] ?? key;
+      return (typeof entry === "string" ? entry : entry.other).replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name]));
+    });
+    setLanguage("ja");
+    try { expect(speedWords({ tokensPerSecond: 62.3, firstWordMs: 1430, answers: 120 })).toBe("毎秒62トークン · 最初の言葉まで1.4秒 · 回答120件"); }
+    finally { setTranslator(null); setLanguage(undefined); }
   });
 
   test("sources and windows by their names", () => {
@@ -116,6 +128,28 @@ describe("plans", () => {
     expect(quietRows({ readings: [], unread: ["codex", "antigravity"] }, NOW)).toEqual([]);
   });
 
+  test("an app that waits says for what, in its place; also where nothing was ever read", () => {
+    const waits = [{ source: "claude-code", computer: "Studio", why: "not-opened" }, { source: "opencode", computer: "Studio", why: "slow", nextAt: NOW + 40 * 60_000 }, { source: "codex", computer: "Studio", why: "of tomorrow" }];
+    const asked = "macOS asks about Claude Code before its first start. Open it once on Studio, then its usage shows here.";
+    expect(quietRows({ readings: SAMPLE_PLANS, unread: ["claude-code", "antigravity"], waits }, NOW).map((r) => [r.title, r.status, r.waits])).toEqual([
+      ["Claude Code", undefined, asked],
+      ["OpenCode", undefined, "OpenCode didn’t answer in time. MOSS asks it again in 40 min."],
+      ["Antigravity", "Not read yet", undefined],
+    ]);
+    expect(quietRows({ readings: [], unread: ["claude-code"], waits: waits.slice(0, 1) }, NOW).map((r) => r.waits)).toEqual([asked]);
+    try {
+      setLanguage("ja");
+      setTranslator((key, vars) => { const s = (ja.strings as Record<string, string | { other: string }>)[key] ?? key; return (typeof s === "string" ? s : s.other).replace(/\{(\w+)\}/g, (_, name: string) => String(vars?.[name])); });
+      expect(quietRows({ readings: [], waits }, NOW).map((r) => r.waits)).toEqual([
+        "macOSは、Claude Codeを初めて起動する前に確認を求めます。Studioで一度開くと、使用量がここに表示されます。",
+        "OpenCodeから時間内に応答がありませんでした。40分後にもう一度問い合わせます。",
+      ]);
+    } finally {
+      setLanguage(undefined);
+      setTranslator(null);
+    }
+  });
+
   test("a plan's name starts large; an app that names none stands alone", () => {
     const title = (source: string, plan: string) => planRows([{ ...SAMPLE_PLANS[0]!, source, plan }], NOW)[0]!.title;
     expect([title("codex", "pro"), title("antigravity", "antigravity")]).toEqual(["Codex · Pro", "Antigravity"]);
@@ -181,11 +215,9 @@ describe("totals, days and the breakdown", () => {
     expect(breakdown([{ key: "-", inputTokens: 1, outputTokens: 0 }], "bot", "tokens")[0]!.title).toBe("No bot");
   });
 
-  test("ranges end now; a day's line", () => {
+  test("ranges end now", () => {
     expect(rangeOf("week", NOW)).toEqual({ from: NOW - 7 * DAY, to: NOW });
     expect(rangeOf("all", NOW)).toEqual({ from: 0, to: NOW });
-    expect(amountWords({ inputTokens: 1_000_000, outputTokens: 200_000, costUsd: 3.4 })).toBe("1.2M tokens · $3.40");
-    expect(amountWords({ inputTokens: 900, outputTokens: 0 })).toBe("900 tokens");
   });
 });
 
@@ -209,49 +241,7 @@ describe("the in-memory usage.read", () => {
 
 const settle = () => act(async () => {});
 
-describe("the island's Usage tab", () => {
-  test("plans with their bars and words, then today by source", async () => {
-    const api = memoryUsage(sampleRows(), SAMPLE_PLANS);
-    const { container } = render(<UsageTab api={api} now={() => NOW} />);
-    await settle();
-    expect([...container.querySelectorAll(".clv-group-title > span:first-child")].map((e) => e.textContent)).toEqual(["Plans", "Today"]);
-    const meters = [...container.querySelectorAll(".clv-usage-bar")];
-    expect(meters.map((m) => [m.getAttribute("data-level"), m.getAttribute("aria-valuenow")])).toEqual([
-      ["high", "94"],
-      ["near", "81"],
-      ["ok", "46"],
-      ["ok", "23"],
-      ["out", "100"],
-    ]);
-    expect(screen.getByText("Limit reached")).toBeTruthy();
-    // The stale reading says when it was read, at rest; a fresh one's reset shows under the pointer.
-    expect(screen.getByText("Read 9 h ago")).toBeTruthy();
-    expect(screen.queryByText("Resets in 2 h 14 min")).toBeNull();
-    fireEvent.mouseEnter(meters[1]!.closest(".clv-row")!);
-    expect(screen.getByText("Resets in 2 h 14 min")).toBeTruthy();
-    const today = await api.summary({ from: startOfDay(NOW), to: NOW, groupBy: "source" });
-    expect(container.querySelectorAll(".clv-row")).toHaveLength(5 + today.length);
-  });
-
-  test("re-reads when new usage arrives; nothing yet says so", async () => {
-    const api = memoryUsage([], []);
-    const { container } = render(<UsageTab api={api} now={() => NOW} />);
-    await settle();
-    expect(screen.getByText("No usage yet")).toBeTruthy();
-    await act(async () => api.add([{ id: "x:1", computer: "Studio", source: "codex", at: NOW - 60_000, inputTokens: 1200, outputTokens: 300 }]));
-    expect(container.querySelector(".clv-row .clv-row-title")?.textContent).toBe("Codex");
-    expect(screen.getAllByText("1.5k tokens")).toHaveLength(2);
-  });
-
-  test("a read that fails says so", async () => {
-    const api: UsageApi = { ...memoryUsage(), plans: () => Promise.reject(new Error("down")) };
-    render(<UsageTab api={api} now={() => NOW} />);
-    await settle();
-    expect(screen.getByText("Usage could not be read")).toBeTruthy();
-  });
-});
-
-test("the page and the island's tab draw a window that is over and an app never read as words, without a bar", async () => {
+test("the page draws a window that is over and an app never read as words, without a bar", async () => {
   const api = memoryUsage(sampleRows(), LAST_KNOWN.readings, LAST_KNOWN);
   const page = render(<UsageView api={api} now={() => NOW} timeZone="UTC" />);
   await settle();
@@ -260,23 +250,28 @@ test("the page and the island's tab draw a window that is over and an app never 
   expect(plans.slice(2).map((p) => p.textContent)).toEqual(["Codex · Pro · 5-hour80% at 13:20", "AntigravityNot read yet"]);
   expect(page.container.textContent).not.toContain("No plans read yet");
   page.unmount();
-  const tab = render(<UsageTab api={api} now={() => NOW} timeZone="UTC" />);
-  await settle();
-  expect(tab.container.querySelectorAll('[role="meter"]')).toHaveLength(2);
-  // Its age stands there at rest, as a stale one's does.
-  expect(tab.getByText("Resets in 3 days · Read 2 h ago")).toBeTruthy();
-  expect([...tab.container.querySelectorAll('.clv-row[data-quiet="true"]')].map((r) => r.textContent)).toEqual(["Codex · Pro5-hour80% at 13:20", "AntigravityNot read yet"]);
-  tab.unmount();
   const none = render(<UsageView api={memoryUsage([], [], { unread: ["codex", "antigravity"] })} now={() => NOW} />);
   await settle();
   expect(none.getByText("No plans read yet")).toBeTruthy();
   expect(none.container.querySelectorAll(".cl-usage__plan")).toHaveLength(0);
 });
 
+test("the page draws what an app waits for under its name, and only its first read is the person's opening", async () => {
+  const api = memoryUsage(sampleRows(), LAST_KNOWN.readings, { unread: ["antigravity"], waits: [{ source: "antigravity", computer: "Studio", why: "not-opened" }] });
+  const opened: (boolean | undefined)[] = [], read = api.plans;
+  api.plans = (o) => { opened.push(o); return read(o); };
+  const page = render(<UsageView api={api} now={() => NOW} timeZone="UTC" />);
+  await settle();
+  expect([...page.container.querySelectorAll('.cl-usage__plan[data-quiet="true"]')].map((p) => p.textContent)).toEqual(["AntigravitymacOS asks about Antigravity before its first start. Open it once on Studio, then its usage shows here."]);
+  act(() => page.getByText("30 days").click());
+  await settle();
+  expect(opened).toEqual([true, false]);
+});
+
 describe("the Usage section of Settings", () => {
   const use = (id: string, model: string, costUsd?: number) => ({ id, computer: "Studio", source: "moss" as const, provider: model.split("/")[0]!, model, at: NOW - 3_600_000, inputTokens: 1200, outputTokens: 300, ...(costUsd === undefined ? {} : { costUsd }) });
   const CLOUD = use("c:1", "moss-cloud/claude-haiku-5-5", 0);
-  const page = async (rows: ReturnType<typeof use>[], by: "source" | "model" = "model") => {
+  const page = async (rows: ReturnType<typeof use>[], by: "source" | "model" | "bot" = "model") => {
     const { container, unmount } = render(<UsageView api={memoryUsage(rows, [])} now={() => NOW} by={by} />);
     await settle();
     const said = { hero: container.querySelector(".cl-usage__hero")?.textContent, totals: container.querySelector(".cl-usage__totals")?.textContent, costs: [...container.querySelectorAll(".cl-usage__table tbody td:nth-child(4)")].map((c) => c.textContent), all: container.textContent ?? "" };
@@ -311,7 +306,7 @@ describe("the Usage section of Settings", () => {
       return said;
     };
     expect(await drawn([CLOUD])).toEqual(["Tokens per day", "Nov 5: 1.5k tokens", "100%"]);
-    expect(await drawn([CLOUD, use("p:1", "anthropic/claude-sonnet-5-5", 0.5)])).toEqual(["Cost per day", "Nov 5: $0.50", "100%", "0%"]);
+    expect(await drawn([CLOUD, use("p:1", "anthropic/claude-sonnet-5-5", 0.5)])).toEqual(["Estimated cost per day", "Nov 5: $0.50", "100%", "0%"]);
   });
 
   test("a day nobody has a price for says so, one without use is $0; a bot's own part has its share also where all was free", async () => {
@@ -323,6 +318,49 @@ describe("the Usage section of Settings", () => {
     await settle();
     expect([...own.container.querySelectorAll(".cl-usage__table tbody td:nth-child(5)")].map((c) => c.textContent)).toEqual(["100%", "50%"]);
     own.unmount();
+  });
+
+  for (const by of ["bot", "session"] as const) test("service costs under each " + by + ", including a voice without a price", async () => {
+    const voice = { ...use("voice1", "Voice"), provider: "plugin:sample", bot: "alpha", session: "b_alpha", inputTokens: 0, outputTokens: 0 };
+    const { container } = render(<UsageView api={memoryUsage([voice, { ...voice, id: "voice2", bot: "beta", session: "b_beta", costUsd: 0.12 }])} now={() => NOW} by={by} />);
+    await settle();
+    const rows = [...container.querySelectorAll("tbody tr")].map((r) => [r.children[0]?.textContent, r.children[3]?.textContent]);
+    expect(rows).toEqual([[by === "bot" ? "beta" : "b_beta", "$0.12"], ["Voice", "$0.12"], [by === "bot" ? "alpha" : "b_alpha", "not priced"], ["Voice", "not priced"]]);
+    expect(container.querySelector(".cl-usage__day:last-child")?.getAttribute("aria-label")).toContain("$0.12");
+  });
+
+  test("a priced call and an unpriced reply make one partial service row", async () => {
+    const voice = { ...use("voice1", "Voice"), provider: "plugin:sample", session: "s_alpha", inputTokens: 0, outputTokens: 0 };
+    const { container } = render(<UsageView api={memoryUsage([voice, { ...voice, id: "voice2", costUsd: 0.12 }])} now={() => NOW} by="session" />);
+    await settle();
+    expect([...container.querySelectorAll("tr[data-own]")].map((r) => r.children[3]?.textContent)).toEqual(["$0.12 + ?"]);
+  });
+
+  test("an amount MOSS reckoned is an estimated cost, one the provider reported a cost, and of both each says which", async () => {
+    const reported = { ...use("r:1", "openrouter/a", 0.4), reportedUsd: 0.4 }, reckoned = use("p:1", "openai/b", 0.3), both = { ...use("m:1", "openrouter/c", 0.2), reportedUsd: 0.1 };
+    const drawn = async (rows: ReturnType<typeof use>[], metric?: "tokens") => {
+      const { container, unmount } = render(<UsageView api={memoryUsage(rows, [])} now={() => NOW} by="model" timeZone="UTC" metric={metric} />);
+      await settle();
+      const texts = (at: string) => [...container.querySelectorAll(at)].map((e) => e.textContent);
+      const said = [texts(".cl-usage__totals .cl-usage__muted")[0], texts(".cl-usage__chart h4")[0], [...container.querySelectorAll(".cl-usage__day")].at(-1)?.getAttribute("aria-label"), texts("thead th:nth-child(4)")[0], ...texts("tbody td:nth-child(4)")];
+      unmount();
+      return said;
+    };
+    expect(await drawn([reckoned])).toEqual(["Estimated cost · 1.2k in · 300 out", "Estimated cost per day", "Nov 5: $0.30", "Estimated cost", "$0.30"]);
+    expect(await drawn([reported])).toEqual(["Cost · 1.2k in · 300 out", "Cost per day", "Nov 5: $0.40", "Cost", "$0.40"]);
+    expect(await drawn([reported, reckoned, both, CLOUD])).toEqual(["Partly estimated · 4.8k in · 1.2k out", "Cost per day", "Nov 5: $0.90 · Partly estimated", "Cost", "$0.40", "$0.30Estimated", "$0.20Partly estimated", "Free"]);
+    expect((await drawn([reported, reckoned], "tokens"))[0]).toBe("2.4k in · 600 out · $0.70, partly estimated");
+  });
+
+  test("what comes with a plan says so, without an amount; alone the page draws the tokens, beside a paid key the paid sum is whole", async () => {
+    const plan = { ...use("s:1", "codex-oauth/a"), inPlan: true as const }, key = use("p:1", "openai/b", 0.3);
+    const alone = await page([plan]);
+    expect([alone.hero, alone.totals, alone.costs]).toEqual(["In your plan", "In your plan1.2k in · 300 out", ["In your plan"]]);
+    expect(alone.all).toContain("Tokens per day");
+    const both = await page([plan, key]);
+    expect([both.hero, both.costs, both.all.includes("not priced")]).toEqual(["$0.30", ["$0.30", "In your plan"], false]);
+    const unknown = await page([plan, use("u:1", "studio/text")]);
+    expect([unknown.hero, unknown.costs]).toEqual(["not priced", ["In your plan", "not priced"]]);
   });
 
   test("a local server beside a paid provider: the paid sum alone, the server's own row Free", async () => {
@@ -352,6 +390,41 @@ describe("the Usage section of Settings", () => {
     expect(container.querySelectorAll(".cl-usage__table tbody tr").length).toBe(new Set(week.map((r) => r.source)).size);
     expect(container.querySelectorAll(".cl-usage__plan")).toHaveLength(5);
     expect(container.querySelector('.cl-usage__plan[data-stale="true"]')).toBeTruthy();
+  });
+
+  test("a model without a price makes the sum a floor whatever it is grouped by", async () => {
+    const rows = [use("p:1", "anthropic/claude-sonnet-5-5", 0.5), use("u:1", "studio/text")];
+    for (const by of ["source", "model", "bot"] as const) {
+      const said = await page(rows, by);
+      expect([by, said.hero, said.all.includes("Some of it is not priced")]).toEqual([by, "$0.50", true]);
+    }
+  });
+
+  test("a page left open: a plan that starts anew is seen, and one read that fails takes nothing away", async () => {
+    const real = REREAD.ms;
+    REREAD.ms = 10;
+    try {
+      let at = NOW, broken = false;
+      const window = { ...SAMPLE_PLANS[0]!, usedPercent: 100, resetsAt: NOW + 5 * 60_000 };
+      const api = memoryUsage([use("p:1", "anthropic/claude-sonnet-5-5", 0.5)], []);
+      const plans = async () => { if (broken) throw new Error("not now"); return at < window.resetsAt ? { readings: [{ ...window, readAt: at }] } : { readings: [{ ...window, usedPercent: 0, readAt: at, resetsAt: at + 5 * HOUR }] }; };
+      const { container, unmount } = render(<UsageView api={{ ...api, plans }} now={() => at} timeZone="UTC" />);
+      const plan = () => container.querySelector(".cl-usage__plan")?.textContent;
+      await settle();
+      expect([plan()?.includes("Limit reached"), plan()?.includes("Resets in 5 min")]).toEqual([true, true]);
+      at += 4 * 60_000;
+      await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+      expect(plan()).toContain("Resets in 1 min");
+      broken = true;
+      await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+      expect(plan()).toContain("Resets in 1 min");
+      expect(container.textContent).toContain("Showing the last reading.");
+      broken = false; at += 2 * 60_000;
+      await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+      expect(plan()).toContain("0% used");
+      expect(container.textContent).not.toContain("Showing the last reading.");
+      unmount();
+    } finally { REREAD.ms = real; }
   });
 
   test("a slow or failed month never shows the week's totals under 30 days", async () => {
@@ -388,6 +461,17 @@ describe("the Usage section of Settings", () => {
     expect(screen.getByRole("button", { name: "Tokens" }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  test("by model, each says under its row how fast it answers; by anything else nobody does", async () => {
+    const model = { id: "1", computer: "Studio", source: "moss" as const, at: NOW - HOUR, model: "claude-sonnet-4-6", inputTokens: 100, outputTokens: 10, costUsd: 1 };
+    const api = memoryUsage([model, { ...model, id: "2", model: "never-measured" }], [], {}, SAMPLE_SPEEDS);
+    const { container } = render(<UsageView api={api} now={() => NOW} by="model" />);
+    expect((await screen.findByText("62 tokens a second · first word after 1.4 s · 412 answers")).closest("tr")!.previousElementSibling!.textContent).toContain("claude-sonnet-4-6");
+    expect(container.querySelectorAll("tr[data-speed]").length).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Bot" }));
+    await screen.findByText("No bot");
+    expect(container.querySelectorAll("tr[data-speed]").length).toBe(0);
+  });
+
   test("by bot: what a bot did on its own stands under it, out of its own total", async () => {
     const row = (id: string, bot: string, tokens: number, kind?: "own") => ({ id, computer: "Studio", source: "moss" as const, at: NOW - HOUR, bot, inputTokens: tokens, outputTokens: 0, costUsd: tokens / 100, ...(kind === undefined ? {} : { kind }) });
     const api = memoryUsage([row("1", "nova", 300), row("2", "nova", 100, "own"), row("3", "pip", 400)], []);
@@ -405,7 +489,8 @@ describe("the Usage section of Settings", () => {
       await settle();
       expect([...container.querySelectorAll(".cl-usage__day")].at(-1)!.getAttribute("aria-label")).toBe(words);
       expect(container.querySelector(".cl-usage__axis")!.lastElementChild!.textContent).toBe("Dec 25");
-      expect(asked).toEqual([["day", zone], ["source", undefined]]);
+      // (The models tell whether all of it had a price.)
+      expect(asked).toEqual([["day", zone], ["source", undefined], ["model", undefined]]);
       unmount();
     }
   });
@@ -428,16 +513,14 @@ describe("the entries the manifest names", () => {
   });
 
   test("they read the host; without one they draw nothing", async () => {
-    expect(render(<UsageTabEntry props={{ expanded: true }} />).container.innerHTML).toBe("");
+    expect(render(<UsageSection props={{}} />).container.innerHTML).toBe("");
     const api = memoryUsage(sampleRows(), SAMPLE_PLANS);
     const { container } = render(
       <UsageHostContext.Provider value={{ usage: api, now: () => NOW }}>
-        <UsageTabEntry props={{ expanded: true }} />
         <UsageSection props={{}} />
       </UsageHostContext.Provider>,
     );
     await settle();
-    expect(container.querySelector(".clv-usage-bar")).toBeTruthy();
     expect(container.querySelector(".cl-usage__hero")).toBeTruthy();
   });
 });

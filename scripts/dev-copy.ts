@@ -24,24 +24,28 @@
  *      Electron or identity.
  *   6. The engine started detached (`daemon run`, its output in `~/.moss-dev/logs/dev-copy-engine.log`), then both apps once its
  *      socket is there, each with the window mark ("MOSS Code Dev · lane/x · abc1234").
- *   7. The commit, each step's time, the total, the build worktree's size with its caches, and what the dev copy leaves out: no
- *      island (its cards show in the dev window), no login item, no update check, no browser native host.
+ *      The engine starts the dev copy's own background host (`MOSS Host Dev.app`, inside MOSS Code Dev.app: a character on the screen,
+ *      the message pill, the menu-bar icon) as a packaged engine does; it goes when both dev apps are quit, and step 3 ends one that is left.
+ *   7. The commit, each step's time, the total, the build worktree's size with its caches, and what the dev copy leaves out: no message
+ *      pill while the installed MOSS runs, no login item, no global shortcut, no update check, no browser native host.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEV_KEYCHAIN_SERVICE, oldCreatorStillOwnsItems } from "../packages/core/src/auth/dev-keychain-transition";
 import { keychainUnlocked } from "../packages/core/src/auth/keychain-ffi";
 import { isDefaultMossHome } from "../packages/core/src/moss-dir";
 import { devBundledDir } from "../packages/core/src/registry/bundled-stage";
 import { resolveEndpoint } from "../packages/core/src/platform/transport";
+import { PS_ENV } from "../packages/core/src/platform/process-start";
 import { SCREEN_APP_FILE } from "../packages/core/src/bundled-identities";
 import { localModelWithin } from "../packages/core/src/local-model/where";
 import { bunPinProblem } from "./bun-pin";
-import { describeDevCopyPlan, devCopyAppEnv, devCopyEngineEnv, devCopyLayout, devCopyMark, devCopyRefusal, humanSize, identityLine, LEFT_OUT, OLDER_COMMIT_LINE, parseDevCopyArgs, parsePidRecords, parseStamps, pidsToStop, refPlan, seconds, STEP_INPUTS, stepKey, stepRuns, TRANSITION_LINE, transitionNeeded, type DevCopyLayout, type DevCopyStep, type PidRecord, type PsFacts, type Stamps } from "./dev-copy-lib";
+import { describeDevCopyPlan, devCopyAppEnv, devCopyEngineEnv, devCopyHostExe, devCopyHostToStop, devCopyLayout, devCopyMark, devCopyRefusal, devNativeSignSteps, humanSize, identityLine, LEFT_OUT, OLDER_COMMIT_LINE, parseDevCopyArgs, parsePidRecords, parseStamps, pidsToStop, refPlan, seconds, STEP_INPUTS, stepKey, stepRuns, TRANSITION_LINE, transitionNeeded, type DevCopyLayout, type DevCopyStep, type PidRecord, type PsFacts, type Stamps } from "./dev-copy-lib";
 import { devDaemonPlan, devLinkSidecarPlan } from "./dev-daemon-lib";
 import { buildDevEngine, buildDevPlugins, DevBuildError, devEngineEnv, devSigningIdentity, run, stageDevLocalEngine, stageDevPluginBun, stageHolder, stageLinkSidecar, stageScreenApp, type DevBuildContext } from "./dev-engine";
-import { electronFor, ensureDevSignedApp, type DevAppProgram } from "./dev-app";
+import { DEV_APP_BUNDLE, electronFor, ensureDevSignedApp, type DevAppProgram } from "./dev-app";
+import { HOST_LOCK_FILE } from "../packages/protocol/src/index";
 import { LINK_BUILD, LINK_OUTPUT } from "./build-packages";
 
 function say(line: string): void {
@@ -60,7 +64,7 @@ function git(args: string[], cwd: string): string {
 }
 
 function ps(pid: number): PsFacts {
-  const started = run("ps", ["-o", "lstart=", "-p", String(pid)]);
+  const started = run("ps", ["-o", "lstart=", "-p", String(pid)], { env: { ...process.env, ...PS_ENV } });
   const command = run("ps", ["-o", "command=", "-p", String(pid)]);
   if (started.status !== 0 || command.status !== 0 || started.stdout.trim() === "") return {};
   return { started: started.stdout.trim(), command: command.stdout.trim() };
@@ -79,27 +83,31 @@ async function sleep(ms: number): Promise<void> {
   await new Promise((done) => setTimeout(done, ms));
 }
 
+/** Ends one process this command started, or its engine did. */
+async function end(r: PidRecord): Promise<void> {
+  say(`stopping ${r.name} (pid ${r.pid})`);
+  try { process.kill(r.pid, "SIGTERM"); } catch { /* gone */ }
+  for (let i = 0; i < 100 && alive(r.pid); i++) await sleep(100);
+  // Still the same program after 10 s: ended for good, checked again first.
+  if (alive(r.pid) && pidsToStop([r], ps).stop.length === 1) {
+    say(`${r.name} (pid ${r.pid}) didn't end in 10 s: ending it`);
+    try { process.kill(r.pid, "SIGKILL"); } catch { /* gone */ }
+  }
+}
+
 /** Stops what the previous dev copy started: only the recorded pids still running the recorded programs. */
 async function stopPrevious(layout: DevCopyLayout): Promise<void> {
   const records = parsePidRecords(existsSync(layout.pids) ? readFileSync(layout.pids, "utf8") : undefined);
-  if (records.length === 0) {
-    say("no previous dev copy recorded");
-    return;
-  }
+  if (records.length === 0) say("no previous dev copy recorded");
   const { stop, leave } = pidsToStop(records, ps);
   for (const l of leave) say(`left alone: ${l.record.name} (pid ${l.record.pid}): ${l.why}`);
   // The apps first, then the engine, so no app starts one again through another door.
   const ordered = [...stop.filter((r) => r.name !== "engine"), ...stop.filter((r) => r.name === "engine")];
-  for (const r of ordered) {
-    say(`stopping ${r.name} (pid ${r.pid})`);
-    try { process.kill(r.pid, "SIGTERM"); } catch { /* gone */ }
-    for (let i = 0; i < 100 && alive(r.pid); i++) await sleep(100);
-    // Still the same program after 10 s: ended for good, checked again first.
-    if (alive(r.pid) && pidsToStop([r], ps).stop.length === 1) {
-      say(`${r.name} (pid ${r.pid}) didn't end in 10 s: ending it`);
-      try { process.kill(r.pid, "SIGKILL"); } catch { /* gone */ }
-    }
-  }
+  for (const r of ordered) await end(r);
+  // Its background host last: the engine that would start it again is gone. One left running would be taken over by the next engine, with the old code.
+  const lock = join(layout.home, HOST_LOCK_FILE);
+  const host = devCopyHostToStop(existsSync(lock) ? readFileSync(lock, "utf8") : undefined, devCopyHostExe(join(layout.buildTree, DEV_APP_BUNDLE)), ps);
+  if (host !== undefined) await end(host);
   writeFileSync(layout.pids, "[]\n", { mode: 0o600 });
 }
 
@@ -126,6 +134,11 @@ async function answers(socket: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** The add-ons each app's build made (`out/main/native`). */
+function nativeAddOns(apps: readonly string[]): string[] {
+  return apps.flatMap((dir) => { const at = join(dir, "out", "main", "native"); return existsSync(at) ? readdirSync(at).filter((n) => n.endsWith(".node")).map((n) => join(at, n)) : []; });
 }
 
 /** `du -sk` of the folders, in KiB. */
@@ -297,15 +310,20 @@ async function main(): Promise<void> {
     }
     const apps: { program: DevAppProgram; dir: string; exe: string }[] = [];
     await timed("sign apps", () => {
+      // The apps' own add-ons (the trackpad's touches, the screen's windows): the hardened apps load only what the same team signed.
+      for (const args of devNativeSignSteps(nativeAddOns([desktopDir, mossDir]), identity.hash)) {
+        const r = run(args[0]!, args.slice(1));
+        if (r.status !== 0) throw new DevBuildError(`${args.at(-1)} wasn't signed: ${r.stderr.trim().split("\n")[0]}`);
+      }
       for (const [program, dir] of [["moss", mossDir], ["code", desktopDir]] as const) {
         const electron = electronFor(dir, (l) => say(`  ${l}`));
-        apps.push({ program, dir, exe: ensureDevSignedApp({ root: tree, electron, program, host: false, identity, log: (l) => say(`  ${l}`) }) });
+        apps.push({ program, dir, exe: ensureDevSignedApp({ root: tree, electron, program, host: program === "code", identity, log: (l) => say(`  ${l}`) }) });
       }
     });
 
     // 6. Start: the engine, its socket, then the apps.
     const records: PidRecord[] = [];
-    const engineEnv = devEngineEnv(tree, devCopyEngineEnv(process.env, layout.home, mark) as NodeJS.ProcessEnv, {}, (l) => say(`  ${l}`));
+    const engineEnv = devEngineEnv(tree, devCopyEngineEnv(process.env, layout.home, mark, join(tree, DEV_APP_BUNDLE)) as NodeJS.ProcessEnv, {}, (l) => say(`  ${l}`));
     if (existsSync(socket) && (await answers(socket))) die(`an engine still answers on ${layout.home} after the stop: stop it yourself, then dev:copy again`);
     await timed("start engine", async () => {
       const since = Date.now() - 1000;

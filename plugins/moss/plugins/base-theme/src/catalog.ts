@@ -166,26 +166,7 @@ export const TOKENS: readonly TokenSpec[] = [
   t("motion.easing", "easing", "The default ease."),
   t("motion.spring.response", "number", "The surfaces' spring: seconds per oscillation."),
   t("motion.spring.damping", "number", "The surfaces' spring: damping fraction."),
-  // The island and the Dispatch pill: black liquid shells over any desktop, dark whatever the
-  // appearance (docs/claude/island.md, the Swift reference).
-  t("island.surface", "color", "The island's black."),
-  t("island.rim", "color", "A floating island card's hairline rim."),
-  t("island.text", "color", "The island's words."),
-  t("island.muted", "color", "The island's quiet words."),
-  t("island.faint", "color", "The island's faintest words: positions, hints."),
-  t("island.attention", "color", "Waiting for you: the hand and its count."),
-  t("island.accept", "color", "The ✓ circle."),
-  t("island.accept.text", "color", "The ✓ glyph."),
-  t("island.refuse", "color", "The ✕ circle."),
-  t("island.refuse.text", "color", "The ✕ glyph."),
-  t("island.working", "color", "The working bolt."),
-  t("island.success", "color", "A status that is well: running, connected."),
-  t("island.danger", "color", "A status that is not: an error, a force quit."),
-  t("island.option", "color", "An option row's fill."),
-  t("island.option.hover", "color", "An option row's fill under the pointer."),
-  t("island.card", "color", "An inner card inside the open island: a Needs-you request."),
-  t("island.card.rim", "color", "That inner card's rim."),
-  t("island.shadow", "shadow", "A floating island card's shadow."),
+  // The Dispatch pill: a black liquid shell over any desktop, dark whatever the appearance.
   t("pill.surface", "color", "The Dispatch pill's black."),
   t("pill.rim", "color", "The pill's hairline rim."),
   t("pill.text", "color", "What the user types into the pill."),
@@ -263,8 +244,8 @@ export const SYSTEM_ACCENT = "system";
 export const AUTO_INK = "auto";
 
 /** The tokens that may be `"system"` (lane B's `SYSTEM_ACCENT_TOKENS`): the accent, its fill, the focus ring, the approve
- *  button and the island's and the pill's ✓ circles. */
-export const SYSTEM_ACCENT_TOKENS: readonly string[] = ["color.accent", "color.accent.fill", "color.focus", "card.approve.background", "island.accept", "pill.accept"];
+ *  button and the pill's ✓ circle. */
+export const SYSTEM_ACCENT_TOKENS: readonly string[] = ["color.accent", "color.accent.fill", "color.focus", "card.approve.background", "pill.accept"];
 
 /** Filled accent controls (lane B's `SYSTEM_LABEL_FILLS`): `"system"` there is the accent darkened in its own hue until
  *  white text reaches 4.5:1, so the label is always white, as the reference app draws it. `from` is the token whose
@@ -291,7 +272,6 @@ export const CATALOG_ACCENTS: Readonly<Record<string, { readonly light: string; 
   "color.accent.fill": { light: "#0A0A0A", dark: "#F2F2F2" },
   "color.focus": { light: "#7A7A7A", dark: "#8C8C8C" },
   "card.approve.background": { light: "#0A0A0A", dark: "#F2F2F2" },
-  "island.accept": { light: "#F2F2F2", dark: "#F2F2F2" },
   "pill.accept": { light: "#F2F2F2", dark: "#F2F2F2" },
 };
 
@@ -312,6 +292,5 @@ export const AUTO_INKS: Readonly<Record<string, AutoInk>> = {
   "color.accent.contrast": { accent: "color.accent.fill", background: "color.surface", floor: 4.5 },
   "color.accent.glyph": { accent: "color.accent", background: "color.surface", floor: 3, darkInk: "color.accent.ink" },
   "card.approve.text": { accent: "card.approve.background", background: "card.background", floor: 4.5 },
-  "island.accept.text": { accent: "island.accept", background: "island.surface", floor: 3, darkInk: "color.accent.ink" },
   "pill.accept.text": { accent: "pill.accept", background: "pill.surface", floor: 3, darkInk: "color.accent.ink" },
 };

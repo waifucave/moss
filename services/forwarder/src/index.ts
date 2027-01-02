@@ -10,7 +10,7 @@
 // Object, which seals and holds it. Nothing here logs a payload, a key or a token.
 
 import { bearerToken } from "../../shared/account-token";
-import { verifyAccountTokenFrom, verifyEraseTokenFrom } from "../../shared/jwks";
+import { checkAccountTokenFrom, checkEraseTokenFrom, checkRevokeTokenFrom, KEYS_RETRY_SECONDS, KEYS_UNAVAILABLE } from "../../shared/jwks";
 import { b64u, fromB64u } from "../../shared/encoding";
 import { errorResponse, json, readBodyCapped, readJsonObject, TooLarge } from "../../shared/http";
 import { encodeRequestRecord, ROUTINE_ID_RE } from "../../../plugins/moss/plugins/forwarder/src/wire/envelope";
@@ -126,15 +126,19 @@ async function webhook(request: Request, env: Env, url: URL, tag: string, routin
 
 // ---- the plugin's API ----
 
+/** The account service's keys can't be had now: the token may be good, so the device asks again and keeps its sign-in. */
+const keysUnavailable = (): Response => errorResponse(503, "auth_unavailable", {}, { "retry-after": String(KEYS_RETRY_SECONDS) });
+
 async function api(request: Request, env: Env, url: URL, path: string[]): Promise<Response> {
   if (path.length === 1 && path[0] === "connect") return connect(request, env, url);
   if (path.length === 1 && path[0] === "account" && request.method === "DELETE") return eraseAccount(request, env);
 
   const token = bearerToken(request);
   const identity = token
-    ? await verifyAccountTokenFrom(token, env, env.HOOKS_AUDIENCE)
+    ? await checkAccountTokenFrom(token, env, env.HOOKS_AUDIENCE)
     : null;
-  if (!identity) return errorResponse(401, "unauthorized");
+  if (identity === KEYS_UNAVAILABLE) return keysUnavailable();
+  if (!identity) return (token && request.method === "DELETE" && path.length === 2 && path[0] === "devices" ? await toldOfRevoke(token, env, path[1]!) : null) ?? errorResponse(401, "unauthorized");
   const { success } = await env.API_RATE.limit({ key: identity.account });
   if (!success) return errorResponse(429, "rate_limited", {}, { "retry-after": "60" });
 
@@ -219,10 +223,23 @@ async function api(request: Request, env: Env, url: URL, path: string[]): Promis
  *  alone: a device's own token is refused here, and an erase token everywhere else. */
 async function eraseAccount(request: Request, env: Env): Promise<Response> {
   const token = bearerToken(request);
-  const identity = token ? await verifyEraseTokenFrom(token, env, env.HOOKS_AUDIENCE) : null;
+  const identity = token ? await checkEraseTokenFrom(token, env, env.HOOKS_AUDIENCE) : null;
+  if (identity === KEYS_UNAVAILABLE) return keysUnavailable();
   if (!identity) return errorResponse(401, "unauthorized");
   const stub: DurableObjectStub<ForwarderDO> = env.FORWARDER.getByName(await accountObject(env.ACCOUNT_ID_KEY, identity.account));
   const result = await stub.eraseAccount(await ownerHash(identity.account));
+  return result.ok ? new Response(null, { status: 204 }) : refusal(result);
+}
+
+/** A device the person removed, told by the account service itself with a revoke token for that device (services/accounts PROTOCOL.md,
+ *  "Revocation"); null for any other token. */
+async function toldOfRevoke(token: string, env: Env, id: string): Promise<Response | null> {
+  if (!DEVICE_ID_RE.test(id)) return null;
+  const identity = await checkRevokeTokenFrom(token, env, env.HOOKS_AUDIENCE, id);
+  if (identity === KEYS_UNAVAILABLE) return keysUnavailable();
+  if (!identity) return null;
+  const stub: DurableObjectStub<ForwarderDO> = env.FORWARDER.getByName(await accountObject(env.ACCOUNT_ID_KEY, identity.account));
+  const result = await stub.revokeDevice({ owner: await ownerHash(identity.account) }, id);
   return result.ok ? new Response(null, { status: 204 }) : refusal(result);
 }
 

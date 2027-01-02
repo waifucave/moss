@@ -10,7 +10,7 @@ import { ROUTINES } from "../../../src/agents/bridge/routines";
 import { SESSIONS, sessionsCall } from "../../../src/agents/bridge/sessions";
 import { SETTINGS } from "../../../src/agents/bridge/settings";
 import { TERMINAL } from "../../../src/agents/bridge/terminal";
-import { BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST } from "../../../src/agents/bridge/tools";
+import { BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, WRAP_UP } from "../../../src/agents/bridge/tools";
 import { WORKSPACE } from "../../../src/agents/bridge/workspace";
 import { chatDeleteTool } from "../../../src/agents/chat";
 import { windowsShellTools } from "../../../src/fence/win-shell-tools";
@@ -57,7 +57,7 @@ function tools(): Def[] {
     ...settingsTools(none), ...toolPermissionTools(none), secretsTool(none, { prompts: {} } as never), glossaryTool(none), runToolDef(none), getFileTool(none), sendFileTool(none),
     ...environments, ...group, chatDeleteTool({ remove: none })!, ...windowsShellTools(none), ...simulatorTools,
     { name: RESOURCES_NAME, description: RESOURCES_DESCRIPTION, inputSchema: RESOURCES_SCHEMA },
-    ...BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, SESSIONS, ...ROUTINES, TERMINAL, PANEL, WORKSPACE, SETTINGS,
+    ...BRIDGE_OWN_TOOLS, NOTIFY_PERSON, WRAP_UP, SUGGEST, SESSIONS, ...ROUTINES, TERMINAL, PANEL, WORKSPACE, SETTINGS,
   ];
 }
 
@@ -137,7 +137,7 @@ describe("the house rule for answers", () => {
     const at = (computer: string) => ({ computer, self: computer === "Studio", online: true, entries: [entry] });
     const list = {
       list: async (_c: unknown, computer?: string) => { seen.push(["list", computer]); return computer === undefined ? [at("Studio"), at("Laptop")] : ["Studio", "Laptop"].includes(computer) ? [at(computer)] : []; },
-      set: async (_c: unknown, p: { computer: string }) => { seen.push(["set", p.computer]); return { ...entry, value: "dark" }; }, choices: async () => [],
+      set: async (_c: unknown, p: { computer: string }) => { seen.push(["set", p.computer]); return { ...entry, value: "dark" }; }, choiceList: async () => ({ choices: [] }),
     };
     const [search, get, set] = ["SettingsSearch", "SettingsGet", "SettingsSet"].map((n) => settingsTools({ list, granted: () => true, origin: () => "user", request: async () => true, environments: names, step: async () => ({}), dispatch: async () => ({}), routines: () => undefined } as never).find((t) => t.name === n)!);
     for (const where of [{ environment_id: "bbbbbbbb" }, { environment_id: "Laptop (bbbbbbbb)" }, { environment: "laptop" }]) {
@@ -173,7 +173,7 @@ describe("the house rule for answers", () => {
     };
     const o = { self: "c_2", readOnly: false, ask };
     expect((await sessionsCall({ do: "read", session: "c_1" }, o)).text).toEndWith("(cut at 4000 of 5000 characters; read it whole with message 7)");
-    expect((await sessionsCall({ do: "read", session: "c_1", message: 7 }, o)).text).toEndWith(`[7] The agent:\n${long}`);
+    expect((await sessionsCall({ do: "read", session: "c_1", message: 7 }, o)).text).toEndWith(`[7] The agent:\n    ${long}`);
     expect(asked.at(-1)).toEqual({ id: "c_1", limit: 1, before: 8 });
   });
 

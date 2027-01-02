@@ -26,19 +26,28 @@ import type { SealedLook, UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
 import { CALLBACK_KEY, NOT_YET_ERROR, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession, type KeptHere } from "./bridge";
-import { EMPTY_STRINGS, setWindowStrings, translate } from "./strings";
+import { EMPTY_STRINGS, setWindowStrings, translate, windowLanguage } from "./strings";
 import type { BotFaceProps } from "./marks";
 export { AgentMark, SessionIdentity } from "./SessionIdentity";
 import { FaceCanvas, faceCss, makeBot } from "./faces";
 
 export * from "./bridge";
 // The question mark beside a title (./HelpMark): the text a person does not need to choose, on hover, focus and press.
+export { FadingText } from "./FadingText";
 export { HelpMark, type HelpMarkProps } from "./HelpMark";
 export { WEEKDAYS, weekday, momentWords, needsYouWords, routineStateWords, runTitle, runWord, scheduleWords, specOf, timeOf, useCodeRoutines, type CodeRoutineOpened, type CodeRoutineView, type RoutineEvery, type RoutineRunView, type RoutineTime } from "./code-routines";
 import { kitText } from "./kit-text";
 import { usePixelRatio, wholePixels } from "./whole-pixels";
+
+/** Set by the build of a page that stands alone (`figures`): it holds everything it needs and loads no other module. */
+declare const __MOSS_PAGE__: true | undefined;
 export { kitText };
+export { copyText, notCopied } from "./copy";
+export type { Told } from "@waifucave/moss-protocol";
+export { noticeText, stepWords, toldFrom, toldIn, toldWords } from "./notice-words";
+export { editorLanguage, EditorLanguageNote } from "./editor-language";
 export { turnFailureText } from "./turn-failure";
+export { errorWords, saidBy, saidWords } from "./said-words";
 export { ProjectMark, PROJECT_COLOUR_WORDS, SESSION_ICONS, needsYouOf, projectStateWords, useProjects, type ProjectView, type ProjectState, type ProjectOpened, type ProjectSuggestion, type ProjectColour, type ProjectMissed, type ProjectToldAll } from "./projects";
 export { MossIcon, iconComponent, type MossIconName, type MossIconProps } from "./icons";
 export { iconArt } from "./icons/art";
@@ -54,6 +63,8 @@ export { agentMark, AGENT_MARK_NEUTRAL, isChromatic, type AgentMarkLook, type Ag
 export { faceAccentPaint, FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanvasProps, type Mood } from "./faces";
 export { UltraThinMaterial, type UltraThinMaterialProps } from "./UltraThinMaterial";
 export { conversationChrome, ConversationEdge, useConversationDock } from "./conversation-chrome";
+export { DRAW_FLOOR_FPS, DRAW_SHARE, DrawBudget, DrawMeter } from "./draw-budget";
+export { drawnPicture, drawnShape, shapeGrid, shapeHolds, SHAPE_CELLS } from "./drawn-shape";
 export { useDimmed, useDims } from "./dims";
 export { OverStateContext, OverWaitsLine, useOverWaits, type OverState, type OverWaits } from "./over-waits";
 export { ModelChoice } from "./daybreak/choices";
@@ -1034,6 +1045,12 @@ export function useTokens(): Readonly<Record<string, TokenValue>> {
 
 /** Strings from the plugin's own keys (`<top-level id>.…`), in the user's language: `{name}` placeholders filled,
  *  plural forms chosen by `count` under the language's rules. A key with no string reads as itself. */
+/** The window's language (`windowLanguage`), for a component that shows something else once the person chooses another. */
+export function useWindowLanguage(): string {
+  useContext(StringsContext);
+  return windowLanguage();
+}
+
 export function useT(): (key: string, params?: Record<string, string | number>) => string {
   const table = useContext(StringsContext);
   return useCallback((key: string, params?: Record<string, string | number>) => translate(table, key, params), [table]);
@@ -1199,17 +1216,19 @@ function watcher<T>(mount: string, pluginId: string, area: string, type: string,
   };
 }
 
-/** How often, and how long apart, a call or watch refused for the page's calls-per-second cap is sent again. */
-const WATCH_BUSY_TRIES = 5;
-const WATCH_BUSY_RETRY_MS = 1_000;
+/** How often a call or watch refused for the page's calls-per-second cap is sent again, and after how long: longer each time, so many parts
+ *  that start at once don't stay in each other's way. */
+const BUSY_TRIES = 5;
 const BUSY = /calls this second/;
+const busyWaitMs = (tries: number, first: number): number => Math.min(first * 2 ** Math.max(0, tries - 1), 8_000);
+const WATCH_BUSY_RETRY_MS = 1_000;
 const BUSY_CALL_RETRY_MS = 400;
 /** A call the core refused only for the page's calls-per-second cap (it ran nothing) is sent again a moment later, a few
  *  times, so a read made in a busy first second (many parts mounting at once) isn't lost: a page that never hears the
  *  value draws as if it had none. Any other refusal or failure is the caller's at once. */
 export function untilNotBusy<T>(send: () => Promise<T>, tries = 0): Promise<T> {
   return send().catch((err: unknown) => {
-    if (tries < WATCH_BUSY_TRIES && BUSY.test(String((err as { message?: unknown } | null)?.message ?? err))) return new Promise<T>((resolve, reject) => setTimeout(() => untilNotBusy(send, tries + 1).then(resolve, reject), BUSY_CALL_RETRY_MS));
+    if (tries < BUSY_TRIES && BUSY.test(String((err as { message?: unknown } | null)?.message ?? err))) return new Promise<T>((resolve, reject) => setTimeout(() => untilNotBusy(send, tries + 1).then(resolve, reject), busyWaitMs(tries, BUSY_CALL_RETRY_MS)));
     throw err;
   });
 }
@@ -1279,7 +1298,7 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
     opening = false;
     early.length = 0;
     const why = err instanceof Error ? err.message : String(err);
-    if (!stopped && busy < WATCH_BUSY_TRIES && BUSY.test(why)) return new Promise<void>((resolve, reject) => setTimeout(() => open(busy + 1, retries).then(resolve, reject), WATCH_BUSY_RETRY_MS));
+    if (!stopped && busy < BUSY_TRIES && BUSY.test(why)) return new Promise<void>((resolve, reject) => setTimeout(() => open(busy + 1, retries).then(resolve, reject), busyWaitMs(busy, WATCH_BUSY_RETRY_MS)));
     const giveUp = (): never => {
       off();
       early.length = 0;
@@ -1481,7 +1500,7 @@ export function usePluginApi(): PluginApi {
         // Made here, in the layer, on its own origin: the core serves the files (`/_x/`), never this call.
         import: (name: string, path: string, opts?: { frame?: HTMLIFrameElement }) => importFromDownload((p, args) => layerCall(part.mount, p, args), name, path, {
           origin: location.origin, document,
-          load: (url) => import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>,
+          load: typeof __MOSS_PAGE__ !== "undefined" ? () => Promise.reject(new Error("a page of its own has no downloads")) : (url) => import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>,
           ...(opts?.frame !== undefined ? { frame: opts.frame } : {}),
         }),
       } as unknown as Partial<PluginApi["downloads"]>,
@@ -1615,7 +1634,7 @@ export function usePluginApi(): PluginApi {
       points: {
         stream: (point: string, entry: unknown, field: string, args?: unknown, opts?: { method?: string; timeoutMs?: number; signal?: AbortSignal }, onEvent?: (e: StreamReadEvent) => void) =>
           pointStream(layerStreams(part.mount, part.entry.pluginId), point, entry, field, args, opts, onEvent),
-        entries: <T,>(point: string) => call<{ result: T[] }>("plugin.layer.call", { call: "points.entries", args: [point] }).then((r) => r.result),
+        entries: <T,>(point: string) => untilNotBusy(() => call<{ result: T[] }>("plugin.layer.call", { call: "points.entries", args: [point] })).then((r) => r.result),
         watch: <T,>(point: string, listener: (entries: T[]) => void): Unsubscribe => {
           subscribe(part.mount, part.entry.pluginId, "plugins");
           let live = true;
@@ -1680,7 +1699,7 @@ export function usePluginApi(): PluginApi {
         // Its own plugin's settings, every part alike on its own connection (`plugin.layer.call`'s `settings.get`): the
         // value in effect at its scope, a `bot` field for the bot it names (F2: as the host half reads it), a `secret`
         // field only as `{ set }`.
-        get: async <T,>(key: string, opts?: { bot?: string }) =>
+        get: async <T,>(key: string | null, opts?: { bot?: string }) =>
           (await untilNotBusy(() => call<{ result: T | undefined }>("plugin.layer.call", { call: "settings.get", args: opts?.bot !== undefined ? [key, { bot: opts.bot }] : [key] }))).result,
         // Its own plain settings, with no card (`plugin.layer.call`'s `settings.set`: never a secret or a setting written
         // into what the plugin runs), a `bot` field for the bot it names.
@@ -1720,7 +1739,7 @@ export function useMenu(): (items: readonly MenuItem[], at: { x: number; y: numb
   return useCallback((items: readonly MenuItem[], at: { x: number; y: number }) => rt().bridge.menu(part.mount, items, at.x, at.y), [part.mount]);
 }
 
-/** A surface's window (the island, the pill): show or hide it, size it, and say where it takes clicks. Only the part
+/** A surface's window (the pill): show or hide it, size it, and say where it takes clicks. Only the part
  *  a surface window's root placed steers it. Not in lane B's declarations yet. */
 export function useSurface(): (request: SurfaceRequest) => void {
   return useCallback((request: SurfaceRequest) => rt().bridge.surface(request), []);
@@ -1747,8 +1766,8 @@ export function useSurfaceEnvironment(): SurfaceEnvironment | undefined {
   return env;
 }
 
-/** Opens a place in the main window (Settings at a section and an item, a bot's tab): for the `moss` tree's parts,
- *  such as the island's Usage and Devices tabs. Not in lane B's declarations yet. */
+/** Opens a place in the main window (Settings at a section and an item, a bot's tab): for the `moss` tree's parts.
+ *  Not in lane B's declarations yet. */
 export function useOpen(): (target: OpenTarget) => Promise<void> {
   const part = usePart();
   return useCallback((target: OpenTarget) => rt().bridge.open(part.mount, target), [part.mount]);
@@ -1810,7 +1829,7 @@ export function useDrag(): { offer(offer: DragOffer): Promise<string | undefined
 }
 
 /** A spot this part declares, as its entries in the spot's order, kept current (lane B's `useSpotEntries`): for a part
- *  that draws one at a time with `<Spot entry>` (the island's tabs, the pill's targets). */
+ *  that draws one at a time with `<Spot entry>` (the pill's targets). */
 export function useSpotEntries(name: string, spotKey?: string, forProps?: string | { readonly bot?: unknown; /** The kind of session the part shows (`when.session`): the `moss` layer's say, heeded by the main process from that layer only. */ readonly forSessionKind?: unknown }): { readonly entries: readonly SpotEntryView[]; /** False until the first answer: an empty list before it is not yet the spot's answer (a window document that loads again starts so). */ readonly loaded: boolean; subscribe(listener: () => void): Unsubscribe } {
   const part = usePart();
   // The bot whose tab shows, by id or as the props a `<Spot>` there is given (`{ bot }`, a reference or an id): the spots a bot's own entries fill.
@@ -1943,9 +1962,12 @@ export type FloatingNow = Omit<Extract<LayerMessage, { type: "floating" }>, "typ
  *  `floating`: what of a session's panel floats in a small window now, and whether this system can;
  *  `small`: the window is small in a corner now;
  *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`); `waiting`: there while
- *  the shell draws that bell itself, with what it lists; `noticesNew`: one of the notices hasn't been seen. */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; noticesNew: boolean; floating: FloatingNow; small: boolean; waiting?: readonly WaitingSession[] } {
+ *  the shell draws that bell itself, with what it lists; `noticesNew`: one of the notices hasn't been seen; `own`: the cards about what the person
+ *  started that stand in this window. */
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; noticesNew: boolean; floating: FloatingNow; small: boolean; waiting?: readonly WaitingSession[]; own: readonly string[]; placed?: readonly string[] } {
   const part = usePart();
+  const [own, setOwn] = useState<readonly string[]>([]);
+  const [placed, setPlaced] = useState<readonly string[] | undefined>(undefined);
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
   const [notices, setNotices] = useState(false);
   const [noticesNew, setNoticesNew] = useState(false);
@@ -1955,11 +1977,11 @@ export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; els
   useLayerMessage((m) => {
     if (m.type === "floating") { const { type: _type, ...now } = m; setFloating((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now)); }
     if (m.type === "small") setSmall(m.on);
-    if (m.type === "notices") { setNotices(m.any); setNoticesNew(m.unseen === true); setWaiting(m.waiting); }
+    if (m.type === "notices") { setNotices(m.any); setNoticesNew(m.unseen === true); setWaiting(m.waiting); setOwn((was) => (was.join() === (m.own ?? []).join() ? was : m.own ?? [])); setPlaced((was) => (was?.join() === m.placed?.join() ? was : m.placed)); }
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere, notices, noticesNew, floating, small, ...(waiting !== undefined ? { waiting } : {}) };
+  return { ask, elsewhere, notices, noticesNew, floating, small, own, ...(placed !== undefined ? { placed } : {}), ...(waiting !== undefined ? { waiting } : {}) };
 }
 
 /** Batch ordinary typing. The app asks the shell to send the end of the batch before quitting. */
@@ -1984,11 +2006,14 @@ function keepLate(name: string, say: () => void): void {
 /** The app's own parts only (main takes it from no other): what this window had open, and the words and files that stand in its boxes and were not sent, kept on this
  *  computer for the next time a window opens. A box is a session's by its id, or `new`. Where nothing is kept (a test, an older app) it reads as nothing. */
 export function useKeptHere(): {
-  /** What is kept now, with what this document said last. */
-  read(): KeptHere;
+  /** What is kept now, with what this document said last. `kept`: the app keeps it, so what isn't there is empty. */
+  read(): KeptHere & { kept?: true };
   window(state: unknown): void;
   /** For the new box only, the selected folder token, or null when the choice is cleared. */
   box(name: string, words: string, files: readonly string[], folder?: string | null): void;
+  sent(name: string, words: string, files: readonly string[]): boolean;
+  flushBox(name: string): void;
+  cancelBox(name: string): void;
   /** The word for a file the person attached (the file itself, or its grant's token); none where it lies nowhere (a pasted picture). */
   file(file: File | string): Promise<string | undefined>;
   files(box: string): Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>;
@@ -1999,9 +2024,16 @@ export function useKeptHere(): {
     const bridge = mount === undefined ? undefined : runtime?.bridge;
     const nothing = Promise.resolve(undefined);
     return {
-      read: () => { keepNow(); try { return bridge?.kept?.(mount!) ?? { boxes: {} }; } catch { return { boxes: {} }; } },
+      read: () => { keepNow(); try { const got = bridge?.kept?.(mount!); return got ? { ...got, kept: true as const } : { boxes: {} }; } catch { return { boxes: {} }; } },
       window: (state) => { if (bridge?.keep !== undefined) keepLate("window", () => bridge.keep!(mount!, { window: state })); },
       box: (name, words, files, folder) => { if (bridge?.keep !== undefined) keepLate(`box:${name}`, () => bridge.keep!(mount!, { box: name, words, files: [...files], ...(folder === undefined ? {} : { folder }) })); },
+      sent: (name, words, files) => bridge?.sentBox?.(mount!, name, words, files) === true,
+      flushBox: (name) => {
+        const key = `box:${name}`, save = keepLater.get(key);
+        keepLater.delete(key);
+        save?.();
+      },
+      cancelBox: (name) => { keepLater.delete(`box:${name}`); },
       file: (file) => bridge?.keepFile?.(mount!, file).catch(() => undefined) ?? nothing,
       files: (name) => bridge?.keptFiles?.(mount!, name).catch(() => []) ?? Promise.resolve([]),
     };
@@ -2313,16 +2345,22 @@ export function useRestartFrame(): () => void {
  *  the frame holds (`bridge.holdAwake`) from the first to the last, as one that asks while any part asks. */
 let holding = 0;
 let holdingAsks = 0;
-/** What the frame last told: none, a hold that asks, or only holds that survive a quit. */
-let holdTold: "none" | "asks" | "survives" = "none";
+/** Of those that are to be asked about, how many have a copy of their work (`kept`). */
+let holdingKept = 0;
+/** And how many have one that is behind them (`kept: "older"`). */
+let holdingOlder = 0;
+/** What the frame last told: none, a hold that asks, one that asks and has its copy (or one that is behind it), or only holds that survive a quit. */
+let holdTold: "none" | "asks" | "older" | "kept" | "survives" = "none";
 
 function tellHold(): void {
-  const now = holding === 0 ? "none" : holdingAsks > 0 ? "asks" : "survives";
+  const now = holding === 0 ? "none" : holdingAsks > holdingKept ? (holdingKept + holdingOlder > 0 ? "older" : "asks") : holdingAsks > 0 ? "kept" : "survives";
   if (now === holdTold) return;
   holdTold = now;
   const bridge = rt().bridge;
   if (now === "none") bridge.holdAwake?.(false);
   else if (now === "asks") bridge.holdAwake?.(true);
+  else if (now === "kept") bridge.holdAwake?.(true, { kept: true });
+  else if (now === "older") bridge.holdAwake?.(true, { kept: "older" });
   else bridge.holdAwake?.(true, { survivesQuit: true });
 }
 
@@ -2330,6 +2368,10 @@ export interface HoldAwakeOptions {
   /** True when the work is on disk and comes back by itself the next time the panel opens, without the person doing anything. The frame is still kept awake, but MOSS asks nothing before a quit, a restart or closing the panel.
    *  Leave it out (false) for work held only in the page's memory. */
   survivesQuit?: true;
+  /** True while a copy of the work is on this environment and is offered or comes back when the document opens again. MOSS still asks before a close or a quit; when the part's page stops,
+   *  the person isn't told that the work is lost. `"older"`: there is a copy, but the work has gone on without it for a while, or the first one is still to be made: MOSS says that the changes are lost when the page stops. Either
+   *  way a panel that the person closes with its changes is told first (`closing`), so that it can let its copy go. */
+  kept?: boolean | "older";
 }
 
 /** This part holds unsaved work while `held` is true: the frame its document is (and the frames above it) isn't put to
@@ -2341,7 +2383,7 @@ export interface HoldAwakeOptions {
  *  While it holds, MOSS asks before the panel closes, the tab is left or the app quits or restarts, unless
  *  `survivesQuit` says the work is on disk and comes back by itself the next time the panel opens, without the person doing anything. */
 export function useHoldAwake(held: boolean, opts?: HoldAwakeOptions): void {
-  const survives = opts?.survivesQuit === true;
+  const survives = opts?.survivesQuit === true, kept = !survives && opts?.kept === true, older = !survives && opts?.kept === "older";
   useEffect(() => {
     if (!held) return;
     holding++;
@@ -2353,6 +2395,21 @@ export function useHoldAwake(held: boolean, opts?: HoldAwakeOptions): void {
       tellHold();
     };
   }, [held, survives]);
+  // Beside the hold itself: a copy that comes or goes never lets go of it.
+  const copied = held && kept;
+  useEffect(() => {
+    if (!copied) return;
+    holdingKept++;
+    tellHold();
+    return () => { holdingKept--; tellHold(); };
+  }, [copied]);
+  const behind = held && older;
+  useEffect(() => {
+    if (!behind) return;
+    holdingOlder++;
+    tellHold();
+    return () => { holdingOlder--; tellHold(); };
+  }, [behind]);
 }
 
 /** The shell's window moves by its title areas (`-webkit-app-region: drag` in its CSS): Chromium honors the CSS only in
@@ -2449,7 +2506,7 @@ export function useApprovals(): { readonly cards: readonly CardMeta[]; subscribe
  *  no room, so a card that is still arriving shows nothing rather than an empty box. A field's height is the page's, up
  *  to `lines` lines when the part asks for fewer (the frame then scrolls inside, so nothing sealed is cut unseen). The
  *  part's own layout still decides where the frame goes and how wide it is. */
-function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fontPx, onReady, onCut }: { mount: string; cardId: string; kind: "field" | "button"; name?: string; look?: SealedLook; lines?: number; size?: number; tokens: Readonly<Record<string, TokenValue>>; fontPx: number; onReady?: (ready: boolean) => void; onCut?: ((cut: boolean) => void) | undefined }) {
+function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fontPx, onReady, onCut }: { mount: string; cardId: string; kind: "field" | "button" | "page"; name?: string; look?: SealedLook; lines?: number; size?: number; tokens: Readonly<Record<string, TokenValue>>; fontPx: number; onReady?: (ready: boolean) => void; onCut?: ((cut: boolean) => void) | undefined }) {
   const [src, setSrc] = useState<string | undefined>(undefined);
   const [absent, setAbsent] = useState(false);
   const [box, setBox] = useState<{ width?: number; height?: number }>({});
@@ -2472,7 +2529,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     // The app may not have heard of the card the moment this part does (two connections, two events): ask again for a
     // moment, rather than leave an empty place for good.
     const ask = () => {
-      void rt().bridge.sealedFrame?.(mount, cardId, kind === "field" ? `field:${name}` : `button:${name}`, look, JSON.parse(tokenKey) as Record<string, TokenValue>).then((u) => {
+      void rt().bridge.sealedFrame?.(mount, cardId, kind === "page" ? "own" : kind === "field" ? `field:${name}` : `button:${name}`, look, JSON.parse(tokenKey) as Record<string, TokenValue>).then((u) => {
         if (!live) return;
         if (u === "") setAbsent(true);
         else if (u !== undefined) setSrc(u);
@@ -2528,7 +2585,12 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   if (absent || src === undefined) return null;
   // The same word as the page's root has, in either look (sealed-look.ts): a frame and a page that differ get an opaque ground between them.
   const style: CSSProperties = { border: "none", display: "block", colorScheme: "light" };
-  if (kind === "field") {
+  if (kind === "page") {
+    // Taller than the window's room, it scrolls inside, under its own answers.
+    style.width = "100%";
+    style.height = whole(box.height ?? 0);
+    style.maxHeight = "calc(100vh - 64px)";
+  } else if (kind === "field") {
     style.width = "100%";
     style.height = box.height === undefined ? 0 : whole(cap === undefined ? box.height : Math.min(box.height, cap));
   } else if (look === "row" || look === "next") {
@@ -2542,7 +2604,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     style.width = whole(box.width ?? 0);
     style.height = whole(box.height ?? 0);
   }
-  return <iframe ref={frame} src={src} onLoad={() => setLoaded(true)} data-moss-sealed={`${kind}:${name}`} data-moss-sealed-state={`${loaded ? "loaded" : "pending"}${box.height === undefined ? "" : byPage.current ? " said" : " fallback"}`} style={style} aria-label={kind === "field" ? kitText("moss.card.fieldLabel") : kitText("moss.card.answerLabel")} referrerPolicy="no-referrer" sandbox={undefined} />;
+  return <iframe ref={frame} src={src} onLoad={() => setLoaded(true)} data-moss-sealed={kind === "page" ? "own" : `${kind}:${name}`} data-moss-sealed-state={`${loaded ? "loaded" : "pending"}${box.height === undefined ? "" : byPage.current ? " said" : " fallback"}`} style={style} aria-label={kind === "field" ? kitText("moss.card.fieldLabel") : kitText("moss.card.answerLabel")} referrerPolicy="no-referrer" sandbox={undefined} />;
 }
 
 /** A pixel size from a `card.font.size` token ("15px"), or the stylesheet's own 14. */
@@ -2552,7 +2614,7 @@ function fontPxOf(tokens: Readonly<Record<string, TokenValue>>): number {
   return m !== null ? Number(m[1]) : 14;
 }
 
-export function Card({ id, tokens, className, children }: CardElementProps) {
+export function Card({ id, tokens, className, onReview, children }: CardElementProps & { /** The part shows the card's whole page itself (`CardPage`, MOSS's own parts): what Review does then; null while it does. */ onReview?: (() => void) | null }) {
   const part = usePart();
   const present = useApprovals().cards.some((c) => c.id === id);
   if (!present) return null;
@@ -2564,18 +2626,18 @@ export function Card({ id, tokens, className, children }: CardElementProps) {
   return (
     <div data-moss-card={id} className={className}>
       <CardOwner.Provider value={{ mount: part.mount, cardId: id, tokens: given }}>{children as never}</CardOwner.Provider>
-      <CardReview mount={part.mount} cardId={id} />
+      {onReview === null ? null : <CardReview mount={part.mount} cardId={id} open={onReview} />}
     </div>
   );
 }
 
 /** A plugin's OK card's Review (the owner's ruling, 2026-11-13): a plain control that asks the app to open its own page
  *  for the card, where the Review, its report and the sealed buttons are. It reads and answers nothing. */
-function CardReview({ mount, cardId }: { mount: string; cardId: string }) {
+function CardReview({ mount, cardId, open }: { mount: string; cardId: string; open?: () => void }) {
   const meta = useApprovals().cards.find((c) => c.id === cardId);
   const [opened, setOpened] = useState<"idle" | "opening" | "no">("idle");
   // (A connector's OK names no plugin: it has no files to review.)
-  if (meta?.kind !== "plugin-ok" || meta.pluginId === undefined || rt().bridge.cardPage === undefined) return null;
+  if (meta?.kind !== "plugin-ok" || meta.pluginId === undefined || (open === undefined && rt().bridge.cardPage === undefined)) return null;
   return (
     <button
       type="button"
@@ -2583,6 +2645,7 @@ function CardReview({ mount, cardId }: { mount: string; cardId: string }) {
       data-moss-card-review={opened}
       title={kitText("moss.ok.reviewHint")}
       onClick={() => {
+        if (open !== undefined) return open();
         setOpened("opening");
         void rt().bridge.cardPage!(mount, cardId).then((ok) => setOpened(ok ? "idle" : "no"), () => setOpened("no"));
       }}
@@ -2610,6 +2673,15 @@ export function CardField({ name, lines, onCut }: CardFieldProps) {
   const onReady = useReadyKey("f");
   if (owner === null) return null;
   return <SealedFrame mount={owner.mount} cardId={owner.cardId} kind="field" name={name} lines={lines} tokens={owner.tokens} fontPx={fontPxOf(owner.tokens)} onReady={onReady} onCut={onCut} />;
+}
+
+/** A card's whole page, in place: every field, its boxes, its Review and its answers, as the app draws it in a window of its own. For MOSS's own parts, and
+ *  a card the person started: any other part is refused, and draws nothing. */
+export function CardPage() {
+  const owner = useContext(CardOwner);
+  const onReady = useReadyKey("p");
+  if (owner === null) return null;
+  return <SealedFrame mount={owner.mount} cardId={owner.cardId} kind="page" tokens={owner.tokens} fontPx={fontPxOf(owner.tokens)} onReady={onReady} />;
 }
 
 /** One sealed button: the option named, else the first of its kind from the card's options (`useApprovals()`), which a
@@ -2730,3 +2802,5 @@ export function AppView({ call, className, fill, fallback, larger }: AppViewProp
 export const CardKit: CardComponents = Object.assign(Card, { Field: CardField, Approve: CardApprove, Deny: CardDeny });
 // The UI API as lane B declared it.
 export const ui: UiApi = { Spot: Spot as unknown as UiComponent<SpotElementProps>, Card: CardKit, AppView, usePluginApi, useTokens, useT, useApprovals };
+
+export { desktopNotifier } from "../manifest/notifier";

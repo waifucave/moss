@@ -23,14 +23,18 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { whileCardWaits } from "./card-waits";
 import { APP_ACCESS_ANSWERS, APP_ACCESS_FOREGROUND, APP_ACCESS_ID_PREFIX, APP_ACCESS_OWN_BROWSER, type AccessKind, type AppAccessAnswer, type Level } from "@waifucave/moss-protocol";
 import type { ApprovalDecision } from "../contracts/approval-broker";
 import { renameOverSync } from "../platform/rename-retry";
 import type { MossApprovalBroker, MossApprovalRequest } from "./broker";
 import type { BrowserWord, CardWhy } from "./browser-choice";
+import type { QuestionCard } from "./question-card";
 import type { LockWord } from "./screen-lock";
+import type { QuestionWord } from "./system-question";
 import { plainOf } from "./strings";
 import type { UnlockQuestion } from "./unlock-card";
+import { writeAll } from "../sessions/durable-io";
 
 /** The interface's name in both sides' `capabilities.experimental` and in a question's `_meta`, and its version. */
 export const ACCESS_META = "opensky/access";
@@ -79,7 +83,7 @@ export type AccessAnswer = "accept" | "decline" | "cancel";
 /** What a session attached to a phone reads when it asks for an app, the screen or the person's own browser. The place refuses it,
  *  not the person: no card shows, nothing is kept, and the answers it has count again once it is attached to a computer. */
 export function phoneAccessLine(phone: string): string {
-  return `Nothing was done: you are attached to ${phone}, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with a computer first.`;
+  return `Nothing was done: you are attached to ${phone}, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with an environment that can run apps first.`;
 }
 
 /** The conversation whose call asks, as the engine knows it. */
@@ -90,12 +94,26 @@ export interface AccessAsker {
   agent?: string;
   /** Whether its call may wait for the person (a coding agent's), or is told at once (a bot's). */
   waits: boolean;
+  /** A private chat of another environment: nobody here is told what it does. */
+  private?: true;
   /** Asks the asking server for the app's icon, a PNG in base64. */
   icon?: () => Promise<string | null>;
   /** Its conversation is on another environment: the card shows there. */
   there?: AccessThere;
   /** A routine's own run: over by the time a later word comes, and read by nobody. */
   quiet?: true;
+  /** Of a routine's run or a copy of a bot at a task: the bot's own conversation, where the person looks. What asks about this Mac itself (its lock, a
+   *  question of macOS) asks there, and outlives the run. */
+  home?: AccessAsker;
+  /** What asks, where the person knows it by a name: the routine, or the task. */
+  by?: string;
+  /** Of a coding session's helper: the session it works for, whose "Always allow" to unlock this environment is its own too (unlock-always.ts). */
+  top?: string;
+  /** What the person calls its conversation on another environment, and that environment. */
+  named?: string;
+  device?: string;
+  /** Of a bot on another environment: it may ask for the answer to a question of macOS (system-question.ts). */
+  questions?: true;
 }
 
 /** Where the card of another environment's conversation shows: there. Each question is asked again as it comes (one that is open already
@@ -113,10 +131,15 @@ export interface AccessThere {
   word?(what: BrowserWord, id: string, name: string): void;
   /** The conversation waits for the person to unlock this environment's screen, or no longer, and what it hears then (screen-lock.ts). Left out with an
    *  environment that is older. */
-  lock?(waits: boolean, word?: LockWord): void;
+  lock?(waits: boolean, word?: LockWord, by?: string): void;
   /** The card that asks to unlock this environment's screen shows there, or goes (unlock-card.ts). Left out with an environment that is older. */
   unlock?(q: UnlockQuestion): Promise<void>;
   unlockGone?(ask: string): void;
+  /** The card about a question of macOS here shows there, or goes, and what its conversation hears later (system-question.ts). Left out with an environment
+   *  that is older. */
+  question?(q: QuestionCard): Promise<void>;
+  questionGone?(ask: string): void;
+  questionWord?(w: QuestionWord): void;
 }
 
 /** One row of the list in Settings. */
@@ -141,33 +164,40 @@ const isRow = (r: unknown): r is AccessRow => {
     && typeof o.name === "string" && (APP_ACCESS_ANSWERS as readonly unknown[]).includes(o.answer) && typeof o.at === "number";
 };
 
+/** A file of answers, read whole without following a link; `undefined`: there is none. `what`: its name in an error, which never says the path. */
+export function readOwnFile(path: string, maxBytes: number, what: string): string | undefined {
+  let fd: number;
+  try { fd = openSync(path, constants.O_RDONLY | NO_FOLLOW); } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new Error(`${what} can't be opened`);
+  }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > maxBytes) throw new Error(`${what} aren't a file this engine wrote`);
+    const buf = Buffer.alloc(st.size);
+    let n = 0;
+    while (n < buf.length) {
+      const got = readSync(fd, buf, n, buf.length - n, n);
+      if (got === 0) break;
+      n += got;
+    }
+    return buf.subarray(0, n).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** The rows' file, written whole and owner-only through a new temporary file and a rename, read without following a link. */
 export function fileAccessStore(mossHome: string): AccessStore {
   const dir = join(mossHome, "rules");
   const path = join(dir, "app-access.json");
   return {
     load() {
-      let fd: number;
-      try { fd = openSync(path, constants.O_RDONLY | NO_FOLLOW); } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-        throw new Error("the apps' answers can't be opened");
-      }
-      try {
-        const st = fstatSync(fd);
-        if (!st.isFile() || st.size > FILE_MAX_BYTES) throw new Error("the apps' answers aren't a file this engine wrote");
-        const buf = Buffer.alloc(st.size);
-        let n = 0;
-        while (n < buf.length) {
-          const got = readSync(fd, buf, n, buf.length - n, n);
-          if (got === 0) break;
-          n += got;
-        }
-        const doc = JSON.parse(buf.subarray(0, n).toString("utf8")) as { version?: unknown; apps?: unknown };
-        if (doc.version !== FILE_VERSION || !Array.isArray(doc.apps) || !doc.apps.every(isRow)) throw new Error("the apps' answers aren't ones this engine wrote");
-        return doc.apps.map(({ id, kind, name, answer, at }) => ({ id, kind, name, answer, at }));
-      } finally {
-        closeSync(fd);
-      }
+      const text = readOwnFile(path, FILE_MAX_BYTES, "the apps' answers");
+      if (text === undefined) return [];
+      const doc = JSON.parse(text) as { version?: unknown; apps?: unknown };
+      if (doc.version !== FILE_VERSION || !Array.isArray(doc.apps) || !doc.apps.every(isRow)) throw new Error("the apps' answers aren't ones this engine wrote");
+      return doc.apps.map(({ id, kind, name, answer, at }) => ({ id, kind, name, answer, at }));
     },
     save(rows) {
       const apps = rows.map(({ id, kind, name, answer, at }) => ({ id, kind, name, answer, at }));
@@ -182,8 +212,13 @@ export function writeOwnerOnly(dir: string, path: string, data: string | Uint8Ar
   if (process.platform !== "win32") chmodSync(dir, 0o700);
   const tmp = join(dir, `.app-access.${randomBytes(6).toString("hex")}.tmp`);
   const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NO_FOLLOW, 0o600);
-  try { writeSync(fd, typeof data === "string" ? Buffer.from(data) : data); } finally { closeSync(fd); }
-  try { renameOverSync(tmp, path); } catch (err) {
+  try {
+    try {
+      const bytes = typeof data === "string" ? Buffer.from(data) : data;
+      writeAll(bytes.length, (at) => writeSync(fd, bytes, at, bytes.length - at));
+    } finally { closeSync(fd); }
+    renameOverSync(tmp, path);
+  } catch (err) {
     try { unlinkSync(tmp); } catch { /* best effort */ }
     throw err;
   }
@@ -440,12 +475,12 @@ export class AppAccess {
   }
 
   #wait(open: Open): Promise<AccessAnswer> {
-    return new Promise((resolve) => {
+    return whileCardWaits(() => new Promise((resolve) => {
       const done = (a: AccessAnswer) => { clearTimeout(timer); open.waiting.delete(done); resolve(a); };
       const timer = setTimeout(() => { open.tell = true; done("cancel"); }, this.#o.agentWaitMs ?? AGENT_WAIT_MS);
       (timer as { unref?: () => void }).unref?.();
       open.waiting.add(done);
-    });
+    }));
   }
 
   async #loadIcon(q: AccessQuestion, who: AccessAsker): Promise<void> {

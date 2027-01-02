@@ -1,7 +1,7 @@
 // The avatar plugin's Settings section (`settings.section`): the figures the installed packs offer (and the person's own
 // models it keeps), one picked at a time, and whether it also shows on the screen. Each is this plugin's own setting,
 // changed by the person's press here (`settings.set`).
-import { HelpMark, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, HelpMark, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useId, useState } from "react";
 import { ownModelsOf, useFigure, useSetting } from "./choice";
 import { S } from "./strings";
@@ -13,22 +13,24 @@ export function FigureSettings() {
   const labelId = useId();
   const { choices, formats, shown, ready } = useFigure();
   const onScreen = useSetting<boolean>("onScreen") === true;
+  const overFullScreen = useSetting<boolean>("overFullScreen") === true;
+  const inPictures = useSetting<boolean>("inPictures") === true;
   const followBots = useSetting<boolean>("followBots") !== false;
   const own = ownModelsOf(useSetting<string>("ownModels"));
   const [said, setSaid] = useState<string | undefined>(undefined);
   if (!ready) return null;
-  const set = (key: string, value: unknown) => void api.settings.set(key, value).catch(() => undefined);
+  const set = (key: string, value: unknown) => { setSaid(undefined); void api.settings.set(key, value).catch((e: unknown) => setSaid(errorWords(e))); };
   // The app's own picker hands a token, never a path; the host half copies the model into this plugin's own data.
   const add = async (pick: "folder" | "file") => {
     const r = pick === "folder" ? await api.files?.pickFolder?.() : await api.files?.pickOpen?.({ multiple: false });
     const grant = r !== undefined && "grants" in r ? r.grants[0] : undefined;
     if (grant === undefined) return;
     setSaid(S.adding);
-    const answer = await api.host.call<{ model?: { name: string }; refused?: string }>("importModel", { token: grant.token, name: grant.name }, { timeoutMs: 120_000 }).catch((e: unknown): { model?: { name: string }; refused?: string } => ({ refused: e instanceof Error ? e.message : String(e) }));
+    const answer = await api.host.call<{ model?: { name: string }; refused?: string }>("importModel", { token: grant.token, name: grant.name }, { timeoutMs: 120_000 }).catch((e: unknown): { model?: { name: string }; refused?: string } => ({ refused: errorWords(e) }));
     setSaid(answer.model !== undefined ? S.added(answer.model.name) : answer.refused);
   };
   const remove = async (file: string) => {
-    const answer = await api.host.call<{ removed?: true; refused?: string }>("removeModel", { file }).catch((e: unknown) => ({ refused: e instanceof Error ? e.message : String(e) }));
+    const answer = await api.host.call<{ removed?: true; refused?: string }>("removeModel", { file }).catch((e: unknown) => ({ refused: errorWords(e) }));
     setSaid(answer.refused);
   };
   return (
@@ -70,6 +72,8 @@ export function FigureSettings() {
         {said !== undefined && <p className="cl-figure-settings__said" role="status">{said}</p>}
       </div>
       <Switch label={S.onScreen} help={S.onScreenDetail} on={onScreen} onSet={(on) => set("onScreen", on)} />
+      <Switch label={S.overFullScreen} help={S.overFullScreenDetail} on={overFullScreen} onSet={(on) => set("overFullScreen", on)} />
+      <Switch label={S.inPictures} help={S.inPicturesDetail} on={inPictures} onSet={(on) => set("inPictures", on)} />
       <Switch label={S.followBots} on={followBots} onSet={(on) => set("followBots", on)} />
     </section>
   );

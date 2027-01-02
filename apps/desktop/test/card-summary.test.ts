@@ -90,7 +90,7 @@ describe("the one line", () => {
     expect(none).not.toContain("Alpha");
     // A cut command or request says how much is hidden.
     const long = "x".repeat(100);
-    expect(alwaysSentence(withRule(rule("command", long, "alpha", "Delta")), "Alpha", HOME)).toContain(`${"x".repeat(70)}… (30 more characters)`);
+    expect(alwaysSentence(withRule(rule("command", long, "alpha", "Delta")), "Alpha", HOME)).toContain(`${"x".repeat(70)} (30 more characters)`);
     expect(alwaysSentence(withRule(rule("other", long, "alpha", "Delta")), "Alpha", HOME)).toContain("(30 more characters)");
     expect(alwaysSentence(withRule(rule("command", "x".repeat(70), "alpha", "Delta")), "Alpha", HOME)).not.toContain("more characters");
     // A bot with no listed name is its id, capitalised; a card that offers no always, or has no rule, says nothing.
@@ -236,16 +236,16 @@ describe("what a decision rests on stays readable", () => {
     expect(readable("card.font.size", "40px")).toBe(true);
     expect(readable("card.font.size", "90px")).toBe(false);
   });
-  test("the island's line and the fallback's are the same words", () => {
+  test("a part's line and the fallback's are the same words", () => {
     const c = { ...card("Edit", { file_path: "~/Downloads/photos/config", old_string: "a", new_string: "b" }, { paths: { type: "code", code: "/Users/k/.ssh/config" }, rule: { type: "rows", rows: [{ label: "kind", value: "file" }, { label: "target", value: "/Users/k/.ssh/config" }, { label: "bot", value: "alpha" }, { label: "computers", value: "Delta" }] } }), options: [{ remember: "always" }, {}] };
     const s = summarize(c, "Alpha", HOME)!;
-    const island = summaryFieldPage({ cardId: "card_x", token: "se_001abcdef", field: "summary", summary: s });
+    const part = summaryFieldPage({ cardId: "card_x", token: "se_001abcdef", field: "summary", summary: s });
     const fallback = ownCardPage({
       cardId: "card_x", token: "se_001abcdef", origin: "user", issuedAt: 0, expiresAt: null, fields: c.fields, summary: s, always: s.always,
       options: [{ id: "always", kind: "approve", label: "Always allow", remember: "always" }, { id: "deny", kind: "deny", label: "Deny" }],
     });
     const line = askHtml(s);
-    expect(island).toContain(line);
+    expect(part).toContain(line);
     expect(fallback).toContain(line);
     expect(fallback).toContain("Always allow: edits to ~/.ssh/config, for Alpha, on Delta only.");
   });
@@ -292,11 +292,13 @@ describe("a long path", () => {
     // A POSIX path is cut as before.
     expect(shortenPath("/Users/me/Projects/some-very-long-client-name/another-long-folder/yet-another-folder/deep/a.md")).toBe("/Users/me/…(4 folders)/deep/a.md");
   });
-  test("\"asked as\" keeps its marker when it is cut", () => {
+  test("\"asked as\" marks what it leaves out when it is cut", () => {
     const long = `~/${"d".repeat(120)}/config`;
     const s = summarize(card("Edit", { file_path: long, old_string: "a", new_string: "b" }, { paths: { type: "code", code: "/Users/k/.ssh/config" } }), "Alpha", HOME)!;
-    expect(s.asked!.endsWith("…")).toBe(true);
+    expect(s.asked).toBe(long.slice(0, 80));
     expect(s.asked!.length).toBe(80);
+    expect(askHtml(s)).toContain("(49 more characters)");
+    expect(s.rest).toBe(true);
   });
 });
 
@@ -374,9 +376,51 @@ describe("a paired environment's sealed tool card", () => {
     expect(summaryFieldPage({ cardId: "card_1", token: "t", field: "preview", summary: s })).not.toMatch(/[\u21b5\u23ce]|\\21B5/i);
     expect(previewHtml(s)).not.toContain("…");
   });
+  test("a patch says how many files it changes and what happens to each, and where they are too many for the card that there are more", () => {
+    const patch = (items: string[]) => ({ kind: "tool", bot: "alpha", fields: { ...fields, what: text(`Change files from another environment. Make these ${items.length} changes? All of them are made, or none.`), paths: { type: "list", items }, command: { type: "code", code: "1.\n@@ -1,1 +1,1 @@" } } });
+    const s = summarize(patch(["1. Change home/Beta/a.txt", "2. Remove home/Beta/b.txt"]), "Alpha")!;
+    expect(s).toMatchObject({ who: "Alpha", verb: "change 2 files on Beta, all of them or none", preview: { kind: "lines", lines: ["1. Change home/Beta/a.txt", "2. Remove home/Beta/b.txt"], hidden: 0 }, rest: true });
+    expect(s.target).toBeUndefined();
+    expect(summarize(patch(Array.from({ length: 9 }, (_, i) => `${i + 1}. Add home/Beta/${i}`)), "Alpha")!.preview).toMatchObject({ hidden: 3 });
+    expect(previewHtml(summarize(patch(Array.from({ length: 9 }, (_, i) => `${i + 1}. Add home/Beta/${i}`)), "Alpha")!)).toMatch(/3 more/);
+    expect(summarize(patch(["Move home/Beta/a to home/Beta/b"]), "Alpha")).toMatchObject({ verb: "move a file on Beta", target: "home/Beta/a to home/Beta/b", rest: true });
+  });
   test("a bot and a remote read name the file without showing input JSON", () => {
     const s = summarize({ kind: "tool", bot: "alpha", fields: { ...fields, what: text("Use a tool from another environment. Use the tool named below?"), source: text("Read"), command: detail({ file_path: "home/Beta/file" }) } }, "Alpha")!;
     expect(s).toMatchObject({ who: "Alpha", verb: "read a file on Beta", target: "home/Beta/file" });
     expect(previewHtml(s)).toBe("");
   });
+});
+
+test("a long browser act says it is shortened and keeps the full act behind the disclosure", () => {
+  const act = (code: string) => summarize({ kind: "tool", fields: {
+    what: { type: "code", code: "Browser: click and type on example.test" },
+    command: { type: "code", code },
+  } })!;
+  const prefix = 'Type "a" into the field "'.padEnd(110, "x");
+  expect(act(prefix).shortened).toBe(false);
+  for (const suffix of [" first", " second"]) {
+    const s = act(prefix + suffix);
+    expect(s.shortened).toBe(true);
+    expect(previewHtml(s)).toContain("Shortened here.");
+    expect(previewHtml(s, "ja")).toContain("ここでは省略しています");
+    const html = ownCardPage({ cardId: "example", token: "", origin: "user", issuedAt: 0, expiresAt: null, options: [], summary: s,
+      fields: { command: { type: "code", code: prefix + suffix } } });
+    const details = html.indexOf('<details class="all">');
+    expect(details).toBeGreaterThan(html.indexOf("Shortened here."));
+    expect(html.slice(details, html.indexOf("</details>", details))).toContain(suffix);
+    expect(s.rest).toBe(true);
+  }
+});
+
+test("a long requested path counts missing characters without splitting a pair", () => {
+  const file_path = "a".repeat(79) + "🌿more";
+  const s = summarize({ kind: "tool", fields: {
+    what: { type: "text", text: "Read" }, paths: { type: "code", code: "/notes" },
+    detail: { type: "code", code: JSON.stringify({ file_path }) },
+  } })!;
+  expect(s.asked).toBe("a".repeat(79));
+  expect(askHtml(s)).toContain("(5 more characters)");
+  expect(askHtml(s, "ja")).toContain("ほか5文字");
+  expect(s.shortened).toBe(true);
 });

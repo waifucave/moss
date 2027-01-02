@@ -22,6 +22,7 @@
 // | a turn starting / ending                 | the inherited `turn_started` (with `messages`, those it takes) / `turn_completed` |
 // | inputs dropped from the line             | `message_delivery`, `not_delivered`, with why                  |
 // | inputs a turn took after its end         | `message_delivery`, `taken`                                    |
+// | inputs that went out to the model        | `message_delivery`, `taken`                                    |
 // | a message a bot took back                | `message_delivery`, `not_delivered`, `takenBack`               |
 // | the person's reaction given to the bot   | none: its `message_reaction` was shown as it was made          |
 // | a status change                          | none: it reaches clients as `session_changed`                  |
@@ -34,16 +35,19 @@
 // and never leave the daemon. For any reader but the user's own app and devices (a plugin's `conversation.read`, a
 // session, the CLI a bot can run), the sealed parts of approval and elicitation events are left out (§5.4: "sealed card
 // fields never reach it"), and of the streaming events only the reply's text is sent.
-import { AgentOpenedEvent, type MessageReply, type MessageReplyOn, MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { SecretName, AgentOpenedEvent, type MessageReply, type MessageReplyOn, MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { toldOf } from "@waifucave/moss-plugin-sdk/told";
 import { z } from "zod";
 import { editsOfRecord } from "../agents/edits";
+import { PACKING_LABEL } from "../agents/move-list";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
 import { ThinkingBlocks } from "../projector/thinking";
 import { savedRequestFailure } from "../projector/failure-words";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
+import { saidOfAnyWait } from "../local-model/load-status";
 import { MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageOf, reactionsOn, type BotMessage } from "../bots/messages/ledger";
-import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
+import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_SENT_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
 
 export type WireEvent = { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown };
 
@@ -93,6 +97,9 @@ function replyFilesOfEvent(event: { type: string; [key: string]: unknown }): { f
   return parsed.success && parsed.data !== undefined ? { files: parsed.data } : {};
 }
 
+/** The call that leaves a card at a turn's end (`closing-card.ts`), as each make of agent names a tool of the session's bridge. */
+const WRAP_UP_CALL = /^(?:mcp__moss_[0-9a-f]{16}__|mcp\.moss_[0-9a-f]{16}\.|(?:Tool: )?moss_[0-9a-f]{16}[/.])WrapUp(?![A-Za-z_])/;
+
 /** How lane K's ACP driver's records read on the wire (item 90's live tab): its text as the assistant's message, a
  *  tool call as a tool call, a call's end as its result, a thought as the thinking block a runtime's reasoning is (titled by
  *  the same rules: the provider's bold heading, else an action title from the text, else none). Usage stays in the daemon.
@@ -128,12 +135,13 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
     }
     case "agent_notice":
       // The local model answered: the notice a bot's conversation carries for it.
-      if ((s("warning") === "local_model" || s("warning") === "waiting_for_internet" || s("warning") === "waiting_for_allowance" || s("warning") === "model_ended") && s("text") !== undefined) return { type: "continuity_warning", warning: s("warning"), text: s("text") };
+      if ((s("warning") === "local_model" || s("warning") === "waiting_for_internet" || s("warning") === "waiting_for_allowance" || s("warning") === "model_ended" || s("warning") === "project_rules_unfinished") && s("text") !== undefined) return { type: "continuity_warning", warning: s("warning"), text: s("text") };
       return s("text") === undefined ? undefined : { type: "hook_notice", text: s("text"), level: "notice" };
     case "agent_tool_call": {
       const id = s("id");
       const name = bridgeToolName(s("title")) || s("kind");
-      if (!id || !name) return undefined;
+      // The card shows what it said; the conversation keeps the agent's closing words alone.
+      if (!id || !name || WRAP_UP_CALL.test(s("title") ?? "")) return undefined;
       let argsJson = "{}";
       try {
         argsJson = JSON.stringify(event["rawInput"] ?? {}) ?? "{}";
@@ -209,10 +217,12 @@ export function onOf(on: MessageReplyOn | undefined, m: BotMessage | undefined):
 /** The label of what the person answered on a card about an app, as whoever asked is told of it. */
 export const APP_ACCESS_LABEL = "App access";
 /** Notes under these start no turn, and are written to the bot all the same: what became of a tab of its, a background command's end. */
-const TO_THE_BOT = new Set(["Routine paused", "Browser", "Background command"]);
+const TO_THE_BOT = new Set(["Routine paused", "Background command"]);
 
 /** The label of the notice that a plugin a bot built has crashed and stands still: the bot is woken by it and tells the person. */
 export const PLUGIN_STOPPED_LABEL = "Plugin stopped";
+/** The label of the note that the person's plan is nearly used up: a card in the bot's conversation. */
+export const PLAN_NOTE_LABEL = "Paused by itself";
 /** The label of the note that opens what another environment held before it followed the conversation here (`DurableSessionHost`), and of no other. */
 export const EARLIER_ON = "Earlier on ";
 
@@ -225,6 +235,13 @@ export const EARLIER_ON = "Earlier on ";
 const botAlone = (input: Extract<SessionRecord, { type: "input" }>["input"]): boolean =>
   input.from === "task-notification" || input.from === "agent" || input.from === "bot" || input.from === "session" || (input.from === "plugin" && input.app === undefined)
   || input.from === "notice" || input.from === "task" || (input.from === "note" && (input.by.kind !== "core" || TO_THE_BOT.has(input.label) || input.label.startsWith(EARLIER_ON)));
+
+/** What is written to a session's agent alone, in every kind of session: a screen or a tab of the person's or its own they took or gave back, a page they opened
+ *  there, what they did in its project, and what it is asked before a move. The person did it themselves, and the words are the agent's orders ("look again before
+ *  you act"). The agent reads every word; the conversation doesn't show them, live or read again. */
+const TO_THE_AGENT = new Set(["Browser", "Screen", "Project"]);
+const agentAlone = (input: Extract<SessionRecord, { type: "input" }>["input"]): boolean =>
+  (input.from === "notice" || input.from === "note" && input.by.kind === "core") && (TO_THE_AGENT.has(input.label) || input.label.startsWith(`${PACKING_LABEL} to `));
 
 /** Whether a caller reads sealed card parts: only the user, through the app, a phone or the web, never the CLI. */
 export function readsSealed(caller: Caller): boolean {
@@ -248,8 +265,18 @@ function turnCompletedStopReason(reason: TurnEnd["reason"]): "end_turn" | "abort
   }
 }
 
+/** MOSS's own words to the person go to the apps with their key; the log keeps the English alone. */
+function withKey(event: WireEvent): WireEvent {
+  const { type, text, warning, label, from } = event;
+  if (typeof text !== "string") return event;
+  const plan = type === "note" && label === PLAN_NOTE_LABEL && (from as { kind?: unknown } | undefined)?.kind === "core";
+  if (!plan && type !== "continuity_warning") return event;
+  const told = toldOf(text, plan ? "plan" : typeof warning === "string" ? warning : undefined) ?? toldOf(text);
+  return told === undefined ? event : { ...event, told };
+}
+
 export function projectRecord(record: SessionRecord, opts: ProjectOptions): WireEvent | undefined {
-  const event = eventOf(record, opts);
+  const said = eventOf(record, opts), event = said === undefined ? undefined : withKey(said);
   if (event === undefined || opts.kind !== "bot") return event;
   // A bot's own words and files, and the person's: with the message's id and what became of it (`MessageStamp`).
   const files = event.type === "reply_files" && typeof event["of"] === "string" ? event["of"] : undefined;
@@ -287,6 +314,7 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
       // An input put back in line repeats its earlier record, which the client was already shown: only that it waits again.
       if (record.requeues !== undefined) return { type: "message_delivery", ...envelope, messages: [record.requeues], state: "waiting" };
       if (opts.kind === "bot" && opts.botsOwn !== true && botAlone(record.input)) return undefined;
+      if (opts.botsOwn !== true && agentAlone(record.input)) return undefined;
       // (The person knows what they answered about an app: no conversation says it.)
       if (record.input.from === "notice" && record.input.label === APP_ACCESS_LABEL && opts.botsOwn !== true) return undefined;
       const event = inputEvent(record, envelope, threadId, opts);
@@ -295,9 +323,9 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
     case "turn_started": {
       // The messages it takes: the record's own list, or (a log written before it) the input it started with, by that input's
       // record (for a message put back in line, its put-back record's seq, not the first one's).
-      const body = record as { takes?: unknown; inputSeq?: unknown };
+      const body = record as { takes?: unknown; inputSeq?: unknown; tellsSent?: unknown };
       const takes = messageSeqs(body.takes) ?? messageSeqs([body.inputSeq]);
-      return { type: "turn_started", ...envelope, threadId, ...(takes === undefined ? {} : { messages: takes }) };
+      return { type: "turn_started", ...envelope, threadId, ...(takes === undefined ? {} : { messages: takes }), ...(body.tellsSent === true ? { tellsSent: true } : {}) };
     }
     case "turn_ended":
       return {
@@ -310,6 +338,11 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
     case "status":
       return undefined;
     case "driver": {
+      if (saidOfAnyWait(record.event)) return undefined;
+      // A setting the agent could not take belongs in the conversation even when the turn succeeds.
+      if ((opts.kind === "coding" || opts.kind === "agent") && record.event.type === "agent_started" && record.event.noEffort === true) {
+        return { type: "note", ...envelope, from: { kind: "core" }, label: "", text: "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." };
+      }
       // Old Code logs also carry successful compactions, often without a measurement. A start or a discarded attempt says nothing.
       if (opts.kind === "coding" && record.event.type === "compaction" && record.event.phase === "ended" && record.event.outcome === "compacted") {
         const n = record.event.preTokens;
@@ -320,11 +353,17 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
       // a fresh event of how the messages they name stand now.
       // A command the person allowed, started in the background (bots/deferred-commands.ts): the person's note that it runs. The
       // bot is told nothing until it ends.
+      // A regular core note for older clients. Never pass the underlying record through.
+      if (record.event.type === "secret_saved") {
+        const name = SecretName.safeParse(record.event.name);
+        if (!name.success || opts.sealed || opts.kind !== "bot") return undefined;
+        return { type: "note", ...envelope, from: { kind: "core" }, label: "Saved secret", text: name.data };
+      }
       if (record.event.type === APPROVED_RUN_STARTED_EVENT) return opts.kind === "bot" && opts.botsOwn !== true ? undefined : approvedRunNote(record.event, envelope);
-      if (record.event.type === INPUTS_DROPPED_EVENT || record.event.type === INPUTS_WITHDRAWN_EVENT) {
+      if (record.event.type === INPUTS_DROPPED_EVENT || record.event.type === INPUTS_WITHDRAWN_EVENT || record.event.type === INPUTS_SENT_EVENT) {
         const messages = messageSeqs(record.event["orders"]);
         if (messages === undefined) return undefined;
-        if (record.event.type === INPUTS_WITHDRAWN_EVENT) return { type: "message_delivery", ...envelope, messages, state: "taken" };
+        if (record.event.type !== INPUTS_DROPPED_EVENT) return { type: "message_delivery", ...envelope, messages, state: "taken" };
         const why = typeof record.event["why"] === "string" && record.event["why"] !== "" ? record.event["why"].slice(0, 500) : undefined;
         return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }), ...(record.event["takenBack"] === true ? { takenBack: true } : {}) };
       }
@@ -388,6 +427,58 @@ function approvedRunNote(event: Record<string, unknown>, envelope: Pick<WireEven
   };
 }
 
+/** What is said to the agent after a move (agents/moves.ts), line by line: what of it the person is shown. A line that isn't here is the agent's alone. */
+const MOVED_LINES: readonly (readonly [RegExp, (...names: string[]) => string])[] = [
+  [/^(?:Its|Your) folder is now (.+), on the branch (.+?)(?:\. Everything that was in it |, with everything that was in it ).*$/, (folder, branch) => `Its folder is now ${folder}, on the branch ${branch}.`],
+  [/^(?:Its|Your) folder is now (.+?)(?:\. Everything that was in it |, with everything that was in it ).*$/, (folder) => `Its folder is now ${folder}.`],
+  [/^Your scratch folder is now (.+)\.$/, (folder) => `The scratch folder is now ${folder}.`],
+  [/^The files and pictures the user sent you are in (.+) now, under the same names\.$/, (folder) => `The files and pictures you sent are in ${folder} now.`],
+  [/^Files from elsewhere lie here now:$/, () => "Files from elsewhere are here now:"],
+  [/^These stayed on (.+):$/, (from) => `These stayed on ${from}:`],
+  [/^The folders the user had added stayed on (.+?), and you can't reach them from here: (.+)\.$/, (from, folders) => `The folders you added stayed on ${from}: ${folders}.`],
+  [/^Its sessions moved with you, and the ids are the same\.$/, () => "Its sessions moved with it."],
+  [/^Those that came to (.+?) before you work in another copy of (.+): ProjectList names each one's folder\.$/, (to, folders) => `Those that came to ${to} before work in another copy of ${folders}.`],
+  [/^These did not\. They are still members, and you reach them as before:$/, () => "These sessions stayed where they were:"],
+];
+
+/** What the person is shown of what an agent is told after a move: where things lie now, and what stayed. */
+function movedForPerson(text: string): string | undefined {
+  // (What waited for the agent meanwhile stands below it, and its own note and its orders at the end.)
+  let told = text.split("\n\n[This waited for you:")[0]!.split("\nYour note to yourself:")[0]!.split("\nCheck quickly now")[0]!;
+  if (told.startsWith("[") && told.endsWith("]")) told = told.slice(1, -1);
+  // (A chat's is one line.)
+  if (told.startsWith("The user moved this chat from ")) told = told.replace(/ (?=Your folder is now |Your scratch folder is now |The folders the user had added stayed on )/g, "\n");
+  const out: string[] = [];
+  let listed = false;
+  for (const line of told.split("\n")) {
+    if (line.startsWith("- ")) { if (listed) out.push(line.replace(/^(- ".*") \([^()\s]+\) on (.+)$/, "$1 on $2")); continue; }
+    const shown = MOVED_LINES.map(([says, say]) => { const m = says.exec(line); return m === null ? undefined : say(...m.slice(1)); }).find((x) => x !== undefined);
+    listed = shown?.endsWith(":") === true;
+    if (shown !== undefined) out.push(shown);
+  }
+  return out.length === 0 ? undefined : out.join("\n");
+}
+
+/** Keep the agent's instructions in the log. Project the outcome even for sessions saved before this version. */
+function noticeForPerson(label: string, text: string): { label: string; text: string } {
+  if (label === "Connected") {
+    const connected = /^The user connected (.+?)\. Its tools are there now:/s.exec(text);
+    if (connected) return { label, text: connected[1]! };
+    const blocked = /^The user wants (.+?), but macOS doesn't allow it yet\./s.exec(text);
+    if (blocked) return { label: "Not connected", text: `Allow ${blocked[1]} for MOSS Connect in System Settings › Privacy & Security.` };
+    const setup = /^The user said yes to setting up (.+?), on another device\./s.exec(text);
+    if (setup) {
+      const where = /Only the sign-in at the end is made on (.+?), on the same page/.exec(text);
+      return { label: "Finish setup", text: `Open Settings › Plugins › ${setup[1]} in MOSS.${where ? ` Sign in on ${where[1]}.` : ""}` };
+    }
+  }
+  if (label.startsWith("Moved to ") && /^(?:This session moved from |\[The user moved this (?:chat|project) from )/.test(text)) {
+    const shown = movedForPerson(text);
+    if (shown !== undefined) return { label, text: shown };
+  }
+  return { label, text };
+}
+
 /** The event an input record (not one put back in line) is first shown as. */
 function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope: Pick<WireEvent, "seq" | "sessionId" | "ts">, threadId: string, opts: ProjectOptions): WireEvent | undefined {
   const input = record.input;
@@ -428,14 +519,16 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
       return undefined;
     case "plugin":
       return {
-        type: "plugin_message", ...envelope, from: { kind: "plugin", pluginId: input.pluginId }, text: input.text,
+        type: "plugin_message", ...envelope, from: { kind: "plugin", pluginId: input.pluginId, ...(input.sender === undefined ? {} : { sender: input.sender }) }, text: input.text,
         ...(input.app === undefined ? {} : { app: input.app }),
       };
     case "note":
       return { type: "note", ...envelope, from: input.by, label: input.label, text: input.text,
         ...(opts.kind === "coding" && input.by.kind === "core" && input.task && input.task.length <= 256 ? { taskId: input.task } : {}) };
     case "notice":
-      return { type: "note", ...envelope, from: { kind: "core" }, label: input.label, text: input.text, ...(input.approval === undefined ? {} : { approval: input.approval }) };
+      return { type: "note", ...envelope, from: { kind: "core" },
+        ...(opts.botsOwn || input.approval ? { label: input.label, text: input.text } : noticeForPerson(input.label, input.text)),
+        ...(input.approval === undefined ? {} : { approval: input.approval }) };
     case "task":
       return {
         type: "note", ...envelope, from: { kind: "core" }, label: input.label ?? (input.status === "event" ? "Background task event" : `Background task ${input.status}`), text: input.text,

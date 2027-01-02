@@ -48,14 +48,17 @@ export function givenAs(records: readonly FileRecord[], id: string): GivenAs | u
 }
 
 const SAVED = /^((?:Saved (?:an image|a file) to|Saved:) [^\n]*[^\s\n])$/gm;
+/** One that waits for room in the outputs folder (`computers/mcp.ts`, `keepOutputFiles`): it has its id from the start. */
+const HELD = /^(A file was made but couldn't be put in the outputs folder: [^\n]*? It is kept at [^\n]+?)(, and is moved to the outputs folder once there is room\.[^\n]*)$/gm;
 /** What a tool says of the files it saved, with an id beside each path. */
-export const withFileIds = (text: string): string => text.replace(SAVED, (line) => (/\(file_[0-9a-f]{32}\)$/.test(line) ? line : `${line} (${newKeptId()})`));
+export const withFileIds = (text: string): string => text.replace(SAVED, (line) => (/\(file_[0-9a-f]{32}\)$/.test(line) ? line : `${line} (${newKeptId()})`))
+  .replace(HELD, (line, at: string, after: string) => (/\(file_[0-9a-f]{32}\)$/.test(at) ? line : `${at} (${newKeptId()})${after}`));
 /** The path a tool of this conversation named the id beside. */
 export function savedAs(records: readonly FileRecord[], id: string): string | undefined {
-  const line = new RegExp(`^(?:Saved (?:an image|a file) to|Saved:) (.+) \\(${id}\\)$`, "m");
+  const line = new RegExp(`^(?:(?:Saved (?:an image|a file) to|Saved:) (.+) \\(${id}\\)|A file was made but couldn't be put in the outputs folder: .*? It is kept at (.+) \\(${id}\\), and is moved .*)$`, "m");
   for (let i = records.length - 1; i >= 0; i--) {
     const e = records[i]!.type === "driver" ? records[i]!.event : undefined, output = e?.type === "tool_result" ? e["output"] : undefined;
-    const path = typeof output === "string" && output.includes(id) ? line.exec(output)?.[1] : undefined;
+    const said = typeof output === "string" && output.includes(id) ? line.exec(output) : null, path = said?.[1] ?? said?.[2];
     if (path !== undefined) return path;
   }
   return undefined;
@@ -71,6 +74,8 @@ export interface ByIdDeps {
   /** Where an entry's original lies on this disk, if it does. */
   real(entry: ReplyFile): string | undefined;
   out: OutOf | undefined;
+  /** Where a file that waited for room is now (`computers/held-files.ts`); any other path as it is. */
+  now?(path: string): Promise<string>;
 }
 /** `path`: the library doesn't have it (yet), and it is to be sent from there; `as`: under this id. */
 export type ById = { entry: Omit<ReplyFile, "n"> } | { path: string; as?: string } | { refused: string };
@@ -78,16 +83,17 @@ export type ById = { entry: Omit<ReplyFile, "n"> } | { path: string; as?: string
 const shown = ({ n: _n, title: _t, caption: _c, ...entry }: ReplyFile): Omit<ReplyFile, "n"> => entry;
 
 export async function fileById(d: ByIdDeps, id: string): Promise<ById> {
+  const now = async (path: string): Promise<string> => (await d.now?.(path)) ?? path;
   const records = d.records(), given = givenAs(records, id), w = await d.kept.where(id);
   if (given === undefined && !("file" in w && w.file.session === d.session)) {
     const path = nothingKept(w) ? savedAs(records, id) : undefined;
-    return path === undefined ? { refused: "it isn't a file of this conversation" } : { path, as: id };
+    return path === undefined ? { refused: "it isn't a file of this conversation" } : { path: await now(path), as: id };
   }
   if ("gone" in w) return { refused: "the person deleted it from the library" };
   if ("away" in w) return given?.entry === undefined ? { refused: awayWords(w.away, { out: d.out, there: "that file is there" }) } : { entry: shown(given.entry) };
   if ("none" in w) {
     const path = given?.path ?? given?.entry?.written;
-    return path === undefined || isFileId(path) ? { refused: "the library doesn't have it" } : { path };
+    return path === undefined || isFileId(path) ? { refused: "the library doesn't have it" } : { path: await now(path) };
   }
   const { name, size } = w.file, picture = isPictureName(name);
   const taken = d.kept.originals.get(id), was = taken ?? (given?.entry === undefined ? undefined : { entry: given.entry, at: given.at });

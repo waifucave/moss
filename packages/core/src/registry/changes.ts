@@ -153,7 +153,8 @@ function runsOf(m: Manifest | undefined, codeFieldsOf: CodeFieldsOf): string {
   const c = m.contributes ?? {};
   const mcp = Object.entries(c.mcpServers ?? {})
     .filter(([, s]) => s.type === "stdio")
-    .map(([name, s]) => ({ name, command: s.command, args: s.args ?? [], env: s.env ?? {} }));
+    // (Only a server that writes folders of the person's carries the key, so every other plugin's snapshot reads as before.)
+    .map(([name, s]) => ({ name, command: s.command, args: s.args ?? [], env: s.env ?? {}, ...(s.outside === undefined ? {} : { outside: s.outside }) }));
   // A hook's scope is what it sees (an own-bot hook sees no other bot): a change to it asks again. Only a hook that
   // names one carries the key, so every other plugin's snapshot reads as before.
   const hooks = (c.hooks ?? []).map((h) => ({ id: h.id, command: h.command, args: h.args, handler: h.handler, ...(h.scope === undefined ? {} : { scope: h.scope }) }));
@@ -335,7 +336,7 @@ function partsKeysOf(m: Manifest | undefined): { inside: string[]; beside: strin
 
 /** Whether a part beside the bot now wasn't beside it at the OK: `moved`, one that was inside the bot (an `own-bot` scope
  *  dropped, an `"app": true` added), what it reaches grown from one bot's tab and sessions to every tab and every bot;
- *  `added`, a new one (a second island tab, a new server with no `own-bot`), even when the OK card's words for the parts
+ *  `added`, a new one (a second sidebar button, a new server with no `own-bot`), even when the OK card's words for the parts
  *  beside it read the same. A snapshot kept before `parts` isn't compared. */
 function besideGrew(before: PluginFingerprint, after: PluginFingerprint): "moved" | "added" | undefined {
   if (before.parts === undefined || after.parts === undefined) return undefined;
@@ -493,11 +494,13 @@ export function fillsAdded(ok: OkSnapshot, now: OkSnapshot): string | undefined 
   return (now.fills ?? []).find((l) => !(ok.fills ?? []).includes(l));
 }
 
-/** What a fingerprint's `runs` names outside the sandbox (`host.outside`, P5), as canonical JSON: a change to either
- *  list asks again, an update's too. */
+/** What a fingerprint's `runs` names outside the sandbox (`host.outside`, P5, and the folders its servers write), as canonical
+ *  JSON: a change to any of the lists asks again, an update's too. */
 function outsideListsOf(fp: PluginFingerprint): string {
   try {
-    return canonicalJson((JSON.parse(fp.runs) as { host?: { outside?: unknown } }).host?.outside ?? null);
+    const runs = JSON.parse(fp.runs) as { host?: { outside?: unknown }; mcp?: { name: string; outside?: unknown }[] };
+    const servers = (runs.mcp ?? []).filter((s) => s.outside !== undefined).map((s) => [s.name, s.outside]);
+    return canonicalJson([runs.host?.outside ?? null, servers]);
   } catch {
     return fp.runs;
   }
@@ -549,7 +552,7 @@ export function updateAddsTrigger(ok: OkSnapshot, now: OkSnapshot): string | und
     if (after.adult && !before.adult) return `${who} has adult content`;
     if (reachesMore(before, after)) return `${who} sends its keys or calls somewhere else`;
     if (readOnlyOf(after) !== readOnlyOf(before)) return `${who} changes the tools that run without asking`;
-    if (outsideListsOf(after) !== outsideListsOf(before)) return `${who} changes the programs it runs or the folders it reads outside its sandbox`;
+    if (outsideListsOf(after) !== outsideListsOf(before)) return `${who} changes the programs it runs or the folders it reads or writes outside its sandbox`;
     if (downloadsOf(after) !== downloadsOf(before)) return `${who} adds or changes a download`;
     if (after.label !== before.label) return `${who} changes its name or its author`;
     if (hostProgramsOf(after) && !hostProgramsOf(before)) return `${key === "" ? "its" : `its child ${key}'s`} host code now runs programs`;

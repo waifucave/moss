@@ -1,6 +1,6 @@
 ---
 title: The manifest
-description: Every field of moss.json, the file at the top of every plugin's folder.
+description: The fields of moss.json, the file at the top of every plugin's folder, and what a plugin can contribute.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
@@ -25,6 +25,7 @@ A path in the manifest is relative to the plugin's folder and must stay inside i
 | `adult` | `true` keeps the whole plugin off until you confirm you are 18 or older. |
 | `enabledByDefault` | For a plugin inside another one: `false` leaves it off until you turn it on. |
 | `scope` | Which sessions get its MCP servers, skills, agents and hooks: `bots`, `agents` (coding agents) or `both`, the default. |
+| `place` | On which device its local tools run when a bot or session works on another one: `attached`, the default, there; `home`, on the bot's or session's own device, for a plugin that keeps an identity, a memory or an account. |
 | `onlyBackends` | Only these coding agents get it, such as `["claude-code"]`. |
 | `host` | The plugin's code that runs in the background (below). |
 | `client` | The plugin's parts of the window: `entry`, one JavaScript module of React components, or TypeScript that MOSS builds; `css`, its stylesheets; `isolated`, for a part that needs threaded WebAssembly. |
@@ -35,7 +36,7 @@ A path in the manifest is relative to the plugin's folder and must stay inside i
 | `guide` | What you do before it works, at most 16 steps: each a `text` and, where there is one, the `url` of the page it is done on. Its page shows them as a numbered list. |
 | `auth` | Sign-ins for its own service. |
 | `addons` | It runs add-ons of its own, in a format it chooses: `description` says what they are. |
-| `downloads` | Big files its pages need (a web build, a WebAssembly engine), by name, at most 8: each an https `url`, the archive's `sha256` and exact `size` (at most 256 MiB), `unpack` (`zip`, `tar.gz` or `none`), an optional `root` folder inside it and a `title`. MOSS fetches one only when the plugin first asks (`downloads.fetch`), checks its size and hash before unpacking anything, and serves its files to the plugin's own pages; the host half can read one of them, such as its `index.html` (`downloads.read`). The OK card names each one, and a change to one asks again. Top level only. |
+| `downloads` | Big files its pages need (a web build, a WebAssembly engine), by name, at most 8 for each system: each an https `url`, the archive's `sha256` and exact `size` (at most 256 MiB), `unpack` (`zip`, `tar.gz` or `none`), an optional `root` folder inside it, a `title` and the `platform` or platforms it is for (all when left out). MOSS fetches one only when the plugin first asks (`downloads.fetch`), checks its size and hash before unpacking anything, and serves its files to the plugin's own pages; the host half can read one of them, such as its `index.html` (`downloads.read`). The OK card names each one, and a change to one asks again. Top level only. |
 | `contributes` | What it adds to MOSS (below). |
 | `generated` | Written by MOSS when it [wraps](/docs/wrapping/) something into a plugin: what it came from, who made it and when. A hint only: the OK card shows MOSS's own record. |
 | `$schema` | An editor's hint, the address of the manifest's JSON Schema. MOSS ignores it. |
@@ -47,10 +48,10 @@ Two more fields, `availability` and `built`, belong to MOSS's own plugins only. 
 | Field | What it is |
 | :- | :- |
 | `entry` | The file that starts it. |
-| `runtime` | `bun`, the default, runs it as a worker in MOSS's plugin host; `node` runs it in a process of its own. |
-| `process` | `"own"` runs a Bun plugin in a process of its own too, for one that keeps a secret from other plugins. |
+| `runtime` | `bun`, the default and the only one: it runs as a worker in MOSS's plugin host, `node:` modules and npm packages included. `node` is refused. |
+| `process` | `"own"` runs it in a process of its own, for one that keeps a secret from other plugins. |
 | `programs` | `true`, with `process: "own"`: it may start programs, inside its own sandbox. The OK card says so. |
-| `outside` | Programs (`programs`) it runs outside its sandbox, with your own access, and folders of yours (`read`) it reads. The OK card names each one with a warning, and a change to either list asks again. |
+| `outside` | With `process: "own"`: programs (`programs`) it runs outside its sandbox, with your own access, folders of yours it reads (`read`) or also changes (`write`), and programs it keeps running, as servers its panel shows (`servers`) or to talk to through their input and output (`spawns`), at most 4 servers and 4 spawns. The OK card names each one, and a change to any list asks again. |
 | `start` | Where it starts at once: `each` environment, the `main` one or the `chosen` ones. Otherwise only when it is needed. |
 | `declares` | Points it offers other plugins. |
 
@@ -61,7 +62,7 @@ A helper is a macOS app in the plugin's folder. MOSS starts it through Launch Se
 | Field | What it is |
 | :- | :- |
 | `bin` | The `.app`, under `darwin-arm64`. A key for Linux or Windows is refused: there a plugin's own processes start their programs themselves. |
-| `permissions` | What it asks macOS for: `accessibility`, `screen-recording`, `input-monitoring`, `microphone`, `camera`. |
+| `permissions` | What it asks macOS for: `accessibility`, `screen-recording`, `input-monitoring`, `microphone`, `camera`, `calendars`, `reminders`, `contacts`, `automation`, `full-disk-access`. |
 | `ipc` | `socket`, the default. `stdio` is refused, since an app Launch Services starts has no pipe to MOSS. |
 | `clients` | Other plugins, by id, that may use this helper too, so a permission is granted once. |
 | `identifier` | The app's bundle identifier, under `darwin-arm64`, such as `com.example.tool.helper`. When MOSS ships the plugin inside its app, it signs the helper as one app under this identifier and checks that the app's `Info.plist` names it too. |
@@ -88,17 +89,23 @@ Each setting is a key, with:
 | `type` | `string`, `number`, `boolean`, `enum`, `color` or `secret`. A secret goes to MOSS's secret store only. |
 | `title`, `description` | What Settings shows. |
 | `default`, `options`, `min`, `max` | Its first value, an `enum`'s choices, and a number's bounds. |
-| `choices` | For a `string` whose choices aren't fixed: the function of your host file's `ui` table that names them, asked each time someone opens the list. |
-| `scope` | `account`, the default, the same on all your environments; `device`, for this environment only; or `bot`, one value per bot. |
+| `choices` | For a `string` whose choices aren't fixed: the function of your host file's `ui` table that names them, asked each time someone opens the list. Without all there is on it, it adds an entry `{ "more": true }`: people can then type a value that isn't listed. |
+| `scope` | `account`, the default, the same on all your environments; `device`, for this environment only; `bot`, one value per bot; or `bot-device`, one value per bot on each environment. |
 | `required` | The plugin waits until it has a value. |
 | `hidden` | The plugin's own state, never listed in Settings. Not for a secret. |
+| `about` | For a bot's setting: `look` shows it on the bot's look page. `portrait` makes a hidden one the bot's picture, which lists show in a circle in place of its face. |
+| `dependsOn` | Another of the bot's settings, by key: this one is shown, and counts, only while that one differs from its default. |
+| `page` | Only for the plugins that come with MOSS: the page of Settings it stands on (`appearance`, `models` or `notifications`). Yours are on your plugin's own page. |
+| `userOnly` | `true` on a `boolean` of one environment: only you can switch it on, in MOSS or in the plugin's own page. No bot, no tool and no other device can. |
+
+`about`, `dependsOn`, `userOnly`, `bot-device`, `place`, an MCP server's `process` and `outside`, and `write` under `outside` need `"engines": { "moss": "^1.1.0" }`; an older MOSS refuses a plugin that uses them.
 
 ## contributes
 
 | Field | What it adds |
 | :- | :- |
 | `models` | Model providers and their models ([A model provider as a plugin](/docs/model-plugin/)). |
-| `mcpServers` | MCP servers, by name: their tools join the sessions in its `scope`. |
+| `mcpServers` | MCP servers, by name: their tools join the sessions in its `scope`. One may have its own `place`; a local one also `process` (`"session"`: a process for each session) and `outside` (`write`: folders of yours it changes). |
 | `skills` | Folders holding a `SKILL.md`; patterns such as `skills/*` are allowed. |
 | `agents` | Agents a session can hand work to: a file, or an entry with its `backend`, `model`, `effort`, `instructions` and the `computer` and `root` folder it works in. |
 | `agentBackends` | Coding agents for MOSS Code ([An agent MOSS doesn't ship](/docs/agent-plugin/)). |
@@ -109,8 +116,13 @@ Each setting is a key, with:
 | `computerProviders` | A provider of cloud environments, with its sign-ins and a `handler`. Cloud environments are not in this release yet. |
 | `computer` | One cloud environment: its `provider`, `name`, `size`, `region` and, if you like, `image`. Not in this release yet. |
 | `relays`, `notifiers`, `companions` | Services, each with an `id` and a `handler`. |
+| `figures` | Bots' characters on the person's phones. Each entry has an `id`, a `page` (one module that draws the character and holds all it needs) and a `handler` that says which character a bot has; `plugin` names the part of the plugin whose handler it is. Only a plugin that comes with MOSS can draw there. |
 | `themes` | Themes, each an `id` and a theme `file` ([Themes and window parts](/docs/window-parts/)). |
 | `locales` | Translations, each a language (`lang`) and a `file`. |
 | `ui` | Parts of the window ([Themes and window parts](/docs/window-parts/)). |
 
-Any entry may also carry `declares`, the points it offers other plugins. And a key with a dot in it, such as `"webhook.ingress"`, fills a point another plugin offers.
+`"session.contacts"` adds others a session can write to: rows in its list of agents and sessions, and the messages sent to them. [Where a plugin runs, and for whom](https://github.com/waifucave/moss/blob/main/packages/plugin-sdk/docs/where-it-runs.md) has these with examples.
+
+Every entry but a skill or a turn may also carry `declares`, the points it offers other plugins. And a key with a dot in it, such as `"webhook.ingress"`, fills a point another plugin offers.
+
+Each entry's own fields are in the manifest's JSON Schema, [`moss.schema.json`](https://github.com/waifucave/moss/blob/main/packages/plugin-sdk/generated/moss.schema.json).

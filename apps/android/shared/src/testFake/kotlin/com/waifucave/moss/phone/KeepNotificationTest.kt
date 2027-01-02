@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.drawable.Icon
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
@@ -77,7 +78,16 @@ class KeepNotificationPictureTest(private val dark: Boolean) {
         val config = Configuration(base.resources.configuration)
         config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or (if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
         val context = base.createConfigurationContext(config)
-        val views = build(context).createContentView()
+        // Our small icon is a drawing (ic_keeping, or the reply's). The template first gives such a file to the picture decoder, and the test framework's
+        // own decoder at times ends the whole run there. So the row hands it over drawn already: the picture is the same, the decoder has no part in it.
+        // Which icon the notification itself carries, KeepNotificationTest says.
+        val built = build(context)
+        val drawing = checkNotNull(context.getDrawable(built.build().smallIcon.resId))
+        val side = (24 * context.resources.displayMetrics.density).toInt()
+        val icon = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        drawing.setBounds(0, 0, side, side)
+        drawing.draw(Canvas(icon))
+        val views = built.setSmallIcon(Icon.createWithBitmap(icon)).createContentView()
         val shade = FrameLayout(ContextThemeWrapper(context, android.R.style.Theme_DeviceDefault_DayNight))
         shade.setBackgroundColor(if (dark) 0xFF1B1B1D.toInt() else 0xFFE9E9EC.toInt())
         shade.setPadding(32, 160, 32, 0)

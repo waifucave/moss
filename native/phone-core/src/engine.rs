@@ -156,6 +156,19 @@ pub struct Bot {
     pub state: Option<BotState>,
     pub computer: Option<String>,
     pub main_session: String,
+    /// The still picture of its character (a `data:image/…;base64,…` address), where it has one.
+    pub portrait: Option<String>,
+}
+
+/// The most of a character's still picture: more is none.
+const PORTRAIT_MAX: usize = 24_000;
+
+/// A record's `portrait`: a small picture in the text itself, never an address to fetch.
+fn portrait(v: &Value) -> Option<String> {
+    let s = raw_str(v, "portrait")?;
+    let (kind, data) = s.strip_prefix("data:image/")?.split_once(";base64,")?;
+    let whole = matches!(kind, "webp" | "png" | "jpeg") && !data.is_empty() && data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='));
+    (s.len() <= PORTRAIT_MAX && whole).then(|| s.to_string())
 }
 
 pub fn bot(v: &Value) -> Option<Bot> {
@@ -168,6 +181,7 @@ pub fn bot(v: &Value) -> Option<Bot> {
         face: face(get(v, "face")),
         state: raw_str(v, "state").map(BotState::of),
         computer: text(v, "computer", 63),
+        portrait: portrait(v),
         id,
         main_session,
     })
@@ -338,6 +352,9 @@ pub struct SessionRow {
     /// A sentence of a reply, independent of the counts of cards that really wait.
     #[uniffi(default = None)]
     pub input_question: Option<InputQuestion>,
+    /// The card its agent left as it ended its turn (`SessionView.closing`).
+    #[uniffi(default = None)]
+    pub closing: Option<ClosingCard>,
     #[uniffi(default = None)]
     pub label: Option<String>,
     #[uniffi(default = None)]
@@ -404,6 +421,29 @@ pub struct InputQuestion {
     pub seq: i64,
     pub start: i64,
     pub end: i64,
+}
+
+/// The card an agent left as it ended its turn: where things stand, and at most one question with short answers. Gone once the person writes, puts it
+/// away (`session.putAway`), or a new turn begins.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ClosingCard {
+    /// What `session.putAway` names.
+    pub id: String,
+    pub recap: String,
+    #[uniffi(default = None)]
+    pub ask: Option<String>,
+    /// Answers to `ask`, the recommended one first: a press sends its words as the person's message, exactly as they are shown.
+    #[uniffi(default = [])]
+    pub actions: Vec<String>,
+}
+
+fn closing_card(v: &Value) -> Option<ClosingCard> {
+    let id = raw_str(v, "id").filter(|i| !i.is_empty() && i.len() <= 64 && !i.chars().any(unshown))?.to_string();
+    let recap = text(v, "recap", 600)?;
+    let ask = text(v, "ask", 240);
+    // Answers without their question say nothing.
+    let actions = if ask.is_none() { Vec::new() } else { arr(v, "actions").iter().take(4).filter_map(|a| a.as_str()).map(|a| sealed_escape(&a.chars().take(80).collect::<String>(), false)).filter(|a| !a.trim().is_empty()).collect() };
+    Some(ClosingCard { id, recap, ask, actions })
 }
 
 /// All versions of a chat are one chat to the person: they have `root` in common, the first one.
@@ -488,6 +528,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
             let end = int(q, "end")?;
             (seq >= 0 && start >= 0 && end > start).then_some(InputQuestion { seq, start, end })
         }),
+        closing: get(v, "closing").and_then(closing_card),
         chat: get(v, "chat").is_some_and(Value::is_object),
         // A malformed one never hides the chat: it stands as a chat of its own.
         version: get(v, "chat").and_then(|c| get(c, "version")).and_then(|c| {
@@ -646,9 +687,11 @@ pub enum ItemKind {
     AgentFinished { agent: Option<String>, backend: Option<String>, end: AgentEnd, text: String },
     /// A note (`note`). `approval` is the structured outcome of a bot's command that waited for the person (the core's
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
-    Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
+    SavedSecret { name: String },
+    Note { label: Option<String>, text: String, approval: Option<CommandApproval>, told: Option<Told> },
     /// `continuity_warning` of a kind the person should know, or the engine's note about their plan: a card in a bot's conversation, a line in a coding session.
-    Warning { warning: WarningKind, text: String },
+    /// `told`: its words by their key, for this and the notes and steps of MOSS's own.
+    Warning { warning: WarningKind, text: String, told: Option<Told> },
     /// Something went wrong in the turn (`agent_error`).
     TurnError { text: String, shorten: bool, details: Option<String>, code: Option<String> },
     /// A turn ended (`turn_completed`): `end_turn`, `aborted`, `error`.
@@ -661,7 +704,9 @@ pub enum ItemKind {
     /// question they answered, which the apps draw as their message (the message's own words are written for the bot).
     QuestionResolved { call_id: String, by: Option<String>, skipped: bool, to_bot: bool, cause: Option<String>, end: QuestionEnd, answers: Vec<QuestionAnswer> },
     /// A turn started (`turn_started`): the seqs of the messages it starts with (empty on a log written before the field).
-    TurnStarted { messages: Vec<u64> },
+    /// `tells_sent`: they only stopped waiting; a `MessageDelivery` `Taken` says when the model has them. Without it (an
+    /// older environment or log) the start says both.
+    TurnStarted { messages: Vec<u64>, tells_sent: bool },
     /// Messages already shown changed how they stand (`message_delivery`), named by the seq each was first shown as.
     MessageDelivery { messages: Vec<u64>, state: DeliveryState, why: Option<String> },
     /// A coding agent a bot started is up (`agent_opened`): its session id, its backend, the environment it runs on and what it was started for.
@@ -676,7 +721,7 @@ pub enum ItemKind {
     Thinking { block_id: String, live: bool, title: Option<String>, text: String, hidden: bool, truncated: bool, duration_ms: Option<i64> },
     /// What a bot is doing right now, in the engine's plain words, while its turn runs (`turn_step`, live only); none: it
     /// has answered, and there is no line until the next step.
-    TurnStep { text: Option<String> },
+    TurnStep { text: Option<String>, told: Option<Told> },
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`, live only): Markdown that follows what came before
     /// it, or, with `first`, begins the answer. The answer itself (`Assistant`) begins with the same words and takes its place.
     /// `reply_to`, with the first one: the answer is a reply to that message.
@@ -1550,11 +1595,20 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             end: agent_end(raw_str(v, "stopReason")),
             text: msg("text").unwrap_or_default(),
         },
-        "note" if is_plan_note(v) => ItemKind::Warning { warning: WarningKind::Plan, text: msg("text")? },
-        "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
-        "continuity_warning" if warning_kind(v).is_some() => ItemKind::Warning { warning: warning_kind(v)?, text: msg("text")? },
+        "note" if raw_str(v, "label") == Some("Saved secret")
+            && get(v, "from").and_then(|f| raw_str(f, "kind")) == Some("core")
+            && raw_str(v, "text").is_some_and(secret_name) => ItemKind::SavedSecret { name: raw_str(v, "text")?.to_owned() },
+        "note" if is_plan_note(v) => ItemKind::Warning { warning: WarningKind::Plan, text: msg("text")?, told: get(v, "told").and_then(told_of) },
+        "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v), told: get(v, "told").and_then(told_of) },
+        "continuity_warning" if warning_kind(v).is_some() => ItemKind::Warning { warning: warning_kind(v)?, text: msg("text")?, told: get(v, "told").and_then(told_of) },
         "continuity_warning" if raw_str(v, "warning") == Some("connection_problem") => ItemKind::ConnectionProblem,
         "continuity_warning" if raw_str(v, "warning") == Some("compacted") => ItemKind::Compacted { tokens: int(v, "preTokens").filter(|n| *n > 0).map(|n| n as u64) },
+        // Older phones can show the engine's exact words without knowing its warning code.
+        // This includes project_rules_unfinished and the path of the project settings file.
+        "continuity_warning" => match msg("text").filter(|s| !s.trim().is_empty()) {
+            Some(text) => ItemKind::Note { label: None, text, approval: None, told: get(v, "told").and_then(told_of) },
+            None => return other_item(v, kind_name, session, seq),
+        },
         "bg_task_exited" => match task_ended(v) {
             Some(k) => k,
             None => return other_item(v, kind_name, session, seq),
@@ -1580,7 +1634,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             end: question_end(raw_str(v, "by"), boolean(v, "skipped").unwrap_or(false), raw_str(v, "cause")),
             answers: answers_of(v),
         },
-        "turn_started" => ItemKind::TurnStarted { messages: seqs_of(v, "messages") },
+        "turn_started" => ItemKind::TurnStarted { messages: seqs_of(v, "messages"), tells_sent: boolean(v, "tellsSent") == Some(true) },
         "message_delivery" => {
             let state = match raw_str(v, "state") {
                 Some("taken") => DeliveryState::Taken,
@@ -1602,10 +1656,10 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             _ => return other_item(v, kind_name, session, seq),
         },
         "turn_step" => match v.get("text") {
-            Some(Value::Null) => ItemKind::TurnStep { text: None },
+            Some(Value::Null) => ItemKind::TurnStep { text: None, told: None },
             // One line, at most the protocol's length.
             _ => match raw_str(v, "text").map(|t| sealed_escape(&cap_units(t, TURN_STEP_MAX).split_whitespace().collect::<Vec<_>>().join(" "), false)).filter(|t| !t.is_empty()) {
-                Some(text) => ItemKind::TurnStep { text: Some(text) },
+                Some(text) => ItemKind::TurnStep { text: Some(text), told: get(v, "told").and_then(told_of) },
                 None => return other_item(v, kind_name, session, seq),
             },
         },
@@ -2034,15 +2088,22 @@ pub async fn bots(c: &impl Caller) -> Result<Vec<Bot>, CoreError> {
 /// The most bots whose looks a connection keeps: a computer naming endless ids costs a fixed amount.
 pub const FACES_KEPT_MAX: usize = 2048;
 
+/// What a computer sends of its bots' pictures in one list, and the largest of one, in characters (`BOT_PORTRAITS_MAX`, `BOT_PORTRAIT_MAX`).
+const PORTRAITS_LISTED: usize = 524_288;
+const PORTRAIT_SENT: usize = 16_384;
+
 /// The last known look of each bot, and the last view of it, kept by a connection across calls, reconnects and events.
 ///
 /// `bot_changed` carries a `BotView`, which has no face: without this a bot's first state change would arrive faceless and
 /// the app would draw the name's own look in place of the face the person chose. `bot.records` and `bot_record_changed`
 /// carry the record, whose face is the truth (no face there: the person cleared it). A failed `bot.records` changes nothing.
+/// The still picture of its character (`portrait`) is the record's too, and is kept the same way.
 #[derive(Default, Debug)]
 pub struct Faces {
     /// Per bot id: its face as its record has it (`None`: the record has none). Absent: not known yet.
     known: HashMap<String, Option<BotFace>>,
+    /// Per bot id: its character's still picture, where its record has one.
+    portraits: HashMap<String, String>,
     /// The last view of each bot the app was given, so a record's change can be passed on with the bot's state kept.
     last: HashMap<String, Bot>,
 }
@@ -2068,6 +2129,9 @@ impl Faces {
             }
             None => b.face = self.known.get(&b.id).cloned().flatten(),
         }
+        if b.portrait.is_none() {
+            b.portrait = self.portraits.get(&b.id).cloned();
+        }
         if self.room(&b.id) {
             self.last.insert(b.id.clone(), b.clone());
         }
@@ -2075,29 +2139,54 @@ impl Faces {
     }
 
     /// `bot.records` answered: every listed record's face is taken. Returns the bots already shown whose look changed.
+    ///
+    /// The computer leaves pictures out of the list once they come to [`PORTRAITS_LISTED`] together: in a list that full, a record without one says
+    /// nothing of it, and the picture its own change brought stays.
     pub fn records(&mut self, r: &Value) -> Vec<Bot> {
-        arr(r, "bots").iter().filter_map(|rec| self.record(rec)).collect()
+        let list = arr(r, "bots");
+        let full = list.iter().filter_map(|rec| raw_str(rec, "portrait")).map(str::len).sum::<usize>() + PORTRAIT_SENT > PORTRAITS_LISTED;
+        list.iter()
+            .filter_map(|rec| {
+                let left_out = full && raw_str(rec, "portrait").is_none();
+                let kept = if left_out { raw_str(rec, "id").and_then(|id| self.portraits.get(id)).cloned() } else { None };
+                match kept {
+                    Some(p) => {
+                        let mut whole = rec.clone();
+                        whole["portrait"] = Value::String(p);
+                        self.record(&whole)
+                    }
+                    None => self.record(rec),
+                }
+            })
+            .collect()
     }
 
     /// One record (`bot.records`' entry, `bot_record_changed`'s `bot`): its face is the bot's. Returns the bot as last shown
     /// with that face when it is shown and its look changed; nothing for a bot not shown yet (its face waits for its view).
     pub fn record(&mut self, rec: &Value) -> Option<Bot> {
         let id = raw_str(rec, "id").filter(|i| is_bot_id(i))?.to_string();
-        let f = face(get(rec, "face"));
-        if !self.set_face(&id, f.clone()) {
+        let (f, p) = (face(get(rec, "face")), portrait(rec));
+        if !self.room(&id) {
             return None;
         }
+        self.set_face(&id, f.clone());
+        match &p {
+            Some(p) => self.portraits.insert(id.clone(), p.clone()),
+            None => self.portraits.remove(&id),
+        };
         let b = self.last.get_mut(&id)?;
-        if b.face == f {
+        if b.face == f && b.portrait == p {
             return None;
         }
         b.face = f;
+        b.portrait = p;
         Some(b.clone())
     }
 
     /// A bot removed (`bot_removed`, `bot_record_removed`).
     pub fn removed(&mut self, id: &str) {
         self.known.remove(id);
+        self.portraits.remove(id);
         self.last.remove(id);
     }
 
@@ -2879,10 +2968,159 @@ pub async fn bot_screen_now(c: &impl Caller, bot: &str, after: Option<u64>, on: 
     Ok(BotScreenNow { now, picture })
 }
 
-/// `screen.giveBack`: the bot has its screen again and goes on. Nothing happens where this phone hasn't taken it.
-pub async fn give_back_screen(c: &impl Caller, bot: &str, on: Option<&str>) -> Result<(), CoreError> {
-    let r = c.call_json("screen.giveBack", whose(json!({ "bot": bot }), on)).await?;
+/// `screen.giveBack`: the bot or the session has its screen again and goes on. Nothing happens where this phone hasn't taken it.
+pub async fn give_back_screen(c: &impl Caller, worker: &ScreenWorker, on: Option<&str>) -> Result<(), CoreError> {
+    let r = c.call_json("screen.giveBack", whose(worker.named(), on)).await?;
     answer_of(&r, "screen.giveBack")
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Computers in use, by bots and by coding sessions (`screen.works`, `screen.work`, `screen_work_changed`): the card in a conversation
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The most `screen.works` answers with.
+const WORKS_MAX: usize = 256;
+
+/// Whose work it is.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ScreenWorker {
+    Bot { id: String },
+    Session { id: String },
+}
+
+impl ScreenWorker {
+    /// As a call names it: `{ "bot": .. }` or `{ "session": .. }`.
+    pub fn named(&self) -> Value {
+        match self {
+            ScreenWorker::Bot { id } => json!({ "bot": id }),
+            ScreenWorker::Session { id } => json!({ "session": id }),
+        }
+    }
+    /// The one of the two that is named; none where both are, or neither.
+    fn read(v: &Value) -> Option<ScreenWorker> {
+        match (raw_str(v, "bot"), raw_str(v, "session")) {
+            (Some(b), None) if crate::cards::is_bot_id(b) => Some(ScreenWorker::Bot { id: b.to_string() }),
+            (None, Some(s)) if crate::cards::is_session_id(s) => Some(ScreenWorker::Session { id: s.to_string() }),
+            _ => None,
+        }
+    }
+    pub fn size(&self) -> usize {
+        match self {
+            ScreenWorker::Bot { id } | ScreenWorker::Session { id } => id.len(),
+        }
+    }
+}
+
+/// What the work is on: one app's window, the whole screen, or MOSS's built-in browser.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum ScreenWorkOn {
+    App,
+    Screen,
+    Browser,
+}
+
+/// One of the person's devices has the screen: this one, or another by its name where that is known.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenTaken {
+    pub mine: bool,
+    pub by: Option<String>,
+}
+
+/// A computer in use: what a bot or a coding session does there now.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenWork {
+    pub worker: ScreenWorker,
+    /// The environment it is on, by its name.
+    pub computer: String,
+    pub on: ScreenWorkOn,
+    pub app: Option<String>,
+    /// What it does, in the words the agent gave its step.
+    pub doing: Option<String>,
+    /// The newest picture's number, which only grows; none: there is no picture yet.
+    pub picture: Option<u64>,
+    /// Where the agent's pointer is in that picture, as parts of its width and height.
+    pub pointer_x: Option<f64>,
+    pub pointer_y: Option<f64>,
+    /// The browser's tab, for `watch_tab` on `computer`.
+    pub tab: Option<String>,
+    pub taken: Option<ScreenTaken>,
+}
+
+impl ScreenWork {
+    pub fn size(&self) -> usize {
+        let len = |t: &Option<String>| t.as_ref().map_or(0, String::len);
+        self.worker.size() + self.computer.len() + len(&self.app) + len(&self.doing) + len(&self.tab) + self.taken.as_ref().map_or(0, |t| len(&t.by)) + 64
+    }
+}
+
+/// `now` None: it uses nothing there. `picture` None: there is none, or none newer than the one asked with.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenWorkNow {
+    pub now: Option<ScreenWork>,
+    pub picture: Option<BotScreenPicture>,
+}
+
+/// A change: whose work, on which environment, and what it is now; None: it is over there.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenWorkChange {
+    pub worker: ScreenWorker,
+    pub computer: String,
+    pub now: Option<ScreenWork>,
+}
+
+fn computer_of(v: &Value) -> Option<String> {
+    value(v, "computer", 63)
+}
+
+pub fn screen_work(v: &Value) -> Option<ScreenWork> {
+    let part = |k: &str| get(v, "pointer").and_then(|p| get(p, k)).and_then(Value::as_f64).filter(|n| (0.0..=1.0).contains(n));
+    let (x, y) = (part("x"), part("y"));
+    let words = |v: &Value, k: &str, max: usize| text(v, k, max).filter(|t| !t.trim().is_empty());
+    let on = match raw_str(v, "on")? {
+        "app" => ScreenWorkOn::App,
+        "screen" => ScreenWorkOn::Screen,
+        "browser" => ScreenWorkOn::Browser,
+        _ => return None,
+    };
+    Some(ScreenWork {
+        worker: ScreenWorker::read(v)?,
+        computer: computer_of(v)?,
+        on,
+        app: words(v, "app", 80),
+        doing: words(v, "doing", 80),
+        picture: int(v, "picture").filter(|n| *n > 0).map(|n| n as u64),
+        pointer_x: x.filter(|_| y.is_some()),
+        pointer_y: y.filter(|_| x.is_some()),
+        tab: value(v, "tab", 128).filter(|_| on == ScreenWorkOn::Browser),
+        taken: get(v, "taken").filter(|t| t.is_object()).map(|t| ScreenTaken { mine: boolean(t, "mine") == Some(true), by: words(t, "by", 200) }),
+    })
+}
+
+/// A `screen_work_changed` event.
+pub fn screen_work_change(v: &Value) -> Option<ScreenWorkChange> {
+    let (worker, computer) = (ScreenWorker::read(v)?, computer_of(v)?);
+    let now = get(v, "now").and_then(screen_work).filter(|n| n.worker == worker && n.computer == computer);
+    Some(ScreenWorkChange { worker, computer, now })
+}
+
+/// `screen.works`: every bot and coding session at a computer now, on any of the person's environments, the newest use first and without pictures.
+pub async fn screen_works(c: &impl Caller) -> Result<Vec<ScreenWork>, CoreError> {
+    let r = c.call_json("screen.works", json!({})).await?;
+    answer_of(&r, "screen.works")?;
+    Ok(get(&r, "list").and_then(Value::as_array).map(|l| l.iter().take(WORKS_MAX).filter_map(screen_work).collect()).unwrap_or_default())
+}
+
+/// `screen.work`: what one does on an environment, with the newest picture it took itself unless that is the one numbered `after`.
+pub async fn screen_work_now(c: &impl Caller, worker: &ScreenWorker, after: Option<u64>, on: Option<&str>) -> Result<ScreenWorkNow, CoreError> {
+    let mut p = worker.named();
+    if let Some(n) = after {
+        p["after"] = json!(n);
+    }
+    let r = c.call_json("screen.work", whose(p, on)).await?;
+    answer_of(&r, "screen.work")?;
+    let now = get(&r, "now").and_then(screen_work).filter(|n| n.worker == *worker);
+    let picture = if now.is_some() { get(&r, "image").and_then(bot_picture) } else { None };
+    Ok(ScreenWorkNow { now, picture })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2894,6 +3132,22 @@ pub async fn give_back_screen(c: &impl Caller, bot: &str, on: Option<&str>) -> R
 pub const NOTICES_MAX: usize = 200;
 /// The longest a name is shown before it is cut in the middle (the desktop's `asName`).
 const NOTICE_NAME_MAX: usize = 40;
+
+/// One of the engine's own sentences by its key in the apps' lists and the names in it: the app says it in the person's language, or draws the English
+/// sentence that comes with it where it doesn't know the key.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Told { pub key: String, pub names: Vec<ToldName> }
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ToldName { pub name: String, pub value: String }
+
+fn told(v: &Value, k: &str) -> Option<Told> { told_of(get(v, "told").and_then(|t| get(t, k))?) }
+
+fn told_of(t: &Value) -> Option<Told> {
+    let names = get(t, "names").and_then(Value::as_object);
+    let names = names.map(|m| m.iter().filter_map(|(n, x)| Some(ToldName { name: n.clone(), value: text_of(Some(x).filter(|x| x.is_string()), 400)? })).collect());
+    Some(Told { key: value(t, "key", 100)?, names: names.unwrap_or_default() })
+}
 
 /// One engine notice. `names` is the places it is about as the desktop shows them: each name (computer, folder, file,
 /// bot, in that order) in quotes and cut in the middle at 40 characters, joined by " · "; None when it names none.
@@ -2914,6 +3168,9 @@ pub struct Notice {
     /// What a bot can't say itself: `text` is its few words, `said` the sentence under them.
     pub warning: Option<WarningKind>,
     pub said: Option<String>,
+    /// `text` and `said` by their keys; none from an older engine.
+    pub told: Option<Told>,
+    pub told_said: Option<Told>,
 }
 
 /// `notices.list`: the notices, newest first, and how many are unseen (counted over the notices read).
@@ -2977,7 +3234,7 @@ pub fn notice(v: &Value) -> Option<Notice> {
     let count = int(v, "count").filter(|c| *c >= 1).map_or(1, |c| c.min(u32::MAX as i64) as u32);
     let warning = if raw_str(v, "warning") == Some("plan") { Some(WarningKind::Plan) } else { warning_kind(v) };
     let said = crate::engine::text(v, "said", 500).filter(|t| !t.trim().is_empty());
-    Some(Notice { id, kind, text, names, more, first, at, count, seen: boolean(v, "seen").unwrap_or(false), warning, said })
+    Some(Notice { id, kind, text, names, more, first, at, count, seen: boolean(v, "seen").unwrap_or(false), warning, said, told: told(v, "text"), told_said: told(v, "said") })
 }
 
 /// A notice array read for display: the bad ones dropped, a repeated id kept once, at most `NOTICES_MAX`.
@@ -3048,6 +3305,13 @@ pub fn hello_features(v: &Value) -> Vec<String> {
     strings(v, "features", 64).into_iter().take(64).collect()
 }
 
+/// The version in `protocol.hello`'s result (`serverVersion`): three numbers, or none.
+pub fn hello_version(v: &Value) -> Option<String> {
+    let said = get(v, "serverVersion")?.as_str()?;
+    let parts: Vec<&str> = said.split('.').collect();
+    (parts.len() == 3 && parts.iter().all(|p| (1..=6).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))).then(|| said.to_string())
+}
+
 /// A setting's value: a toggle's boolean, a finite number, text, or null for none. Never a secret in a read.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum SettingValue {
@@ -3069,6 +3333,13 @@ pub struct SettingChoice {
     /// It can't be chosen now: why (a model the chosen place doesn't serve).
     #[uniffi(default = None)]
     pub off: Option<String>,
+}
+
+/// A long choice list. `more`: it isn't all there is, and a value that isn't on it may be set too.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SettingChoices {
+    pub choices: Vec<SettingChoice>,
+    pub more: bool,
 }
 
 /// What this caller may do to a setting (`SettingChange`). An unknown value reads as `No`.
@@ -3229,6 +3500,9 @@ pub fn settings_entry(v: &Value) -> Option<SettingsEntry> {
     })
 }
 
+/// The most entries of one environment's list, as the protocol has it (`SETTINGS_WHOLE_MAX`).
+const SETTINGS_WHOLE_MAX: usize = 10_000;
+
 pub fn settings_computer(v: &Value) -> Option<SettingsComputerList> {
     let computer = value(v, "computer", 63)?;
     let device = value(v, "device", 64)?;
@@ -3241,7 +3515,7 @@ pub fn settings_computer(v: &Value) -> Option<SettingsComputerList> {
         online,
         older: boolean(v, "older").unwrap_or(false),
         as_of: int(v, "asOf"),
-        entries: arr(v, "entries").iter().filter_map(settings_entry).take(512).collect(),
+        entries: arr(v, "entries").iter().filter_map(settings_entry).take(SETTINGS_WHOLE_MAX).collect(),
     })
 }
 
@@ -3250,9 +3524,14 @@ pub fn settings_list_of(v: &Value) -> Result<Vec<SettingsComputerList>, CoreErro
     Ok(arr(v, "computers").iter().filter_map(settings_computer).take(64).collect())
 }
 
-pub fn settings_choices_of(v: &Value) -> Result<Vec<SettingChoice>, CoreError> {
+pub fn settings_choices_of(v: &Value) -> Result<SettingChoices, CoreError> {
     answer_of(v, "settings.choices")?;
-    Ok(arr(v, "choices").iter().filter_map(setting_choice).take(10_000).collect())
+    let mut choices: Vec<_> = arr(v, "choices").iter().filter_map(setting_choice).take(10_000).collect();
+    // Only an explicit offer can create this action. Ordinary choices still require a nonempty value.
+    if boolean(v, "reset") == Some(true) {
+        choices.insert(0, SettingChoice { value: SettingValue::Null, title: "Default".into(), confirm: false, detail: None, off: None });
+    }
+    Ok(SettingChoices { choices, more: boolean(v, "more") == Some(true) })
 }
 
 pub fn settings_set_of(v: &Value) -> Result<SettingsEntry, CoreError> {
@@ -3310,8 +3589,14 @@ pub async fn settings_list(c: &impl Caller, computer: Option<String>) -> Result<
     settings_list_of(&r)
 }
 
+/// `settings.list` for a page of settings that is open (`look`): the engine then asks the other environments for what their records don't hold, and
+/// says `settings_changed` when it is in. `whole`: this phone takes more than 512 entries of an environment. An older engine answers as without either.
+pub async fn settings_look(c: &impl Caller) -> Result<Vec<SettingsComputerList>, CoreError> {
+    settings_list_of(&c.call_json("settings.list", json!({ "look": true, "whole": true })).await?)
+}
+
 /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
-pub async fn settings_choices(c: &impl Caller, computer: &str, list: &str) -> Result<Vec<SettingChoice>, CoreError> {
+pub async fn settings_choices(c: &impl Caller, computer: &str, list: &str) -> Result<SettingChoices, CoreError> {
     need_computer(computer)?;
     need_choice_list(list)?;
     let r = c.call_json("settings.choices", json!({ "computer": computer, "list": list })).await?;
@@ -3380,7 +3665,7 @@ fn opt(s: &Option<String>) -> usize {
 impl Bot {
     pub fn size(&self) -> usize {
         let face = self.face.as_ref().map_or(0, |f| opt(&f.shape) + opt(&f.color) + opt(&f.eyes) + opt(&f.temper) + opt(&f.material));
-        self.id.len() + self.name.len() + opt(&self.model) + opt(&self.effort) + face + self.state.as_ref().map_or(FIELD, BotState::size) + opt(&self.computer) + self.main_session.len()
+        self.id.len() + self.name.len() + opt(&self.model) + opt(&self.effort) + face + self.state.as_ref().map_or(FIELD, BotState::size) + opt(&self.computer) + self.main_session.len() + opt(&self.portrait)
     }
 }
 
@@ -3455,17 +3740,18 @@ impl SessionItem {
             ItemKind::AgentFinished { agent, backend, end, text } =>
                 opt(agent) + opt(backend) + text.len() + if let AgentEnd::Other { value } = end { value.len() } else { 0 },
             ItemKind::FromBot { bot, text } => opt(bot) + text.len(),
-            ItemKind::Note { label, text, approval } => opt(label) + text.len() + approval.as_ref().map_or(0, CommandApproval::size),
+            ItemKind::SavedSecret { name } => name.len(),
+            ItemKind::Note { label, text, approval, .. } => opt(label) + text.len() + approval.as_ref().map_or(0, CommandApproval::size),
             ItemKind::TurnEnded { reason } => reason.len(),
             ItemKind::QuestionAsked { question } => question.size(),
             ItemKind::QuestionResolved { call_id, by, cause, end, answers, .. } =>
                 answers.iter().map(|a| a.question.len() + a.answer.len() + opt(&a.note)).sum::<usize>() + call_id.len() + opt(by) + opt(cause) + 2 + if let QuestionEnd::AnsweredByPlugin { plugin } = end { plugin.len() } else { 0 },
-            ItemKind::TurnStarted { messages } => messages.len() * 8,
+            ItemKind::TurnStarted { messages, .. } => messages.len() * 8,
             ItemKind::MessageDelivery { messages, why, .. } => messages.len() * 8 + opt(why),
             ItemKind::AgentOpened { agent, backend, computer, title } => agent.len() + opt(backend) + opt(computer) + opt(title),
             ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),
             ItemKind::Thinking { block_id, title, text, .. } => block_id.len() + opt(title) + text.len() + 16,
-            ItemKind::TurnStep { text } => opt(text),
+            ItemKind::TurnStep { text, .. } => opt(text),
             ItemKind::ReplyBubble { text, reply_to, .. } => text.len() + 1 + reply_size(reply_to),
             ItemKind::MessageChanged { message, text, .. } => message.len() + text.len() + 8,
             ItemKind::MessageReaction { message, piece, emoji, .. } => message.len() + piece.len() + opt(emoji) + 9,
@@ -3524,6 +3810,18 @@ pub async fn secret_pending(c: &impl Caller) -> Result<Vec<SecretPrompt>, CoreEr
     secret_pending_of(&c.call_json("secret.pending", json!({})).await?)
 }
 
+/// Null ends the request on every device. A normal reply confirms that no save was made,
+/// including when another device already answered. No retry on another connection.
+pub async fn secret_refuse(c: &impl Caller, request: &str) -> Result<bool, CoreError> {
+    if !request_uuid(request) { return Err(CoreError::invalid("invalid private entry")); }
+    let r = c.call_json("secret.submit", json!({"request": request, "value": null})).await
+        .map_err(|_| CoreError::refused("private entry not confirmed"))?;
+    match boolean(&r, "saved") {
+        Some(false) => Ok(true),
+        _ => Err(CoreError::protocol("invalid secret.submit response")),
+    }
+}
+
 pub async fn secret_submit(c: &impl Caller, request: &str, value: String) -> Result<bool, CoreError> {
     if !request_uuid(request) || value.is_empty() || value.encode_utf16().count() > 8192 {
         return Err(CoreError::invalid("invalid private entry"));
@@ -3541,8 +3839,10 @@ pub const PRIVATE_CALLS: [&str; 4] = ["secret.submit", "secret.save", "plugin.au
 
 /// Whether this call is one of those: `settings.set` is where it fills a setting that is a key (`secretOnly`).
 /// How long a call may take: the app's own time, and longer where the engine first asks a plugin whether what starts a routine can work,
-/// which it gives two minutes. 0: no end.
+/// which it gives two minutes. A file saved into a folder on another environment may wait there for the person's answer to a card, which the
+/// engine gives ten minutes. 0: no end.
 pub fn patience_ms(method: &str, params: &Value, usual: u64) -> u64 {
+    if method == "session.saveFile" { return if usual > 0 { usual.max(630_000) } else { usual } }
     let trigger = match method { "routine.edit" => "/patch/trigger", "routine.create" => "/trigger", _ => return usual };
     if usual > 0 && params.pointer(trigger).is_some() { usual.max(130_000) } else { usual }
 }

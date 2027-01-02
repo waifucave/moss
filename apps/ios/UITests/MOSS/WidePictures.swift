@@ -24,7 +24,7 @@ final class WidePictures: XCTestCase {
     }
 
     func testProviderWords() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         for look in ["light", "dark"] {
             self.look = look
             for scene in ["provider-words", "provider-words-long"] {
@@ -42,7 +42,7 @@ final class WidePictures: XCTestCase {
 
     /// What a bot can't say itself: five cards, orange and one red, and at the largest letters.
     func testWarnings() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         for look in ["light", "dark"] {
             self.look = look
             try open(["-screen", "conversation", "-scenario", "warnings", "-open", "alpha"], until: "chrome-composer")
@@ -59,7 +59,7 @@ final class WidePictures: XCTestCase {
 
     func testPictures() throws {
         // Drawn on an iPad alone. On a phone there is nothing to do, and no skip: the runs count a test that says neither passed nor failed as one that hung.
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         continueAfterFailure = true
         for look in ["light", "dark"] {
             self.look = look

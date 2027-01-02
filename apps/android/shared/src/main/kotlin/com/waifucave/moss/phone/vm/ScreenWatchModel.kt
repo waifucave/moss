@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 internal enum class ScreenFanAct { search, windows, copy, keyboard, paste, undo, screenshot }
 
 /** The displays of the person's computer this phone may watch and drive (`screen.displays`). */
-class ScreenDisplaysModel(private val client: EngineClient, /** Another environment than the one this phone is connected to, by its name. */ private val on: String? = null, /** The bot the screen is taken over from; null: it is a computer's own. */ private val bot: String? = null) {
+class ScreenDisplaysModel(private val client: EngineClient, /** Another environment than the one this phone is connected to, by its name. */ internal val on: String? = null, /** Whom the screen is taken over from, a bot or a coding session; null: it is a computer's own. */ private val from: ScreenWorker? = null) {
     sealed class State {
         data object Loading : State()
         data class Loaded(val displays: List<ComputerDisplay>) : State()
@@ -70,10 +70,10 @@ class ScreenDisplaysModel(private val client: EngineClient, /** Another environm
     val displays: List<ComputerDisplay> get() = (state as? State.Loaded)?.displays.orEmpty()
 
     /** The live view of one display. */
-    fun watchModel(display: ComputerDisplay): ScreenWatchModel = ScreenWatchModel(display, client, on = on, bot = bot)
+    fun watchModel(display: ComputerDisplay): ScreenWatchModel = ScreenWatchModel(display, client, on = on, from = from)
 
-    /** The bot goes on with its screen. */
-    suspend fun giveBack() { bot?.let { try { client.giveBackScreen(it, on) } catch (e: CancellationException) { throw e } catch (e: Exception) {} } }
+    /** It goes on with its screen. */
+    suspend fun giveBack() { from?.let { try { client.giveBackScreen(it, on) } catch (e: CancellationException) { throw e } catch (e: Exception) {} } }
 
     companion object {
         const val noDisplayWords = "Your environment has no screen to share right now."
@@ -99,8 +99,8 @@ class ScreenWatchModel(
     private val clock: () -> Double = { System.nanoTime() / 1_000_000_000.0 },
     /** Another environment than the one this phone is connected to, by its name. */
     private val on: String? = null,
-    /** The bot the screen is taken over from: it stops before the first picture shows. */
-    private val bot: String? = null,
+    /** Whom the screen is taken over from: it stops before the first picture shows. */
+    private val from: ScreenWorker? = null,
 ) {
     sealed class State {
         data object Starting : State()
@@ -164,6 +164,8 @@ class ScreenWatchModel(
     var putOnClipboard: (suspend (ScreenClip) -> Boolean)? = null
     /** The sound is wanted again as soon as it can be: the app was away, or another display of the same computer is shown. */
     var wantsSound = false
+    /** Whose sound it is while it is heard: everything at every opening. It holds for this watch, and goes along to another display of the same computer. */
+    var soundSource: ScreenSoundSource by mutableStateOf(ScreenSoundSource.All)
     private var speaker: ScreenSounding? = null
     /** Which turning on of the sound a word about it belongs to. */
     private var soundTurn = 0
@@ -292,11 +294,47 @@ class ScreenWatchModel(
         val w = watch ?: return
         val make = makeSpeaker ?: return
         if (!canHear) return
+        // The computer doesn't offer that (yet): then nothing is heard, and not everything in its place.
+        if (soundSource != ScreenSoundSource.All && !canChooseSound) { wantsSound = true; return }
         soundTurn += 1
         val turn = soundTurn
         speaker = make { change -> scope.launch { soundChanged(change, turn) } }
         hears = true
-        w.setSound(true)
+        ask(w)
+    }
+
+    /** The computer can send one app's sound alone. */
+    val canChooseSound: Boolean get() = canHear && session?.soundFrom != null
+
+    /** The app that was chosen isn't open there: it is silent until it is opened again. */
+    val soundGone: Boolean get() = hears && soundSource is ScreenSoundSource.App && session?.soundFrom?.gone == true
+
+    /** The apps to choose from: those that play something there now, and the chosen one, whatever it does. */
+    val soundApps: List<SoundingApp> get() {
+        val playing = session?.soundFrom?.apps.orEmpty()
+        val chosen = (soundSource as? ScreenSoundSource.App)?.app ?: return playing
+        return if (playing.any { it.id == chosen.id }) playing else playing + chosen
+    }
+
+    /** Hears that from now on; `null`: nothing. */
+    fun chooseSound(source: ScreenSoundSource?) {
+        if (source == null) return turnSound(false)
+        if (!canChooseSound) return
+        if (source != soundSource) { soundSource = source; session = session?.let { s -> s.copy(soundFrom = s.soundFrom?.copy(gone = false)) } } else if (hears) return
+        if (hears) watch?.let { ask(it) } else turnSound(true)
+    }
+
+    private fun ask(w: ScreenWatching) = when (val s = soundSource) {
+        ScreenSoundSource.All -> w.setSound(true)
+        ScreenSoundSource.Front -> w.hear(null)
+        is ScreenSoundSource.App -> w.hear(s.app.id)
+    }
+
+    /** What the sound switch says: whose sound it is, or none. */
+    val soundWords: String get() = if (!hears) phoneText("Off") else when (val s = soundSource) {
+        ScreenSoundSource.All -> phoneText("On")
+        ScreenSoundSource.Front -> phoneText("App in front")
+        is ScreenSoundSource.App -> if (soundGone) phoneText("{0} isn't open", s.app.name) else s.app.name
     }
 
     private fun soundChanged(change: ScreenSoundChange, turn: Int) {
@@ -304,7 +342,7 @@ class ScreenWatchModel(
         when (change) {
             // Nothing is sent for nobody while a call has the phone.
             ScreenSoundChange.held -> watch?.setSound(false)
-            ScreenSoundChange.back -> watch?.setSound(true)
+            ScreenSoundChange.back -> watch?.let { ask(it) }
             ScreenSoundChange.gone -> turnSound(false)
             ScreenSoundChange.refused -> { turnSound(false); say(noSoundWords) }
         }
@@ -519,7 +557,7 @@ class ScreenWatchModel(
                 session = e.session
                 e.session.path?.let { relayed = it == ScreenPath.relay }
                 if (e.session.clip && !takesCopies && putOnClipboard != null) { takesCopies = true; watch?.takeCopies() }
-                if (hears && !e.session.sound) { turnSound(false); wantsSound = true }
+                if (hears && (!e.session.sound || (soundSource != ScreenSoundSource.All && e.session.soundFrom == null))) { turnSound(false); wantsSound = true }
                 back()
             }
             is ScreenCursorEvent.Mark -> meter.answered(e.id, e.at)
@@ -553,8 +591,8 @@ class ScreenWatchModel(
             return
         }
         if (g != generation) { w.stop(); return }
-        if (bot != null) {
-            try { w.takeFrom(bot) } catch (e: CancellationException) { w.stop(); throw e } catch (e: Exception) {
+        if (from != null) {
+            try { w.takeFrom(from) } catch (e: CancellationException) { w.stop(); throw e } catch (e: Exception) {
                 w.stop()
                 if (g == generation) { state = State.Failed(failureWords(e)); job = null }
                 return
@@ -653,7 +691,7 @@ class ScreenWatchModel(
         soundJob?.cancel(); soundJob = null
         countJob?.cancel(); countJob = null
         copyJob?.cancel(); copyJob = null
-        session = null; numbers = null; takesCopies = false; wantsSound = false
+        session = null; numbers = null; takesCopies = false; wantsSound = false; soundSource = ScreenSoundSource.All
         quiet()
     }
 

@@ -23,8 +23,11 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import { BackendModelOption, type ModelListing } from "@waifucave/moss-protocol";
 import { noteSpawned } from "../auth/moss-caller";
-import { resolveProgram, runCapture } from "./backend";
+import { resolveProgram, runCapture, TimedOut } from "./backend";
+import { pauseAfter } from "../platform/background-pause";
+import { firstOpen, type FirstOpen } from "../platform/first-open";
 import { spawnPlan } from "./process/launch";
+import { programStart } from "./program-path";
 
 /** A path inside a folder: relative, no `..`, no drive or root. */
 const RelPath = z.string().min(1).max(256).refine((p) => !isAbsolute(p) && !/^[A-Za-z]:/.test(p) && !p.split(/[\\/]/).includes(".."), "a relative path with no `..`");
@@ -188,13 +191,14 @@ export function readListFile(f: NonNullable<ModelListDecl["file"]>, ctx: { userH
  *  (found by the pid started here, never by a pattern) is ended when the command exits, at either limit: a child it forked
  *  that keeps the pipe open can't hold the read. It settles on the command's exit (a moment is allowed for the last of its
  *  output) or the timer, never on the pipe closing. Undefined unless it exits 0. */
-export function runBounded(program: string, args: readonly string[], env: Record<string, string>, timeoutMs: number, maxBytes: number): Promise<string | undefined> {
+export async function runBounded(program: string, args: readonly string[], env: Record<string, string>, timeoutMs: number, maxBytes: number): Promise<string | undefined> {
+  const [start, ...before] = await programStart(program, env);
   return new Promise((resolve) => {
     let dir: string;
     let plan: ReturnType<typeof spawnPlan>;
     try {
       dir = mkdtempSync(join(tmpdir(), "moss-list-"));
-      plan = spawnPlan(program, args);
+      plan = spawnPlan(start, [...before, ...args]);
     } catch {
       resolve(undefined);
       return;
@@ -239,13 +243,18 @@ export function runBounded(program: string, args: readonly string[], env: Record
 
 /** a. The list command, after the launch checks: the program found on the backend's own PATH, and its version command
  *  answering as `identity` says (the backend's own `quirks.launch.identity` when the program is its own). One time limit
- *  covers the whole read, the version check and the run together. Undefined when any check or the run fails. */
-export async function runListCommand(c: NonNullable<ModelListDecl["command"]>, env: Record<string, string>, identity: NonNullable<NonNullable<ModelListDecl["command"]>["identity"]>): Promise<string | undefined> {
+ *  covers the whole read, the version check and the run together. Undefined when any check or the run fails, and while macOS
+ *  still has to ask the person about the program. */
+export async function runListCommand(
+  c: NonNullable<ModelListDecl["command"]>, env: Record<string, string>, identity: NonNullable<NonNullable<ModelListDecl["command"]>["identity"]>,
+  o: { first?: Pick<FirstOpen, "asks">; /** Its time ran out. */ late?: () => void } = {},
+): Promise<string | undefined> {
   const started = Date.now();
   const left = (): number => c.timeoutMs - (Date.now() - started);
-  const path = resolveProgram(c.program, env["PATH"] ?? env["Path"]);
-  if (path === undefined) return undefined;
-  const said = await runCapture(path, [...identity.versionArgs], env, Math.max(1, left())).catch(() => undefined);
+  const path = await resolveProgram(c.program, env["PATH"] ?? env["Path"]);
+  // (Nobody asked for the list: a program macOS would ask the person about isn't started for it.)
+  if (path === undefined || await (o.first ?? firstOpen).asks(path)) return undefined;
+  const said = await runCapture(path, [...identity.versionArgs], env, Math.max(1, left())).catch((err: unknown) => { if (err instanceof TimedOut) o.late?.(); return undefined; });
   let ok = false;
   try {
     ok = said !== undefined && new RegExp(identity.versionPattern, "m").test(said.trim());
@@ -253,7 +262,9 @@ export async function runListCommand(c: NonNullable<ModelListDecl["command"]>, e
     ok = false;
   }
   if (!ok || left() <= 0) return undefined;
-  return runBounded(path, c.args, env, left(), c.maxBytes);
+  const text = await runBounded(path, c.args, env, left(), c.maxBytes);
+  if (text === undefined && left() <= 0) o.late?.();
+  return text;
 }
 
 /** What a backend gives the service: its declaration and the environment its launch would give a program. */
@@ -314,6 +325,8 @@ export class BackendModelLists {
   readonly #declared = new Map<string, ListedModels>();
   readonly #reading = new Map<string, Promise<void>>();
   readonly #failedAt = new Map<string, number>();
+  /** How often in a row each backend's list command ran out of time. */
+  readonly #late = new Map<string, number>();
   readonly #logged = new Set<string>();
   readonly #waiting: (() => void)[] = [];
   #active = 0;
@@ -336,7 +349,7 @@ export class BackendModelLists {
       const had = this.#declared.get(b.id);
       const failedAt = this.#failedAt.get(b.id);
       // A read that failed isn't tried again for a while: every ask would otherwise start the program again.
-      const resting = failedAt !== undefined && now - failedAt < (this.#o.retryMs ?? 60_000);
+      const resting = failedAt !== undefined && now - failedAt < (pauseAfter(this.#late.get(b.id) ?? 0, this.#o.retryMs ?? 60_000) ?? this.#o.retryMs ?? 60_000);
       if (had === undefined && !resting) await this.#read(b);
       else if (had !== undefined && !resting && now - had.at > (this.#o.ttlMs ?? 10 * 60_000)) void this.#read(b);
       const got = this.#declared.get(b.id);
@@ -368,7 +381,9 @@ export class BackendModelLists {
       let found: ListedModels | undefined;
       if (decl.command !== undefined) {
         const identity = b.ownProgram !== undefined && decl.command.program === b.ownProgram.program ? b.ownProgram.identity : decl.command.identity;
-        const text = identity === undefined ? undefined : await (this.#o.runCommand ?? runListCommand)(decl.command, b.listEnv?.() ?? {}, { versionArgs: [...identity.versionArgs], versionPattern: identity.versionPattern }).catch(() => undefined);
+        let late = false;
+        const text = identity === undefined ? undefined : await (this.#o.runCommand ?? runListCommand)(decl.command, b.listEnv?.() ?? {}, { versionArgs: [...identity.versionArgs], versionPattern: identity.versionPattern }, { late: () => { late = true; } }).catch(() => undefined);
+        this.#late.set(b.id, late ? (this.#late.get(b.id) ?? 0) + 1 : 0);
         const models = text === undefined ? undefined : parseModelList(text, decl.reader);
         if (models !== undefined) found = { source: "command", models, at: this.#o.now?.() ?? Date.now() };
       }

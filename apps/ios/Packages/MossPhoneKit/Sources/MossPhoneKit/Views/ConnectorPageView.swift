@@ -263,15 +263,14 @@ final class ConnectorPages {
 }
 extension EnvironmentValues {
     @Entry var connectorPages: ConnectorPages? = nil
-    /// Asks the bot or agent for a page that can't be shown any more; nil where nothing can be sent.
-    @Entry var askForPage: ((String) -> Void)? = nil
 }
 
 /// A page in its place in the conversation: as wide as the bubbles may be, as high as it asks, with the rim of a reply's other parts and whose it is under it.
 struct ConnectorPageView: View {
     let page: SentPage
     @Environment(\.connectorPages) private var pages
-    @Environment(\.askForPage) private var ask
+    /// The bot or agent can be asked for a page that can't be shown any more; nil where nothing can be sent.
+    @Environment(\.shownConversation) private var conversation
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
     @State private var model: OpenPageModel?
@@ -283,7 +282,7 @@ struct ConnectorPageView: View {
             if model?.state == .gone {
                 HStack(spacing: 12) {
                     Text("The page can’t be shown now.").foregroundStyle(.secondary)
-                    if let ask, !asked { Button("Ask for it again") { asked = true; ask(from) }.fontWeight(.medium).foregroundStyle(.primary).buttonStyle(.plain) }
+                    if let conversation, !asked { Button("Ask for it again") { asked = true; Task { [from] in await conversation.sendPress(from.isEmpty ? "Show me that page again." : "Show me the page from \(from) again.") } }.fontWeight(.medium).foregroundStyle(.primary).buttonStyle(.plain) }
                 }
                 .font(.subheadline).padding(.horizontal, 15).padding(.vertical, 11).bubbleRim()
             } else {

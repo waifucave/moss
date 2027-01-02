@@ -7,7 +7,7 @@
 // the computer that runs the session, and read again when its row says something moved. What the person presses (another
 // branch, a pull request, a stop) is theirs alone (`sessions.work`).
 import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave/moss-plugin-sdk";
-import { AppView, type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { copyText, notCopied, errorWords, AppView, type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { useWorkLabels } from "@waifucave/moss-plugin-sdk/work-labels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconClose } from "./icons";
@@ -127,7 +127,9 @@ const ORDER_KEY = "sections";
 export const KEEP_AFTER = { ms: 300 };
 
 /** The sections' order, the same in every session, and what keeps a new one. Until the engine has it nothing older is read over it. */
-function useOrder(api: PluginApi): [string[], (order: string[]) => void] {
+function useOrder(api: PluginApi): [string[], (order: string[]) => void, string | undefined] {
+  const [why, setWhy] = useState<string>();
+  const change = useRef(0);
   const [kept, setKept] = useState<unknown>(undefined);
   const turn = useRef(0), writing = useRef(0);
   const waits = useRef<{ timer: ReturnType<typeof setTimeout>; write: () => void } | undefined>(undefined);
@@ -148,6 +150,8 @@ function useOrder(api: PluginApi): [string[], (order: string[]) => void] {
     };
   }, [api, read]);
   const keep = useCallback((order: string[]) => {
+    const mine = ++change.current;
+    setWhy(undefined);
     const value = keptOf(order);
     setKept(value);
     clearTimeout(waits.current?.timer);
@@ -155,11 +159,11 @@ function useOrder(api: PluginApi): [string[], (order: string[]) => void] {
       waits.current = undefined;
       writing.current++;
       // Kept or refused: what the engine has then is what shows.
-      void Promise.resolve().then(() => api.settings.set(ORDER_KEY, value ?? null)).catch(() => undefined).then(() => { if (--writing.current === 0) read(); });
+      void Promise.resolve().then(() => api.settings.set(ORDER_KEY, value ?? null)).catch(e => { if (mine === change.current) setWhy(errorWords(e) || S.orderFailed); }).then(() => { if (--writing.current === 0) read(); });
     };
     waits.current = { write, timer: setTimeout(write, KEEP_AFTER.ms) };
   }, [api, read]);
-  return [useMemo(() => orderOf(kept), [kept]), keep];
+  return [useMemo(() => orderOf(kept), [kept]), keep, why];
 }
 
 /** A coding session's or an agent's column: `panel` keyed `session`. */
@@ -170,7 +174,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const kind = props.sessionKind ?? "coding";
   const [data, again, moreOutputs, reconnect] = useColumn(api, core, props.session, kind === "coding");
   const beside = useTasks(api, core, props.session, kind === "coding" || kind === "bot", kind === "bot");
-  const [order, setOrder] = useOrder(api);
+  const [order, setOrder, orderFailure] = useOrder(api);
   const pins = usePins(core, kind === "coding" ? data.session : undefined);
   const openLink = useOpenLink();
   const [creating, setCreating] = useState(false);
@@ -182,6 +186,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const waiting = data.connectors?.items?.filter((c) => c.canSignIn).map((c) => c.plugin).join(" ");
   useEffect(() => setSigningIn(undefined), [props.session, waiting]);
   useEffect(() => { setCreating(false); setProblem(undefined); setUnopened(undefined); }, [props.session, data.changes?.label]);
+  const refused = useRefused(props.session);
   const plain = rowsOf(beside, nameOf);
   const rows = withLabels(plain, useWorkLabels(core, props.session, kind === "coding" ? rawOnes(plain.filter((t) => !isOver(t)).slice(0, FEW_TASKS)) : []));
   const s = data.session;
@@ -206,18 +211,19 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const environment: SessionViewProps["environment"] = {
     computer: s.computer,
     here: computer?.link === "self",
-    ...(core && kind === "coding" ? { awake: { on: s.awake === true, onSwitch: (on: boolean) => void core.call("session.keepAwake", { id: s.id, on }).catch(() => undefined) } } : {}),
+    ...(core && kind === "coding" ? { awake: { on: s.awake === true, onSwitch: (on: boolean) => void refused.watch("awake", core.call("session.keepAwake", { id: s.id, on })), ...refused.line("awake") } } : {}),
     // A chat's own folder is MOSS's, under a name that says nothing.
     folders: s.root && s.chat === undefined ? [folder(s.root)] : [],
     ...(repositories.length > 0 ? { repositories } : {}),
     ...(own && props.navigate ? { onInstructions: () => codingAt("coding.instructions"), onMemory: () => codingAt("coding.memory") } : {}),
     ...(s.branch ? { branch: s.branch } : {}),
-    ...(s.branch && core && kind === "coding"
+    // (A row with a repository and no branch stands on a commit alone: a branch is made from there.)
+    ...((s.branch || s.repository) && core && kind === "coding"
       ? {
           branches: {
             read: () => core.call("session.branches", { id: s.id }).then((b: { branches: { name: string; remote?: boolean; elsewhere?: boolean }[] }) => b.branches),
             onSwitch: (branch: string, create: boolean) => core.call("session.switchBranch", { id: s.id, branch, ...(create ? { create } : {}) }),
-            onCopy: () => void globalThis.navigator?.clipboard?.writeText(s.branch!).catch(() => undefined),
+            onCopy: () => copyText(s.branch!),
           },
         }
       : {}),
@@ -225,29 +231,32 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const createPr = (draft: boolean) => {
     setCreating(true);
     setProblem(undefined);
-    core!.call("session.createPr", { id: s.id, ...(draft ? { draft } : {}) }).then(() => again(), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))).finally(() => setCreating(false));
+    core!.call("session.createPr", { id: s.id, ...(draft ? { draft } : {}) }).then(() => again(), (err: unknown) => setProblem(errorWords(err))).finally(() => setCreating(false));
   };
   // A coding session's tasks have a panel of their own: the overview shows the first few that run, and the way there.
   const panel = kind === "coding" && props.onOpenPanel !== undefined;
   const changes = data.changes;
   return (
+    <>
+    {orderFailure && <p className="cl-session__note" role="status">{orderFailure}</p>}
     <SessionView
       kind={kind}
       order={order} onOrder={setOrder}
       agents={panel ? rows.filter((t) => !isOver(t)) : rows}
-      {...(core && (panel || kind === "bot") ? { onStopTask: (t: SessionTaskRow) => void core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }).catch(() => undefined).then(beside.again) } : {})}
+      {...(core && (panel || kind === "bot") ? { onStopTask: (t: SessionTaskRow) => void refused.watch("stop", core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }), t.task ?? t.id).then(beside.again) } : {})}
+      {...(refused.line("stop", rows).problem !== undefined ? { stopProblem: refused.line("stop", rows).problem } : {})}
       {...(panel ? { finishedTasks: Math.max(beside.tasks?.finished ?? 0, rows.filter(isOver).length), failedTasks: rows.filter((t) => isOver(t) && t.status !== "completed").length, onOpenTasks: () => props.onOpenPanel!("tasks") } : {})}
       {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
       environment={environment}
-      {...(core && pins.length > 0 ? { pins: { items: pins, ...(props.onShowMessage ? { onShow: props.onShowMessage } : {}), onUnpin: (seq: number) => void core.call("session.pin", { id: s.id, seq, on: false }).catch(() => undefined) } } : {})}
-      {...(data.connectors ? { connectors: { ...data.connectors, onPage: setPageId, ...(core && kind === "coding" ? { onSwitch: (plugin: string, on: boolean) => void core.call("session.setPlugin", { id: s.id, plugin, on }).catch(() => undefined).then(reconnect) } : {}), ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}),
-        ...(core ? { onSignIn: (plugin: string) => { setSigningIn(S.signInRuns); core.call("session.connectorSignIn", { id: s.id, plugin }).catch((err: unknown) => setSigningIn(err instanceof Error ? err.message : String(err))); } } : {}),
+      {...(core && pins.length > 0 ? { pins: { items: pins, ...(props.onShowMessage ? { onShow: props.onShowMessage } : {}), onUnpin: (seq: number) => void refused.watch("pins", core.call("session.pin", { id: s.id, seq, on: false })), ...refused.line("pins") } } : {})}
+      {...(data.connectors ? { connectors: { ...data.connectors, onPage: setPageId, ...(core && kind === "coding" ? { onSwitch: (plugin: string, on: boolean) => void refused.watch("connectors", core.call("session.setPlugin", { id: s.id, plugin, on })).then(reconnect), ...refused.line("connectors") } : {}), ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}),
+        ...(core ? { onSignIn: (plugin: string) => { setSigningIn(S.signInRuns); core.call("session.connectorSignIn", { id: s.id, plugin }).catch((err: unknown) => setSigningIn(errorWords(err))); } } : {}),
         ...(signingIn !== undefined ? { note: signingIn } : {}) } } : {})}
       {...(data.outputs && data.outputs.items.length > 0 ? {
         outputs: {
           items: data.outputs.items,
-          onOpen: (output: string) => void core?.call("session.outputOpen", { id: s.id, output, action: "open" }).then(() => setUnopened(undefined), (err: unknown) => setUnopened(err instanceof Error ? err.message : String(err))),
+          onOpen: (output: string) => void core?.call("session.outputOpen", { id: s.id, output, action: "open" }).then(() => setUnopened(undefined), (err: unknown) => setUnopened(errorWords(err))),
           ...(unopened !== undefined ? { problem: unopened } : data.outputs.away !== undefined ? { problem: S.outputsAway(data.outputs.away) } : {}),
           ...(data.outputs.more ? { more: data.outputs.more, onShowMore: () => moreOutputs(100) } : {}),
         },
@@ -260,14 +269,39 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
               ...(props.onOpenPanel ? { onOpenDiff: () => props.onOpenPanel!("diff") } : {}),
               ...(core && (changes.canCreatePr || creating) ? { onCreatePr: createPr } : {}),
               prs: changes.prs.map((p) => ({ id: p.url, title: p.title, repo: p.repo, number: p.number, state: p.state, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added } : {}), ...(p.removed !== undefined ? { removed: p.removed } : {}), ...(p.linked ? { linkedBy: s.backend === undefined || s.backend === MOSS_CODE ? S.ownAgent : nameOf(s.backend) } : {}) })),
-              ...(core ? { onUnlinkPr: (url: string) => void core.call("session.unlinkPr", { id: s.id, url }).then(() => again(), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))) } : {}),
-              onOpenPr: (url: string) => void openLink(url).catch(() => false),
-              onCopyPr: (url: string) => void globalThis.navigator?.clipboard?.writeText(url).catch(() => undefined),
+              ...(core ? { onUnlinkPr: (url: string) => void core.call("session.unlinkPr", { id: s.id, url }).then(() => again(), (err: unknown) => setProblem(errorWords(err))) } : {}),
+              onOpenPr: (url: string) => {
+                setProblem(undefined);
+                void openLink(url).then(ok => { if (!ok) setProblem(S.linkFailed); }, e => setProblem(errorWords(e) || S.linkFailed));
+              },
+              onCopyPr: (url: string) => void copyText(url).then((ok) => setProblem(ok ? undefined : notCopied())),
             },
           }
         : {})}
     />
+    </>
   );
+}
+
+type Refusal = "stop" | "clear" | "awake" | "connectors" | "pins";
+
+/** A press the engine refused: why, under the rows it was made in, until the next press there or anywhere in this session's panel. The engine
+ *  speaks English alone, so a window in another language says what didn't happen in its own words. A stop's line stands only while what it was
+ *  asked to stop still can be: a second press on its way as the first stops it is refused, and says nothing wrong happened. */
+function useRefused(session: string | undefined) {
+  const [last, setLast] = useState<{ of: string | undefined; at: Refusal; task?: string; why: string }>();
+  return {
+    watch: (at: Refusal, call: Promise<unknown>, task?: string): Promise<void> => {
+      setLast(undefined);
+      return call.then(() => undefined, (err: unknown) => setLast({ of: session, at, ...(task === undefined ? {} : { task }),
+        why: /^en\b/i.test(windowLanguage()) && err instanceof Error ? err.message : S.refused[at] }));
+    },
+    line: (at: Refusal, rows: readonly SessionTaskRow[] = []): { problem?: string } => {
+      if (last === undefined || last.of !== session || last.at !== at) return {};
+      if (at === "stop" && (last.task === undefined ? rows.length > 0 && !rows.some((t) => t.canStop) : rows.some((t) => (t.task ?? t.id) === last.task && !t.canStop))) return {};
+      return { problem: last.why };
+    },
+  };
 }
 
 /** A coding session's background tasks: `panel` keyed `tasks`. */
@@ -279,16 +313,18 @@ export function SessionTasks({ props }: { props: { session?: string; away?: stri
   const beside = useTasks(api, core, id, !props.away);
   const plain = rowsOf(beside, nameOf);
   const rows = withLabels(plain, useWorkLabels(core, id, rawOnes(plain)));
+  const refused = useRefused(id);
   if (id === undefined || core === undefined || (beside.turn === 0 && !props.away)) return null;
-  const act = (call: Promise<unknown>) => void call.catch(() => undefined).then(beside.again);
+  const act = (at: "stop" | "clear", call: Promise<unknown>, task?: string) => void refused.watch(at, call, task).then(beside.again);
   return (
     <TasksPanel
       key={id} tasks={rows} turn={beside.turn} away={props.away}
       {...(beside.tasks ? { running: beside.tasks.running, finished: beside.tasks.finished } : {})}
       read={(t: SessionTaskRow) => readInside(core, id, t)}
-      onStop={(t, session) => act(core.call("session.stopTask", { id: session ?? id, task: t.task ?? t.id }))}
-      {...(rows.filter((t) => t.canStop).length > 1 ? { onStopAll: () => act(core.call("session.stopTask", { id })) } : {})}
-      {...((beside.tasks?.finished ?? 0) > 0 ? { onClear: () => act(core.call("session.clearTasks", { id })) } : {})}
+      {...(refused.line("clear").problem !== undefined ? refused.line("clear") : refused.line("stop", rows))}
+      onStop={(t, session) => act("stop", core.call("session.stopTask", { id: session ?? id, task: t.task ?? t.id }), t.task ?? t.id)}
+      {...(rows.filter((t) => t.canStop).length > 1 ? { onStopAll: () => act("stop", core.call("session.stopTask", { id })) } : {})}
+      {...((beside.tasks?.finished ?? 0) > 0 ? { onClear: () => act("clear", core.call("session.clearTasks", { id })) } : {})}
       {...(props.onTranscript ? { onTranscript: props.onTranscript } : {})}
       {...(props.tools !== undefined ? { tools: props.tools } : {})}
       {...(props.openTask ? { openTask: props.openTask } : {})}

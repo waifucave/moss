@@ -36,8 +36,8 @@ function swatch(a: string, b: string): string {
 const PART_PICTURE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="154" height="66"><rect width="154" height="66" fill="#fff"/><rect x="12" y="12" width="130" height="42" rx="6" fill="#111"/><text x="48" y="38" font-size="15" font-family="sans-serif" fill="#fff">Sign up</text></svg>')}`;
 
 export const ATTACHMENTS: ComposerAttachment[] = [
-  { id: "a1", kind: "image", name: "island-a.png", path: "home/Studio/Desktop/island-a.png", previewUrl: swatch("#8ccbf0", "#2b5d7d") },
-  { id: "a2", kind: "image", name: "island-b.png", path: "home/Studio/Desktop/island-b.png", previewUrl: swatch("#f3c4d8", "#7d2b55") },
+  { id: "a1", kind: "image", name: "sketch-a.png", path: "home/Studio/Desktop/sketch-a.png", previewUrl: swatch("#8ccbf0", "#2b5d7d") },
+  { id: "a2", kind: "image", name: "sketch-b.png", path: "home/Studio/Desktop/sketch-b.png", previewUrl: swatch("#f3c4d8", "#7d2b55") },
   { id: "a3", kind: "file", name: "notes-from-the-design-review.md", path: "home/Studio/Desktop/notes-from-the-design-review.md" },
 ];
 
@@ -177,7 +177,7 @@ export const stories: Story[] = [
   {
     id: "composer/draft",
     title: "A draft over several lines",
-    render: () => <Demo initial={"Can you look at the island tab?\nThe badge overlaps the notch on the 14-inch screen,\nand the Usage tab still shows yesterday."} />,
+    render: () => <Demo initial={"Can you look at the pill?\nThe badge overlaps the notch on the 14-inch screen,\nand the Usage tab still shows yesterday."} />,
   },
   {
     id: "composer/focused",
@@ -185,7 +185,7 @@ export const stories: Story[] = [
     notes: "A text field shows its caret and no rectangle; the box around it makes its own 1 px edge a little stronger.",
     render: () => (
       <div style={{ display: "contents" }} data-act={JSON.stringify({ kind: "focus", target: ".cl-composer__field" })}>
-        <Demo initial="Can you look at the island tab?" />
+        <Demo initial="Can you look at the pill?" />
       </div>
     ),
   },
@@ -280,6 +280,16 @@ export const stories: Story[] = [
     ),
   },
   {
+    id: "composer/no-branch",
+    title: "Where the session works, on no branch",
+    notes: "The folder stands on a commit alone: the branch's place says so, and a press makes a branch from there or switches to one.",
+    render: () => (
+      <Bottom>
+        <Demo place={{ folder: { name: "web-app", path: "home/Studio/work/web-app" }, computer: { name: "Studio" } }} branches={{ read: async () => [{ name: "main" }], onSwitch: noop, onCopy: noop }} />
+      </Bottom>
+    ),
+  },
+  {
     id: "composer/attached",
     title: "Attached to another environment",
     notes: "A coding session attached to Laptop (not this environment, Studio) says so in the controls row, with the environment's kind icon. A press lists the environments, read-only: the agent attaches, the person watches. Attached here, or by folder, there is no pill.",
@@ -343,6 +353,28 @@ export const stories: Story[] = [
     notes: "Over the box and over the messages that wait. A press opens Usage, the cross puts it away until the next period or a clearly worse state.",
     height: 220,
     render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" planNote={{ note: { state: "near", window: "weekly", used: 92, resetsAt: Date.UTC(2026, 11, 29, 18) }, onOpen: noop, onAway: noop }} waiting={WAITING.slice(0, 1)} /></Bottom>,
+  },
+  {
+    id: "composer/closing-card",
+    title: "What an agent leaves as its turn ends",
+    notes: "Where things stand, its question, and the answers it offers: the first in black with its key. A press sends the answer as the person's message; the cross puts the card away.",
+    height: 260,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} closing={{ card: { recap: "All twelve walks have a map and a route card, and the proof prints cleanly. The index is still empty.", ask: "Group the index by distance?", actions: ["Group by distance", "By starting point"] }, busy: false, onAnswer: noop, onAway: noop }} /></Bottom>,
+  },
+  {
+    id: "composer/closing-card-narrow",
+    title: "The same beside a wide panel, in Japanese, with four answers",
+    notes: "The words and the answers wrap; nothing is cut and the cross keeps its corner.",
+    width: 420,
+    height: 350,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} closing={{ card: { recap: "十二のコースすべてに地図とルートカードができ、試し刷りも問題ありません。索引はまだ空のままです。", ask: "索引は距離順にまとめますか？", actions: ["距離順にまとめる", "出発地点ごとにまとめる", "索引なしで印刷する", "あとで決める"] }, busy: false, onAnswer: noop, onAway: noop }} /></Bottom>,
+  },
+  {
+    id: "composer/closing-card-recap",
+    title: "The same with nothing to decide",
+    notes: "The recap alone, with its cross.",
+    height: 200,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} closing={{ card: { recap: "The index is grouped by distance and the guide is ready to print." }, busy: false, onAnswer: noop, onAway: noop }} /></Bottom>,
   },
   {
     id: "composer/talk-button",
@@ -476,6 +508,14 @@ export const stories: Story[] = [
       { key: "p4", label: "Now the same for the side panel", about: "Now the same for the side panel", value: "16:52", pick: noop }, { key: "p3", label: "Before you went back", value: "16:40", pick: noop },
       { key: "p2", label: "Rename the panel's tabs", value: "16:21", pick: noop }, { key: "p1", label: "Look at how the tabs are named", value: "Dec 22", pick: noop },
     ] }] })) })} /></Bottom>,
+  },
+  {
+    id: "composer/fade-result",
+    title: "A long command result and a short refusal",
+    render: () => <Bottom>
+      <Demo slash={slashOf({ name: "notes", text: "The following pages have updated examples. ".repeat(9), refused: false })} />
+      <Demo slash={slashOf({ name: "notes", text: "No folder selected.", refused: true })} />
+    </Bottom>,
   },
   {
     id: "composer/slash-result",

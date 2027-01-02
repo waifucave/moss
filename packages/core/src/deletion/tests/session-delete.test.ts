@@ -118,6 +118,24 @@ describe("deleting a session", () => {
     await w.host.close();
   });
 
+  test("the editors' copies of what wasn't saved in its panels go with it; another session's, and those of files opened outside one, stay", async () => {
+    const w = world();
+    for (const id of ["c_aaaa11112222", "c_aaaa111122223"]) w.host.open({ id, kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    const copy = (plugin: string, name: string, tab?: string) => {
+      const at = join(w.home, "plugin-data", plugin, "kept", name);
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, "copy-5"), "text");
+      writeFileSync(join(at, "meta.json"), JSON.stringify({ app: "wordcraft", name: "Plan.docx", at: 5, size: 4, copy: "copy-5", ...(tab === undefined ? {} : { tab }) }));
+    };
+    copy("office", "copy-0001", "c_aaaa11112222/office#sheets");
+    copy("creative", "copy-0002", "c_aaaa11112222/creative#vector:2");
+    copy("office", "copy-0003", "c_aaaa111122223/office#sheets");
+    copy("office", "copy-0004");
+    await deleteSession(w.deps, "c_aaaa11112222");
+    expect([readdirSync(join(w.home, "plugin-data", "office", "kept")).sort(), readdirSync(join(w.home, "plugin-data", "creative", "kept"))]).toEqual([["copy-0003", "copy-0004"], []]);
+    await w.host.close();
+  });
+
   test("every file its id names goes, with the sessions it started; the person's files and other sessions stay", async () => {
     const w = world();
     w.host.open({ id: "c_aaaa11112222", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
@@ -221,20 +239,30 @@ describe("confirmed deletion on a paired phone", () => {
     expect(isDeletedSession(w.home, other)).toBe(false);
   });
 
-  test("a bot, side chat, unlisted child and private chat are not offered as deletable coding sessions", async () => {
+  test("a bot, an unlisted child and a private chat are not offered as deletable coding sessions", async () => {
     const w = world({ computer: "Studio" });
     w.host.open({ id, kind: "coding", computer: "Studio" }, new FakeSessionDriver());
-    w.host.duplicate(id, other, "Beside", { side: true });
-    expect(w.host.get(other)?.sideOf).toBe(id);
     w.host.open({ id: child, kind: "coding", computer: "Studio", parent: id }, new FakeSessionDriver());
     w.host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
     w.host.open({ id: "c_private11111", kind: "coding", private: true, chat: {}, computer: "Studio" }, new FakeSessionDriver());
     const remove = sessionDeletionMethods({ ...w.deps, phoneMay })["session.delete"]!;
-    for (const target of [other, child, "b_alpha", "c_private11111"]) {
+    for (const target of [child, "b_alpha", "c_private11111"]) {
       await expect(remove({ id: target, confirm: true }, phone("ios"))).rejects.toThrow("Only a coding session");
       expect(w.host.get(target)).toBeDefined();
     }
     expect(w.removed).toEqual([]);
+  });
+
+  test("a phone deletes a side chat of a listed session after the question, and the session stays", async () => {
+    const w = world({ computer: "Studio" });
+    w.host.open({ id, kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    w.host.duplicate(id, other, "Beside", { side: true });
+    expect(w.host.get(other)?.sideOf).toBe(id);
+    const remove = sessionDeletionMethods({ ...w.deps, phoneMay })["session.delete"]!;
+    await expect(remove({ id: other }, phone("ios"))).rejects.toThrow("Confirm deletion");
+    expect(await remove({ id: other, confirm: true }, phone("ios"))).toEqual({ applied: true });
+    expect(w.host.get(other)).toBeUndefined();
+    expect(w.host.get(id)).toBeDefined();
   });
 
   test("a phone keeps the copy while the keeper is off, and only the keeper can withdraw its other copies", async () => {

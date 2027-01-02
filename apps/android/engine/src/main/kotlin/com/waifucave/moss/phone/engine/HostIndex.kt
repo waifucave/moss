@@ -42,6 +42,8 @@ data class HostSlot(
     val name: String,
     val deviceName: String,
     val environmentId: String? = null,
+    /** Its engine is a development copy's (`profile.dev` in its features), as it last said. */
+    val dev: Boolean = false,
 )
 
 /**
@@ -56,14 +58,25 @@ data class HostIndex(
     fun activeSlot(): HostSlot? = slots.firstOrNull { it.id == activeId } ?: slots.firstOrNull()
 
     /**
-     * An environment's name as this phone shows it. Two may have one name (two engines on one computer): the later ones are
-     * numbered, so the person can tell which is which.
+     * An environment's name as this phone shows it. Two may have one name (two engines on one computer): a development copy's says so, and of those
+     * that are still alike the later ones are numbered, so the person can tell which is which.
      */
     fun shownName(slot: HostSlot, live: String? = null): String {
-        val n = slots.filter { it.name == slot.name }.indexOfFirst { it.id == slot.id }
-        val name = live ?: slot.name
+        val named = slots.filter { it.name == slot.name }
+        val n = named.filter { it.dev == slot.dev }.indexOfFirst { it.id == slot.id }
+        val name = (live ?: slot.name) + if (named.size > 1 && slot.dev) " (MOSS Dev)" else ""
         return if (n > 0) "$name ${n + 1}" else name
     }
+
+    /** What the engine in use said it is, kept for the lists that name it while it is off; null: nothing new. */
+    fun said(id: String?, dev: Boolean): HostIndex? = slots.firstOrNull { it.id == id && it.dev != dev }?.let { was ->
+        copy(slots = slots.map { if (it.id == was.id) it.copy(dev = dev) else it })
+    }
+
+    /** The index once the pairing of [slot] was taken over again, in the store [prefix]. Environments that stood in the same store came by the key that
+     *  is out now: they come by this one. Null: the entry went, or was paired again, meanwhile. */
+    fun takenOver(slot: HostSlot, prefix: String, deviceName: String): HostIndex? = if (slots.none { it.id == slot.id && it.prefix == slot.prefix }) null
+        else copy(slots = slots.map { if (it.prefix == slot.prefix) it.copy(prefix = prefix, deviceName = deviceName) else it })
 
     /** Whether another entry stands in the same store: environments this phone has by one pairing with any of them. */
     fun shares(prefix: String): Boolean = slots.count { it.prefix == prefix } > 1
@@ -116,6 +129,16 @@ data class HostIndex(
             earlier.filter { old -> old.prefix != made.prefix && slots.none { it !in earlier && it.prefix == old.prefix } }
     }
 
+    /**
+     * The list without the environments the store holds nothing of. A removal deletes an environment's keys before it writes
+     * the shorter list, so one whose list was never written (the write failed, or the app ended in between) stays removed.
+     */
+    fun stillHeld(names: List<String>): HostIndex {
+        val kept = slots.filter { slot -> names.any { ownsItem(slot.prefix, it) } }
+        if (kept.size == slots.size) return this
+        return HostIndex(kept, activeId?.takeIf { id -> kept.any { it.id == id } } ?: kept.firstOrNull()?.id)
+    }
+
     fun encode(): ByteArray {
         val obj = buildJsonObject {
             if (activeId != null) put("activeId", activeId)
@@ -126,7 +149,8 @@ data class HostIndex(
                         put("prefix", s.prefix)
                         put("name", s.name)
                         put("deviceName", s.deviceName)
-                    s.environmentId?.let { put("environmentId", it) }
+                        s.environmentId?.let { put("environmentId", it) }
+                        if (s.dev) put("dev", true)
                     })
                 }
             })
@@ -155,13 +179,13 @@ data class HostIndex(
                 val prefix = (o["prefix"] as? JsonPrimitive)?.contentOrNull ?: prefixFor(id)
                 val name = (o["name"] as? JsonPrimitive)?.contentOrNull ?: ""
                 val deviceName = (o["deviceName"] as? JsonPrimitive)?.contentOrNull ?: ""
-                HostSlot(id, prefix, name, deviceName, (o["environmentId"] as? JsonPrimitive)?.contentOrNull)
+                HostSlot(id, prefix, name, deviceName, (o["environmentId"] as? JsonPrimitive)?.contentOrNull, (o["dev"] as? JsonPrimitive)?.contentOrNull == "true")
             }
             val resolvedActive = activeId?.takeIf { id -> slots.any { it.id == id } } ?: slots.firstOrNull()?.id
             HostIndex(slots, resolvedActive)
         }.getOrNull()
 
-        fun load(store: HostSecretStore): HostIndex? = store.load(INDEX_KEY)?.let(::decode)
+        fun load(store: HostSecretStore): HostIndex? = store.load(INDEX_KEY)?.let(::decode)?.stillHeld(store.itemNames())
 
         fun save(store: HostSecretStore, index: HostIndex) {
             store.save(INDEX_KEY, index.encode())

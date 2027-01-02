@@ -14,15 +14,19 @@ import { appById, appForFile, baseName, extOf, kindOf } from "../shared/apps";
 import { beside } from "../shared/fence";
 import { CHANNEL, type ToHost, type WriteAnswer } from "../shared/wire";
 import { changedSince, readWhole, writeDocument, type FileCalls } from "./files";
+import { fileNow, KeptCopies } from "../../office/host/kept-store";
+import { isKeptMessage } from "../../office/shared/kept-wire";
 import { hashOf } from "../../office/shared/last-saved";
 import { renameFile } from "../../creative/shared/rename";
 import { Frames } from "./frames";
 import { serveMcp } from "./mcp";
-import { runTool, TOOLS } from "./tools";
+import { OWN_WORDS, runTool, TOOLS } from "./tools";
 
 let api: HostPluginApi | undefined;
 let accepting: ChannelAcceptHandle | undefined;
 let frames: Frames | undefined;
+/** The panels' copies of unsaved projects, in the plugin's data folder. */
+let kept = new KeptCopies(undefined);
 
 const filesOf = (a: HostPluginApi | undefined): FileCalls => {
   const f = a?.files;
@@ -32,10 +36,12 @@ const filesOf = (a: HostPluginApi | undefined): FileCalls => {
 
 /** A panel's own requests over its channel: a write of a project it saved (to the file it came from, or a file the person picked
  *  with Save as…), and the read of a media file a project records. Made as the plugin, from the person's own press or open. */
-export function servePanel(channel: Channel, files: () => FileCalls, held: () => Frames | undefined = () => undefined): void {
+export function servePanel(channel: Channel, files: () => FileCalls, held: () => Frames | undefined = () => undefined, copies: KeptCopies = kept): void {
+  const now = fileNow(files);
   channel.on(async (msg, bytes, reply) => {
     const m = msg as ToHost;
     if (reply === undefined) return;
+    if (isKeptMessage(msg)) return void (await copies.serve(channel, msg, bytes, reply, now));
     if (m?.op === "rename" && typeof m.from === "string" && typeof m.to === "string") {
       try {
         await renameFile(files(), m.from, m.to);
@@ -50,6 +56,7 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: () =>
       const changed = m.replace === true ? undefined : await changedSince(files(), to, m.was);
       if (changed !== undefined) return void (await reply({ ok: false, changed } satisfies WriteAnswer));
       await writeDocument(files(), to, bytes, undefined, m.replace ? undefined : m.was);
+      await copies.saved(channel, m.kept);
       await reply({ ok: true, bytes: bytes.length, was: hashOf(bytes) } satisfies WriteAnswer);
       return;
     }
@@ -80,6 +87,8 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: () =>
 
 export function start(a: HostPluginApi): void {
   api = a;
+  kept = new KeptCopies(a.storage?.dataFolder);
+  kept.tend();
   frames = new Frames({ send: (event, data) => a.ui.send(event, data) });
   const held = frames;
   accepting = acceptChannels(a, CHANNEL, (channel, meta) => {
@@ -89,6 +98,7 @@ export function start(a: HostPluginApi): void {
 }
 
 export function stop(): void {
+  kept.end();
   accepting?.();
   accepting = undefined;
   frames = undefined;
@@ -129,6 +139,7 @@ export const mcp = {
       name: "media",
       version: "1.0.0",
       tools: TOOLS,
+      own: OWN_WORDS,
       call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads, ...(a.tools !== undefined ? { caller: async () => (await a.tools!.currentCaller()).sessionId } : {}) }, name, args),
     }),
 };

@@ -28,23 +28,28 @@ if (shard[1] !== "1") {
 }
 
 const here = import.meta.dir;
-function run(cmd: string[]): void {
+function status(cmd: string[]): number {
   console.log(`$ ${cmd.join(" ")}`);
-  const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd: here, stdio: "inherit", env: { ...process.env } });
-  if (r.status !== 0) process.exit(r.status ?? 1);
+  return spawnSync(cmd[0]!, cmd.slice(1), { cwd: here, stdio: "inherit", env: { ...process.env } }).status ?? 1;
+}
+function run(cmd: string[]): void {
+  const failed = status(cmd);
+  if (failed !== 0) process.exit(failed);
 }
 
 run(["bun", "run", "build.ts"]);
 run(["node", "node_modules/playwright/cli.js", "install", "--with-deps", "chromium"]);
-run(["node", "render.mjs"]);
-cpSync(join(here, "out"), join(root, "base-theme"), { recursive: true });
+// A story that fails still has its picture, which says why: the pictures are kept and printed first, and the leg is red at the end.
+const rendered = status(["node", "render.mjs"]);
+if (existsSync(join(here, "out"))) cpSync(join(here, "out"), join(root, "base-theme"), { recursive: true });
 
-// The job's artifact can't be downloaded, so the pictures that show the pill's plume, the island's working strip and a card with labelled rows are also
+// The job's artifact can't be downloaded, so the pictures that show the pill's plume and the choice of a watched screen's sound are also
 // printed into the log, in the format of the shell gallery's printer: a manifest, then per picture a BEGIN line (label, name,
 // bytes, sha256), its base64 in `@@D ` lines of 3000 characters, and an END line; and DONE. render.mjs draws these in the light
 // scheme only. A picture that is missing is named, not skipped.
 const label = "base-theme-gallery";
-const wanted = ["pill__working.png", "pill__working-stopping.png", "pill__plume-palettes.png", "island__strip-working.png", "island__card-rows.png"];
+const wanted = ["pill__working.png", "pill__working-stopping.png", "pill__plume-palettes.png",
+  ...["sound-narrow", "sound-wide", "sound-not-open", "sound-not-open-menu", "sound-japanese"].map((s) => `screen-view__${s}.png`)];
 console.log(`@@MANIFEST ${label} ${wanted.length}`);
 let printed = 0;
 for (const name of wanted) {
@@ -61,3 +66,4 @@ for (const name of wanted) {
   printed++;
 }
 console.log(`@@DONE ${label} ${printed}`);
+process.exit(rendered);

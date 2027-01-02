@@ -6,6 +6,14 @@ import XCTest
 
 /// What a message of a bot's conversation is besides its words (`SessionItem.note`), as the conversation has it.
 final class MessageNoteMappingTests: XCTestCase {
+    func testAnUnfinishedProjectSaveKeepsItsFileNameInTheConversation() {
+        let words = "/work/Studio/.moss/settings.local.json could not be finished."
+        guard case .message(let row) = item(8, .note(label: nil, text: words, approval: nil, told: nil)) else { return XCTFail() }
+        XCTAssertEqual(row.role, .note)
+        XCTAssertFalse(row.forBot)
+        XCTAssertEqual(row.text, words)
+    }
+
     func testOnlyAHistoryFailureOffersShortening() {
         for shorten in [true, false] {
             guard case .message(let m) = item(1, .turnError(text: "Chat", shorten: shorten, details: "Network", code: shorten ? "context_overflow" : "network")) else { return XCTFail() }
@@ -68,11 +76,11 @@ final class MessageNoteMappingTests: XCTestCase {
     func testWhatABotCantSayItselfIsAWarning() throws {
         let kinds: [(MossPhoneCore.WarningKind, ChatMessage.Warning)] = [(.waitingForInternet, .internet), (.localModel, .localModel), (.waitingForAllowance, .allowance), (.plan, .plan), (.modelEnded, .modelEnded)]
         for (kind, warning) in kinds {
-            guard case .message(let m) = item(6, .warning(warning: kind, text: "Said.")) else { return XCTFail() }
+            guard case .message(let m) = item(6, .warning(warning: kind, text: "Said.", told: nil)) else { return XCTFail() }
             XCTAssertEqual([m.role == .note, m.warning == warning, m.forBot], [true, true, false])
         }
         for (label, bots) in [("Plugin stopped", true), ("Earlier on Studio", true), ("Forecast", false)] {
-            guard case .message(let m) = item(7, .note(label: label, text: "Said.", approval: nil)) else { return XCTFail() }
+            guard case .message(let m) = item(7, .note(label: label, text: "Said.", approval: nil, told: nil)) else { return XCTFail() }
             XCTAssertEqual(m.forBot, bots, label)
         }
     }

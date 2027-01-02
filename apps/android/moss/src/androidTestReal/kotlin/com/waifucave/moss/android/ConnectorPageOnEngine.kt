@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.platform.app.InstrumentationRegistry
+import com.waifucave.moss.phone.screen.goesOnWhile
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -56,7 +57,7 @@ class ConnectorPageOnEngine(private val compose: ComposeTestRule) {
             SystemClock.sleep(40)
         }
         says("pressed told")
-        eventually("the press reaching the bot") { Runner.json("/page/told").getInt("told") == 1 }
+        compose.goesOnWhile { eventually("the press reaching the bot") { Runner.json("/page/told").getInt("told") == 1 } }
         // What only the bot is told isn't in its chat: the page's words to it neither.
         // The screen goes on only while the test waits by its clock: the bot's turn ends and its thinking bubble goes, then three seconds more.
         compose.waitUntil(60_000) { at("Thinking") == null }

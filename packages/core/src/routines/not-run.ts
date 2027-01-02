@@ -19,6 +19,7 @@ export const WHY_NOT = {
   going: "its run before was still going",
   began: "it couldn't begin",
   often: "MOSS paused it",
+  switch: "the person had turned off that you set routines on your own",
 } as const;
 export type WhyNot = keyof typeof WHY_NOT;
 
@@ -79,20 +80,20 @@ export function owedFrom(v: unknown): Owed | undefined {
 }
 
 const runsOf = (o: Owed): string => (o.runs >= MOST_COUNTED ? `${MOST_COUNTED} runs or more` : o.runs === 1 ? "1 run" : `${o.runs} runs`);
-const line = (id: string, o: Owed): string => [
-  `- ${JSON.stringify(o.name)} (${id})`, ...(o.runs === 0 ? [] : [`${runsOf(o)}, ${o.runs === 1 ? "" : "the last "}at ${timeWords(o.last)}`]),
+const line = (id: string, o: Owed, zone?: string): string => [
+  `- ${JSON.stringify(o.name)} (${id})`, ...(o.runs === 0 ? [] : [`${runsOf(o)}, ${o.runs === 1 ? "" : "the last "}at ${timeWords(o.last, zone)}`]),
   o.why.map((w) => WHY_NOT[w]).join("; ") + (o.said === undefined ? "" : ` (${o.said})`),
   ...(o.came === undefined ? [] : [`what came for it: ${o.came.map((c) => `${c.messages} new ${c.messages === 1 ? "message" : "messages"} in ${JSON.stringify(c.in)}`).join(", ")}; look there yourself if it matters`]),
   ...(o.why.includes("often") ? ["it runs again once you or the person start it (EditRoutine)"] : []), ...(o.once === undefined ? [] : ["it was to run once, and leaves your list now"]),
 ].join(" · ") + (o.why.includes("often") ? "" : `\n  It was to do this: ${JSON.stringify(o.does)}`);
 
 /** Only the routines named in the notice can be retired when it reaches the conversation. */
-export function notRunBatch(runs: Readonly<Record<string, Owed>>) {
+export function notRunBatch(runs: Readonly<Record<string, Owed>>, zone?: string) {
   const all = Object.entries(runs).sort((a, b) => a[1].last - b[1].last);
   const sent = all.slice(-TOLD_MOST), rest = all.slice(0, -TOLD_MOST);
   const text = [
     "[Routines of yours didn't run when it was time. None of it is made up for by itself. Look at each and decide: do now what still matters, leave the rest, and write to the person only when there is something they should know.]",
-    ...sent.map(([id, o]) => line(id, o)), ...(rest.length ? [`(${rest.length} more will follow.)`] : []),
+    ...sent.map(([id, o]) => line(id, o, zone)), ...(rest.length ? [`(${rest.length} more will follow.)`] : []),
   ].join("\n");
   return { text, sent, rest };
 }

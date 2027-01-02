@@ -1,8 +1,18 @@
-import { windowWords } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, windowWords } from "@waifucave/moss-plugin-sdk/ui";
 import en from "../locales/en.json" with { type: "json" };
 import type { PluginState, SettingsSection } from "./types";
 
 const t = windowWords(en.strings);
+
+/** What the engine says of a pairing with an environment that was removed (the protocol's `PAIRING_…` sentences; the page's bundle can't import them): said here in
+ *  the person's language. */
+export const PAIRING_REMOVALS = {
+  newKey: "This environment was removed from your devices. MOSS restarts here once to give it a new key. Then pair it again.",
+  removedThere: "The other environment says that this one was removed, but this one still has devices or is signed in. Leave your devices and sign out here first, then pair it again.",
+  otherRemoved: "The other environment was removed from your devices. It gets a new key by itself once it hears of that. Then show a new code there.",
+} as const;
+const pairingRemoval = (reason: string): string | undefined => reason.includes(PAIRING_REMOVALS.newKey) ? t("moss.settings.pairNewKey")
+  : reason.includes(PAIRING_REMOVALS.removedThere) ? t("moss.settings.pairRemovedThere") : reason.includes(PAIRING_REMOVALS.otherRemoved) ? t("moss.settings.pairOtherRemoved") : undefined;
 
 export const S = {
   get title() { return t("moss.settings.title"); },
@@ -162,7 +172,10 @@ export const S = {
   get cancel() { return t("moss.settings.cancel"); },
   get notSet() { return t("moss.settings.notSet"); },
   pickFind: (what: string) => t("moss.settings.pickFind", { what }),
+  get pickDefault() { return t("moss.settings.pickDefault"); },
+  get pickReset() { return t("moss.settings.pickReset"); },
   get pickNone() { return t("moss.settings.pickNone"); },
+  pickTyped: (what: string) => t("moss.settings.pickTyped", { what }),
   pickMore: (n: number) => t("moss.settings.pickMore", { n }),
   get modelsFind() { return t("moss.settings.modelsFind"); },
   get modelsNone() { return t("moss.settings.modelsNone"); },
@@ -222,6 +235,9 @@ export const S = {
   get pairQrNote() { return t("moss.settings.pairQrNote"); },
   get pairAppLabel() { return t("moss.settings.pairAppLabel"); },
   get pairPhoneNote() { return t("moss.settings.pairPhoneNote"); },
+  get copyPairingText() { return t("moss.settings.copyPairingText"); },
+  get pairCopyFailed() { return t("moss.settings.pairCopyFailed"); },
+  get pairCopied() { return t("moss.settings.pairCopied"); },
   get pairTextNote() { return t("moss.settings.pairTextNote"); },
   pairExpires: (at: string) => t("moss.settings.pairExpires", { at }),
   get pairLapsed() { return t("moss.settings.pairLapsed"); },
@@ -230,7 +246,8 @@ export const S = {
   get pairCancel() { return t("moss.settings.pairCancel"); },
   get pairExpired() { return t("moss.settings.pairExpired"); },
   choiceFailed: (what: string) => t("moss.settings.choiceFailed", { what }),
-  pairFailed: (reason: string) => (reason ? t("moss.settings.pairFailedYes", { reason }) : t("moss.settings.pairFailedNo")),
+  notRead: (what: string) => t("moss.settings.notRead", { what }),
+  pairFailed: (reason: string) => pairingRemoval(reason) ?? (reason ? t("moss.settings.pairFailedYes", { reason: saidWords(reason) }) : t("moss.settings.pairFailedNo")),
   get cardsLabel() { return t("moss.settings.cardsLabel"); },
   get pairDone() { return t("moss.settings.pairDone"); },
   get pairClose() { return t("moss.settings.pairClose"); },
@@ -240,6 +257,9 @@ export const S = {
   get environmentSettings() { return t("moss.settings.environmentSettings"); },
   environmentSettingsFor: (name: string) => t("moss.settings.environmentSettingsFor", { name }),
   get environmentNone() { return t("moss.settings.environmentNone"); },
+  get listLimited() { return t("moss.settings.listLimited"); },
+  get choicesUnread() { return t("moss.settings.choicesUnread"); },
+  get copyLimited() { return t("moss.settings.copyLimited"); },
   kind: { get computer() { return t("moss.settings.kind.computer"); }, get phone() { return t("moss.settings.kind.phone"); }, get web() { return t("moss.settings.kind.web"); } } as const,
   get online() { return t("moss.settings.online"); },
   lastSeen: (when: string) => t("moss.settings.lastSeen", { when }),
@@ -358,6 +378,7 @@ export const S = {
   get appsNone() { return t("moss.settings.appsNone"); },
   get appsHelp() { return t("moss.settings.appsHelp"); },
   get levels() { return t("moss.settings.levels"); },
+  get previousLevel() { return t("moss.settings.previousLevel"); },
   get levelsDetail() { return t("moss.settings.levelsDetail"); },
   /** MOSS Code: a change applies at once, and Fully automatic asks once more. */
   get levelsDetailCode() { return t("moss.settings.levelsDetailCode"); },

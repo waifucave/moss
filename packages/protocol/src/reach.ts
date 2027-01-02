@@ -29,12 +29,6 @@ export const CROSS_SESSION_TOOLS = { send: "SendMessage", list: "ListSessions" }
 
 /** The longest message `SendMessage` takes (the bots' `SEND_MESSAGE_MAX_CHARS`). */
 export const SESSION_MESSAGE_MAX_CHARS = 100_000;
-/** How many messages one session may send in `SESSION_SEND_WINDOW_MS`, the same for bots and agent sessions and counted
- *  per sending session (the bots' `SEND_MESSAGE_LIMIT`). It caps a sender's rate, not an exchange: two sessions answering
- *  each other would go on at up to this many a minute each, so the engine's messenger also counts how far an exchange has
- *  gone without the person and refuses a send beyond `EXCHANGE_DEPTH_LIMIT` (agents/bridge/messenger.ts). */
-export const SESSION_SEND_LIMIT = 20;
-export const SESSION_SEND_WINDOW_MS = 60_000;
 /** The most sessions `ListSessions` lists (the bots' `LIST_AGENTS_MAX`). */
 export const LIST_SESSIONS_MAX = 200;
 
@@ -57,6 +51,13 @@ export const ListSessionsToolInput = z.strictObject({});
 /** A session as `ListSessions` gives it to an agent: enough to pick one by id or title, nothing of its words. */
 export const ReachableSession = SessionView.pick({ id: true, kind: true, title: true, status: true, backend: true, bot: true, parent: true, startedBy: true, sideOf: true });
 export type ReachableSession = z.infer<typeof ReachableSession>;
+
+/** The most rows plugins add to one listing. */
+export const PLUGIN_CONTACTS_MAX = 100;
+/** Someone a session may write to through a plugin (the point `session.contacts`), as `ListSessions` gives it: `to` is what `SendMessage` takes (the plugin's
+ *  id, a colon, the plugin's own address), `plugin` its name. The rest is the plugin's words. */
+export const PluginContact = z.strictObject({ to: utf16(200, 1), plugin: utf16(60, 1), name: utf16(80, 1).optional(), status: utf16(40, 1).optional(), about: utf16(200, 1).optional() });
+export type PluginContact = z.infer<typeof PluginContact>;
 
 /** A session as the rule reads it. */
 export interface ReachEnd {

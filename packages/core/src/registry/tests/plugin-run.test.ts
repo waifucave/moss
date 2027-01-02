@@ -3,7 +3,7 @@
 // doesn't). Real Bun processes in temp folders; nothing opens a window.
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PLUGIN_BUN_IDENTIFIER } from "../../bundled-identities";
 import { HookRunner } from "../../plugins/hook-runner";
@@ -436,9 +436,10 @@ describe("a plugin process loads only its own tree", () => {
     expect(env.BUN_OPTIONS).toBe(pluginBunFlags(w.files).join(" "));
     expect(env.BUN_OPTIONS).not.toMatch(/\s--preload=y/);
     expect([readFileSync(w.files.bunfig, "utf8"), readFileSync(w.files.guard, "utf8")]).toEqual([PLUGIN_BUNFIG, PLUGIN_GUARD_SOURCE]);
-    // A run folder with a space is refused (BUN_OPTIONS takes no quotes), never moved to the shared temp folder, where
-    // another plugin's process could rewrite the guard (#345's review).
-    expect(() => ensurePluginRunFiles(join(w.base, "run dir"), { mossHome: w.base })).toThrow("has a space in its path");
+    // A run folder with a space (a person called Jo Smith) is the home's own like any other, never one in the shared temp folder, where another
+    // plugin's process could rewrite the guard (#345's review). What runs in one: test/home-names.test.ts.
+    const spaced = ensurePluginRunFiles(join(w.base, "run dir"), { mossHome: w.base });
+    expect(dirname(spaced.guard).startsWith(join(realpathSync(w.base), "run dir", "plugin-run"))).toBe(true);
   });
 });
 
@@ -468,6 +469,12 @@ describe("a plugin's environment never turns off its guard", () => {
     const ok = guardedMcpServer({ command: "bun", args: ["server.ts"], env: { NODE_ENV: "production", NODE_NO_WARNINGS: "1", MY_TOKEN: "t" } }, root, guard);
     const okEnv = commandEnvOf(ok.env);
     expect([okEnv.NODE_ENV, okEnv.NODE_NO_WARNINGS, okEnv.MY_TOKEN]).toEqual(["production", "1", "t"]);
+  });
+
+  test("a server is told the person's home, in the sandbox or not; one that names a home itself keeps that", () => {
+    const root = w.plugin("mcp-home", { "server.ts": "console.log(\"server ran\");\n" }), at = process.platform === "win32" ? "USERPROFILE" : "HOME";
+    const told = (fence: false | { userHome?: string }, env: Record<string, string> = {}) => commandEnvOf(guardedMcpServer({ command: "bun", args: ["server.ts"], env }, root, { files: w.files, shared: [], fence }).env)[at];
+    expect([told(false), told({}), told({ userHome: root }), told({ userHome: root }, { [at]: "/elsewhere" })]).toEqual([homedir(), homedir(), root, "/elsewhere"]);
   });
 
   test("the reviewer's case: an MCP server with MOSS_PLUGIN_HOST=1 importing a file outside its folder is refused, and still guarded if its env got through", () => {

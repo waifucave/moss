@@ -8,7 +8,8 @@ final class HostsRailModel {
     private let client: any EngineClient
     private(set) var hosts: [PairedHost] = []
     private(set) var switching = false
-    init(client: any EngineClient) { self.client = client }
+    private let app: PhoneApp
+    init(client: any EngineClient, app: PhoneApp) { self.client = client; self.app = app }
 
     func load() async { hosts = await client.hosts() }
 
@@ -32,7 +33,12 @@ final class HostsRailModel {
         guard !host.isActive, !switching else { return nil }
         switching = true
         defer { switching = false }
-        let next = try? await client.selectHost(id: host.id)
+        let next: PairedComputer?
+        do { next = try await client.selectHost(id: host.id) }
+        catch {
+            next = nil
+            if !Task.isCancelled { PhoneDoors.shared.note = await HostSwitch.words(for: error, to: host.id, client, app: app) }
+        }
         await load()
         return next
     }
@@ -209,17 +215,16 @@ struct HostRail: View {
         return Button { if held == nil, menu == nil, CACurrentMediaTime() - letGo > 0.3 { onPick(row.bot) } } label: {
             // The list itself keeps only the rows near the screen. A face is not asked whether it is in view: the first rows are
             // told they are not while the list settles under its bar, and nothing tells them otherwise until it is scrolled.
-            BotFaceView(name: row.bot.name, face: row.bot.face, mood: key.mood, size: 40, inPanel: true)
-                .prepared(portraits[key])
+            BotInPanel(bot: row.bot, mood: key.mood, pose: portraits[key])
                 .frame(width: 56, height: 56)
                 .modifier(GrowsUnderPointer())
                 .overlay {
                     if waiting {
                         Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.drawer, lineWidth: 2))
-                            .offset(Self.dot(on: row.bot.face?.shape, top: true))
+                            .offset(Self.dot(on: row.bot.portrait != nil ? "ball" : row.bot.face?.shape, top: true))
                     }
                 }
-                .overlay { if row.unread { UnreadDot(size: 10).offset(Self.dot(on: row.bot.face?.shape, top: false)) } }
+                .overlay { if row.unread { UnreadDot(size: 10).offset(Self.dot(on: row.bot.portrait != nil ? "ball" : row.bot.face?.shape, top: false)) } }
                 // In the hand it is drawn over the list. Lifted, it still stands under itself, so it never blinks; once it moves, its
                 // place stays open.
                 .opacity(held?.id == row.id && held?.moved == true ? 0 : 1)
@@ -345,8 +350,7 @@ struct HostRail: View {
     @ViewBuilder private var inHand: some View {
         if let held, let row = model.rows.first(where: { $0.id == held.id }) {
             let waiting = needsAttention(row), key = portrait(row, waiting: waiting)
-            BotFaceView(name: row.bot.name, face: row.bot.face, mood: key.mood, size: 40, inPanel: true)
-                .prepared(LivingFaces.shared.pose(.init(look: BotFaceView.look(name: row.bot.name, face: row.bot.face), dark: scheme == .dark), size: 40) ?? portraits[key])
+            BotInPanel(bot: row.bot, mood: key.mood, pose: LivingFaces.shared.pose(.init(look: BotFaceView.look(name: row.bot.name, face: row.bot.face), dark: scheme == .dark), size: 40) ?? portraits[key])
                 .frame(width: 56, height: 56)
                 .scaleEffect(held.settles == nil ? 1.16 : 1)
                 .shadow(color: .black.opacity(held.settles == nil ? 0.18 : 0), radius: 10, y: 4)
@@ -407,7 +411,7 @@ struct HostRail: View {
                             .safeAreaBar(edge: .bottom, spacing: 0) {
                                 // At the panel's foot, level with the tab bar beside it.
                                 VStack(spacing: 4) {
-                                    Button(action: onSearch) { MossGlyph(.search, size: 22) }
+                                    Button(action: onSearch) { MossGlyph(.search, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap) }
                                         .buttonStyle(.plain)
                                         .railButton(phoneText("Search bots and messages"), id: "bot-search")
                                     Button(action: onSettings) { ProfileMark() }
@@ -470,7 +474,7 @@ struct HostStrip: View {
                 ForEach(hosts) { host in
                     Button { onSwitch(host) } label: { HostMark(host: host, size: 36) }
                         .buttonStyle(.plain)
-                        .railButton(host.isActive ? phoneText("{0}, in use", host.name) : phoneText("Switch to {0}", host.name), id: "rail-host-\(host.id)", selected: host.isActive)
+                        .railButton(host.isActive ? phoneText("{0}, in use", host.shown) : phoneText("Switch to {0}", host.shown), id: "rail-host-\(host.id)", selected: host.isActive)
                         .accessibilityValue(host.reachable == false ? phoneText("Can't be reached") : "")
                 }
             }

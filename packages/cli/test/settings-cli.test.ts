@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { runAuth, runModel, readStatus } from "../src/settings-cli";
+import { runAuth, runAuthCommand, runModel, readStatus } from "../src/settings-cli";
 import { createPluginAuth, pluginAuthMethods } from "../../core/src/runtime-sdk/plugin-auth";
 import { MemorySecretStore } from "../../core/src/contracts/fakes/secret-store";
 import type { PluginRecord } from "../../core/src/contracts/plugin-registry";
@@ -95,4 +95,28 @@ test("a key typed where the provider's name belongs is never printed back, whate
   const error = await runAuth(["login", typed], call, never).then(() => undefined, (e: Error) => e);
   expect(error?.message.includes(typed)).toBe(false);
   expect(error?.message).toContain("Unknown plugin");
+});
+
+test("the list of every plugin's sign-ins goes over one connection; one plugin's and a sign-in don't open one", async () => {
+  const plugins = Array.from({ length: 300 }, (_, i) => ({ id: `moss/model-p${i}`, enabled: true }));
+  let opened = 0, closed = 0, asked = 0, single = 0;
+  const answer = async (method: string) => method === "plugin.list" ? { plugins } : { auth: [{ index: 0, method: "api-key", state: "signed-out" }] };
+  const held = async () => { opened++; return { request: (method: string) => { asked++; return answer(method); }, close: () => { closed++; } }; };
+  const call = (method: string) => { single++; return answer(method); };
+
+  const listed = await runAuthCommand(["credentials", "list"], call, held, never);
+  expect(listed.split("\n")).toHaveLength(300);
+  expect([opened, closed, asked, single]).toEqual([1, 1, 301, 0]);
+
+  await runAuthCommand(["credentials"], call, held, never);
+  expect([opened, closed, single]).toEqual([2, 2, 0]);
+
+  await runAuthCommand(["credentials", "list", "p1"], call, held, never);
+  expect([opened, single]).toEqual([2, 1]);
+});
+
+test("signing in with no engine running says that MOSS isn't running, not that the plugin is unknown", async () => {
+  const stopped = async (): Promise<never> => { throw new Error("MOSS isn't running on this environment: start it, then try again"); };
+  for (const argv of [["login"], ["login", "deepseek"], ["logout"], ["credentials", "set", "deepseek"], ["credentials", "list", "deepseek"]])
+    await expect(runAuth(argv, stopped, never)).rejects.toThrow("MOSS isn't running on this environment");
 });

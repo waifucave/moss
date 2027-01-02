@@ -51,10 +51,29 @@
     "moss.conversation.turnThinking": "{bot} is thinking",
     "moss.conversation.turnWorking": "{bot} is working",
     "moss.conversation.turnWaiting": "{bot} is waiting for you",
+    "moss.conversation.turnLoading": "Loading the local model",
     "moss.conversation.turnCompacting": "Compacting the conversation",
     "moss.conversation.codeRetry": "Request failed · Retrying ({attempt}/{max})",
     "moss.conversation.connectionProblem": "Connection problem",
     "moss.conversation.connectionDetail": "The provider didn’t respond. MOSS tried the request again.",
+    "moss.conversation.effortCleared": "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.",
+    "moss.conversation.outcome.folder": "Its folder is now {a}.",
+    "moss.conversation.outcome.folderBranch": "Its folder is now {a}, on the branch {b}.",
+    "moss.conversation.outcome.scratch": "The scratch folder is now {a}.",
+    "moss.conversation.outcome.sent": "The files and pictures you sent are in {a} now.",
+    "moss.conversation.outcome.elsewhere": "Files from elsewhere are here now:",
+    "moss.conversation.outcome.stayed": "These stayed on {a}:",
+    "moss.conversation.outcome.added": "The folders you added stayed on {a}: {b}.",
+    "moss.conversation.outcome.sessions": "Its sessions moved with it.",
+    "moss.conversation.outcome.apart": "Those that came to {a} before work in another copy of {b}.",
+    "moss.conversation.outcome.sessionsStayed": "These sessions stayed where they were:",
+    "moss.conversation.outcome.moved": "Moved to {a}",
+    "moss.conversation.outcome.connected": "Connected",
+    "moss.conversation.outcome.notConnected": "Not connected",
+    "moss.conversation.outcome.finishSetup": "Finish setup",
+    "moss.conversation.outcome.allow": "Allow {a} for MOSS Connect in System Settings › Privacy & Security.",
+    "moss.conversation.outcome.open": "Open Settings › Plugins › {a} in MOSS.",
+    "moss.conversation.outcome.openSign": "Open Settings › Plugins › {a} in MOSS. Sign in on {b}.",
     "moss.conversation.compacted": "Compacted session",
     "moss.conversation.compactedFrom": "Compacted session · from {count} tokens",
     "moss.conversation.tasksCompleted": {
@@ -140,6 +159,7 @@
     "moss.conversation.toolInterrupted": "Interrupted",
     "moss.conversation.agentAtWork": "Working",
     "moss.conversation.toolReviewing": "Safety check",
+    "moss.conversation.toolPricing": "Asking what it costs",
     "moss.conversation.larger": "Larger",
     "moss.conversation.pageLarger": "Show {name} larger",
     "moss.conversation.pageBack": "Back to the conversation",
@@ -739,6 +759,14 @@
     "moss.conversation.action.mcp__moss__Browser.doing": {
       "one": "using the browser",
       "other": "using the browser {count} times"
+    },
+    "moss.conversation.action.mcp__moss__GenerateImage.done": {
+      "one": "made a picture",
+      "other": "made pictures {count} times"
+    },
+    "moss.conversation.action.mcp__moss__GenerateImage.doing": {
+      "one": "making a picture",
+      "other": "making pictures {count} times"
     },
     "moss.conversation.action.does.browser.done": {
       "one": "used your browser",

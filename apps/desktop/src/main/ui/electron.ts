@@ -1,6 +1,7 @@
 // The Electron half of the plugin runtime: the app's schemes, the UI session's hardening, the protocol handlers that
 // serve the core root and the layers, the IPC the preload's bridge speaks, and the crash census. Spike S9's measured
 // design, with decision 94 (stock Electron) and the E-M0 review: the WebRTC UDP policy on every window, no PAC.
+import { layerCallParams } from "./layer-call";
 import { unlockGivenOf } from "@waifucave/moss-protocol";
 import { nativeText } from "../native-words";
 import { Answers } from "@waifucave/moss-app-release/leaving";
@@ -13,7 +14,7 @@ import { app, ipcMain, protocol, webFrameMain, BrowserWindow, type IpcMainEvent,
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import { type LayerMessage, type OpenTarget, type SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { APP_SCHEME, CORE_CSP, CORE_SCHEME, LAYER_SCHEME, SEALED_SCHEME, WEB_SCHEME, commonHeaders, layerDocument, layerHeaders, layerMicrophone, withMicrophone } from "./documents";
-import { checkMenu, frameGesture, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
+import { checkMenu, frameGesture, mayOpen, menuOpens, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
 import { openLinkFor } from "./open-link";
 import { beforeItsCommitWasHeard, isServerPageUrl, serverOptInHeaders, serverPageAllowed, serverRequestHolder, type FrameLink } from "./server-frames";
 import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
@@ -21,9 +22,11 @@ import { SEALED_BARS, SEALED_PRESS_WORDS } from "../sealed-pages";
 import { pointInWindow, rectInWindow } from "../text-size";
 import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { forPage } from "./not-yet";
-import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
+import { LayerError, isInstanceId, type FrameRef, type PartEnd, type Starting, type UiRuntime } from "./runtime";
+import { HANG_PING_MS } from "../hang";
+import { liveFrames } from "../live-frames";
 import { FileGrants, PICK_METHODS, grantResponse, readHanded, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
-import { PickTokens, routeCall, type KeyTarget, type PickUse, type TreeRoute } from "./tree-calls";
+import { PickTokens, routeCall, type KeyTarget, type PickUse, type TreeRoute, settingField } from "./tree-calls";
 import { iconRequest } from "./plugin-icon";
 import { routeComposer, type FullyAutomaticQuestion } from "./composer-calls";
 import { cleanReport, hearsShell, providedNow, routeShell } from "./shell-calls";
@@ -477,6 +480,7 @@ export interface IpcHooks {
     here(windowId: number, offer?: (root: string) => string): unknown;
     window(windowId: number, state: unknown): void;
     box(box: string, words: string, files: readonly string[], folder?: string | null): void;
+    sent?(windowId: number, session: string, words: string, files: readonly string[]): void;
     /** The word for a file the person attached: its place, or its grant's token with the plugin that holds it. */
     file(at: { path: string } | { token: string; pluginId: string }): string | undefined;
     files(box: string): unknown;
@@ -580,7 +584,7 @@ export interface IpcHooks {
   /** A sealed button's answer: the app signs it with the answer key over the frame's own channel (§5.5; E-M3), the
    *  computer-use gate first, in the main process (B3). `senderKey` is the sender frame's own key, checked against the
    *  mint's binding (B4). */
-  sealedAnswer(token: string, option: string | undefined, senderKey: string, children?: readonly string[], press?: PressRef, unlock?: { password: string; keep: boolean }): Promise<{ accepted: boolean; reason?: string; /** Why, for the card itself. */ say?: string; key?: "changed" | "fault"; again?: true; covered?: "this" | "moss" | "code" | "host" | "ours" }>;
+  sealedAnswer(token: string, option: string | undefined, senderKey: string, children?: readonly string[], press?: PressRef, unlock?: { password: string; keep: false }): Promise<{ accepted: boolean; reason?: string; /** Why, for the card itself. */ say?: string; key?: "changed" | "fault"; again?: true; covered?: "this" | "moss" | "code" | "host" | "ours" }>;
   /** A sealed frame's page reports its own visibility (IOv2), so the main process can disarm the fallback once all of
    *  a card's buttons show (§5.5's fallback rule). Checked like the answer: the sender must be the sealed frame its
    *  token was served to. */
@@ -704,7 +708,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   on("moss:drawn", (event) => runtime.reportDrawn(sender(event).frame));
   // A frame holds itself awake: the sender is the frame, never an argument, so it can hold no other.
   on("moss:hold", (event, a) => {
-    if (typeof a.held === "boolean") runtime.holdAwake(sender(event).frame, a.held, a.survivesQuit === true);
+    if (typeof a.held === "boolean") runtime.holdAwake(sender(event).frame, a.held, a.survivesQuit === true, a.kept === true || a.kept === "older" ? a.kept : false);
   });
   on("moss:typing", (event, a) => {
     if (typeof a.on === "boolean") runtime.typing(sender(event).frame, a.on);
@@ -780,15 +784,23 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const mount = str(a.mount, 32);
     // The part asking must be in the asking document.
     if (mount === undefined) throw new LayerError("bad request");
-    runtime.partOf(s.frame, mount);
+    const asker = runtime.partOf(s.frame, mount);
     const checked = checkMenu(a);
     if ("error" in checked) throw new LayerError(checked.error);
+    const mayGo = mayOpen(runtime.capabilitiesOf(s.frame, mount));
     const place = runtime.placeOf(s.frame);
     const chain = await Promise.all(place.steps.map((step) => askRect(step.parent, step.child)));
     if (chain.some((r) => r === undefined)) throw new LayerError("the frame's place in the window isn't known");
     const point = menuPoint({ x: typeof a.x === "number" ? a.x : 0, y: typeof a.y === "number" ? a.y : 0 }, chain as Rect[]);
     if (point === undefined) throw new LayerError("no place for the menu");
-    return hooks.menu(place.windowId, checked.items, pointInWindow(point, factorOf(place.windowId)));
+    const picked = await hooks.menu(place.windowId, checked.items, pointInWindow(point, factorOf(place.windowId)));
+    // The person's own pick in the core's own menu opens its place: the part gets no press for it.
+    const opens = menuOpens(checked.items, picked);
+    if (opens !== undefined) {
+      if (!mayGo) throw new LayerError("opening a place in MOSS's window takes the shell.control capability");
+      await hooks.open(asker, opens);
+    }
+    return picked;
   });
   // A view stands in the window's points and its place comes in its page's own pixels: the text size's factor lies between. A part says its place
   // when it changes, and with another factor the same place is somewhere else: each is kept as said, to be put there again.
@@ -801,7 +813,8 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   hooks.placesAgain?.((windowId) => {
     for (const [key, p] of [...placed]) {
       if (p.windowId !== windowId) continue;
-      // (Its document may be gone, or in another place: then it says so itself, if it is there at all.)
+      // (Its document may be gone, or in another place: then it says so itself, if it is there at all. A part that went with its panel can't: `partOf`,
+      // for a web page `webOf`, throws for it, and nothing is put back.)
       try { p.again(); } catch { placed.delete(key); }
     }
   });
@@ -829,7 +842,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     }
     const put = (byUse: boolean): void => {
       const place = runtime.placeOf(s.frame);
-      placed.set(`view|${key}`, { windowId: place.windowId, again: () => put(false) });
+      placed.set(`view|${key}`, { windowId: place.windowId, again: () => { runtime.partOf(s.frame, mount); put(false); } });
       void Promise.all(place.steps.map((step) => askRect(step.parent, step.child))).then((chain) => {
         if (viewSeq.get(key) !== seq) return;
         hooks.viewFrame(place.windowId, mount, name, inPoints(r, chain, place.windowId), byUse);
@@ -854,7 +867,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     }
     const put = (): void => {
       const place = runtime.placeOf(s.frame);
-      placed.set(`web|${mount}`, { windowId: place.windowId, again: put });
+      placed.set(`web|${mount}`, { windowId: place.windowId, again: () => { runtime.webOf(s.frame, mount); put(); } });
       void Promise.all(place.steps.map((step) => askRect(step.parent, step.child))).then((chain) => {
         if (webSeq.get(mount) !== seq) return;
         hooks.webFrame(place.windowId, mount, web, inPoints(r, chain, place.windowId));
@@ -903,7 +916,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     }
     const put = async () => {
       const place = runtime.placeOf(frame);
-      placed.set(`app|${key}`, { windowId: place.windowId, again: () => void put().catch(() => placed.delete(`app|${key}`)) });
+      placed.set(`app|${key}`, { windowId: place.windowId, again: () => { runtime.partOf(frame, mount); void put().catch(() => placed.delete(`app|${key}`)); } });
       const chain = await Promise.all(place.steps.map((step) => askRect(step.parent, step.child)));
       if (appSeq.get(key) !== seq) return { state: "pending" };
       return show(inPoints(r, chain, place.windowId), place.windowId);
@@ -990,7 +1003,8 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       openSession: (windowId: number, session: string) => runtime.rootPartMessage(windowId, { type: "shell-act", act: { kind: "go", target: { session } } }),
       entries: (spot) => runtime.entries(s.frame, mount, spot),
       layer: () => {
-        const got = hooks.api(pluginId, method, a.params);
+        const got = method !== "plugin.layer.call" ? hooks.api(pluginId, method, a.params)
+          : layerCallParams(a.params, { field: (key) => settingField({ request: hooks.treeRequest }, pluginId, key), press: () => press(s.windowId) }).then((params) => hooks.api(pluginId, method, params));
         // The `browser` area, by the visible part that asked for it (a background part's ask was refused above).
         const areas = (a.params as { areas?: unknown } | undefined)?.areas;
         if ((method === "events.subscribe" || method === "events.unsubscribe") && Array.isArray(areas) && areas.includes("browser")) {
@@ -1130,7 +1144,11 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const by = keeper(event);
     const what = typeof a.what === "object" && a.what !== null ? (a.what as Record<string, unknown>) : {};
     if (by === undefined) return;
-    if (typeof what.box === "string") {
+    if (typeof what.sent === "string") {
+      if (typeof what.words === "string" && Array.isArray(what.files) && what.files.every((id) => typeof id === "string")) {
+        hooks.kept!.sent?.(by.windowId, what.sent, what.words, what.files);
+      }
+    } else if (typeof what.box === "string") {
       if (typeof what.words !== "string" || !Array.isArray(what.files)) return;
       const part = what.box === "new" && what.folder !== undefined ? startingPart(event, a.mount) : undefined;
       const folder = what.folder === null ? null : part === undefined ? undefined : pickTokens.draftRoot(what.folder, part) ?? null;
@@ -1258,7 +1276,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const s = sender(event);
     const mount = str(a.mount, 32);
     const cardId = str(a.cardId, 64);
-    const element = typeof a.element === "string" && (a.element.startsWith("field:") || a.element.startsWith("button:")) && a.element.length <= 80 ? a.element : undefined;
+    const element = typeof a.element === "string" && (a.element.startsWith("field:") || a.element.startsWith("button:") || a.element === "own") && a.element.length <= 80 ? a.element : undefined;
     if (mount === undefined || cardId === undefined || element === undefined) throw new LayerError("bad sealed frame");
     const look = typeof a.look === "string" && a.look.length <= 8 ? a.look : undefined;
     // The part's own `card.*` style values: names of the card's own family, plain values, a handful (the page keeps only
@@ -1375,23 +1393,25 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     if (runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) return;
     hooks.sealedSize(token, height);
   });
-  // The person ticked or unticked a box on the app's own card page: like the size, only its own window's main frame, on its own token.
+  // The key the mint bound a page to: the document that placed it, or its own window's main frame.
+  const keyOf = (f: Electron.WebFrameMain): string => (f.parent !== null && !f.parent.detached ? `p:${f.parent.processId}:${f.parent.routingId}` : `m:${f.processId}:${f.routingId}`);
+  // The person ticked or unticked a box on a card's whole page (in its own window, or placed in MOSS Code's): only that page, on its own token.
   on("moss:sealed-ticks", (event, a) => {
     const f = event.senderFrame;
-    if (f === null || f.detached || f.parent !== null || !f.url.startsWith("moss-sealed://") || inRender(event)) return;
+    if (f === null || f.detached || !f.url.startsWith("moss-sealed://") || inRender(event)) return;
     const token = str(a.token, 128);
     if (token === undefined || !Array.isArray(a.children) || !a.children.every((c: unknown) => typeof c === "string")) return;
-    if (new URL(f.url).searchParams.get("token") !== token || runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) return;
+    if (new URL(f.url).searchParams.get("token") !== token || runtime.boundOf(token) !== keyOf(f)) return;
     runtime.keepTicks(token, a.children as readonly string[]);
   });
-  // The Review on the app's own card page: like the size, only its own window's main frame, on its own token, bound to
-  // that frame (a plugin's sealed frame, a part's, can't ask for a review's report).
+  // The Review on a card's whole page: only that page, on its own token, bound to where it stands (a field's or a button's frame, which any
+  // part may place, can't ask for a review's report: `sealedReview` asks for the whole page's element).
   handle("moss:sealed-review", (event, a) => {
     const f = event.senderFrame;
-    if (f === null || f.detached || f.parent !== null || !f.url.startsWith("moss-sealed://")) throw new LayerError("not the app's own card page");
+    if (f === null || f.detached || !f.url.startsWith("moss-sealed://") || inRender(event)) throw new LayerError("not the app's own card page");
     const token = str(a.token, 128);
     const urlToken = new URL(f.url).searchParams.get("token");
-    if (token === undefined || urlToken === null || urlToken !== token || runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) throw new LayerError("not the app's own card page");
+    if (token === undefined || urlToken === null || urlToken !== token || runtime.boundOf(token) !== keyOf(f)) throw new LayerError("not the app's own card page");
     return hooks.sealedReview(token, a.peek === true);
   });
   // The root's own calls: only from a window's main frame on the core's origin.
@@ -1423,24 +1443,125 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   };
 }
 
-/** S9: Electron 45 raises nothing when a subframe's renderer is killed, so the runtime counts processes. A census runs
- *  every few seconds while windows exist, and at once when any child process goes. */
-export function startCensus(runtime: UiRuntime, intervalMs = 5_000): () => void {
-  const run = () => {
-    if (BrowserWindow.getAllWindows().length === 0) return;
-    const pids = new Set(app.getAppMetrics().map((m) => m.pid));
-    runtime.census((f) => {
-      const wf = webFrameMain.fromId(f.processId, f.routingId);
-      if (wf === undefined || wf === null || wf.detached) return false;
-      return f.osPid === undefined || pids.has(f.osPid);
-    });
+/** What the watch over the windows' pages needs of the app. */
+export interface PageWatch {
+  /** Ends the process of a page that answers nothing (the same way as for one that hangs later, index.ts). */
+  stop(pid: number): void;
+  /** The processes the app ended so. */
+  stopped: ReadonlySet<number>;
+  /** Ends a window's own page that never answered: its `render-process-gone` has it loaded again. */
+  endPage(windowId: number): void;
+  intervalMs?: number;
+  /** How long a page may answer nothing after it was loaded. */
+  silentMs?: number;
+}
+
+/** How long a page that was just loaded may answer nothing (no look of twelve in a row): then its process is ended and it is loaded again. */
+export const SILENT_START_MS = 60_000;
+/** A frame that isn't there is looked for again after this. A panel's frame goes from the page before the app hears that it was closed, and a window's page
+ *  that loads anew takes its parts' frames with it: neither is a part that stopped. */
+const LOOK_AGAIN_MS = 500;
+
+/** Whether the page in a frame answers; undefined for a frame that isn't there. */
+async function answers(frame: { processId: number; routingId: number }): Promise<boolean | undefined> {
+  const f = webFrameMain.fromId(frame.processId, frame.routingId);
+  if (f === undefined || f === null || f.detached) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const quiet = new Promise<boolean>((r) => { timer = setTimeout(() => r(false), HANG_PING_MS); });
+  return Promise.race([f.executeJavaScript("0").then(() => true, () => true), quiet]).finally(() => clearTimeout(timer));
+}
+
+/** After a window's page has ended, how long until the process MOSS's own parts run in is asked whether it answers. */
+const WEDGE_LOOK_MS = 1_000;
+
+/** A page that ends while a part of it is still loading can leave the process MOSS's own parts share, in every window, answering nothing (seen on Windows,
+ *  the pill's page ending while its part loaded): every window then stands still, the window whose page ended has only answering documents (its part never
+ *  got there), and the census looks only at parts that are starting, after a minute. So once a window's page has ended, those processes are asked, and one
+ *  that answers neither of two asks is ended at once: its parts load again, and so does a part that was waiting to get into it. Only MOSS's own: another
+ *  plugin's process may be busy with work that isn't saved. */
+export async function endWedgedParts(runtime: UiRuntime, watch: Pick<PageWatch, "stop" | "stopped">, log: (line: string) => void): Promise<void> {
+  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  const silent = async (): Promise<number[]> => {
+    const documents = runtime.documents();
+    const others = new Set(documents.filter((d) => d.layer !== "moss").map((d) => d.frame.osPid));
+    const pids = [...new Set(documents.map((d) => d.frame.osPid))].filter((pid): pid is number => pid !== undefined && pid !== process.pid && !others.has(pid));
+    const said = await Promise.all(pids.map((pid) => Promise.all(documents.filter((d) => d.frame.osPid === pid).map((d) => answers(d.frame)))));
+    return pids.filter((_, i) => said[i]!.includes(false) && !said[i]!.includes(true));
   };
-  const timer = setInterval(run, intervalMs);
-  const soon = () => setTimeout(run, 50);
+  await wait(WEDGE_LOOK_MS);
+  const first = await silent();
+  if (first.length === 0) return;
+  const second = new Set(await silent());
+  const ended = first.filter((pid) => second.has(pid) && !watch.stopped.has(pid));
+  if (ended.length === 0) return;
+  log("layers: MOSS's parts answered nothing after a page ended: their process is ended and they are loaded again");
+  // Parts that were still waiting to get into it, taken before it ends: those that lose their page with it are loaded again by the census.
+  const waiting = runtime.starting().filter((p) => p.frame === undefined && p.before !== undefined && ended.includes(p.before));
+  for (const pid of ended) watch.stop(pid);
+  await wait(WEDGE_LOOK_MS);
+  // One that was loaded again meanwhile is another load by now, and is left (`silent` looks at which).
+  for (const p of waiting) runtime.silent(p);
+}
+
+/** The census: which frames lost their page, every few seconds while windows exist and at once when a process Electron does tell of goes. S9: it raises
+ *  nothing when a subframe's renderer is gone, and says no reason, so the processes are counted. In each look of the clock's, each page that was
+ *  just loaded is asked whether it answers. */
+export function startCensus(runtime: UiRuntime, watch: PageWatch, log: (line: string) => void): () => void {
+  const intervalMs = watch.intervalMs ?? 5_000;
+  const silentLooks = Math.ceil((watch.silentMs ?? SILENT_START_MS) / intervalMs);
+  /** Each process' memory at the last look that saw it. */
+  let memory = new Map<number, number>();
+  const processes = () => new Map(app.getAppMetrics().map((m) => [m.pid, Math.round(m.memory.workingSetSize / 1024)]));
+  const look = (f: { processId: number; routingId: number; osPid?: number }, now: ReadonlyMap<number, number>): true | PartEnd => {
+    const wf = webFrameMain.fromId(f.processId, f.routingId);
+    const there = f.osPid === undefined || now.has(f.osPid);
+    if (there && wf !== undefined && wf !== null && !wf.detached) return true;
+    if (f.osPid !== undefined && watch.stopped.has(f.osPid)) return { why: "stopped" };
+    const mb = f.osPid === undefined ? undefined : memory.get(f.osPid);
+    return there ? { why: "left" } : { why: "ended", ...(mb !== undefined ? { memoryMb: mb } : {}) };
+  };
+  const again = new Set<ReturnType<typeof setTimeout>>();
+  const later = (fn: () => void, ms: number) => { const t = setTimeout(() => { again.delete(t); fn(); }, ms); again.add(t); };
+
+  /** `timed`: a look of the clock's. How long a page answers nothing is counted in those alone: processes that go bring a look each, a dozen in a moment. */
+  const run = (timed: boolean) => {
+    if (BrowserWindow.getAllWindows().length === 0) return;
+    const now = processes();
+    const key = (f: { processId: number; routingId: number }) => `${f.processId}:${f.routingId}`;
+    /** The parts that aren't there, but for those of a window whose page is just being loaded: they went with the one before. */
+    const gone = (at: ReadonlyMap<number, number>) => new Set(runtime.documents().filter((d) => d.layer !== "core" && look(d.frame, at) !== true && BrowserWindow.fromId(d.windowId)?.webContents.isLoadingMainFrame() !== true).map((d) => key(d.frame)));
+    const missing = gone(now);
+    if (missing.size > 0) later(() => { const then = processes(), still = gone(then); runtime.census((f) => !missing.has(key(f)) || !still.has(key(f)) || look(f, then)); }, LOOK_AGAIN_MS);
+    // One that is missing keeps what it had: its line says it.
+    memory = new Map([...[...memory].filter(([pid]) => !now.has(pid) && runtime.documents().some((d) => d.frame.osPid === pid)), ...now]);
+    if (timed) for (const p of runtime.starting()) void ask(p).catch(() => undefined);
+  };
+  const ask = async (p: Starting) => {
+    const win = BrowserWindow.fromId(p.windowId);
+    // One that stands still in the developer tools answers nothing either.
+    if (win === null || win.isDestroyed() || win.webContents.isDevToolsOpened()) return;
+    const answered = p.frame === undefined ? false : await answers(p.frame);
+    if (answered === undefined || !runtime.looked(p, answered, silentLooks)) return;
+    if (p.layer === "core") return watch.endPage(p.windowId);
+    // The process it runs in, or its last page ran in when this one never said a word, unless another page answers there or it is a window's own.
+    const shown = p.frame === undefined ? liveFrames(win.webContents, log).find((f) => f.url.startsWith(`${LAYER_SCHEME}:`) && f.url.includes(p.load))?.frame.osProcessId : p.frame.osPid;
+    const pid = shown ?? p.before;
+    // Ended already, for another page in it.
+    if (pid !== undefined && p.frame !== undefined && watch.stopped.has(pid)) return;
+    const others = runtime.documents().filter((d) => d.mount !== p.mount && d.frame.osPid === pid);
+    const ends = pid !== undefined && pid !== process.pid && processes().has(pid) && !others.some((d) => d.layer === "core") && !(await Promise.all(others.map((d) => answers(d.frame)))).includes(true);
+    if (ends) watch.stop(pid);
+    // A page that said what it is: the census finds its process gone, and has it loaded again.
+    if (ends && p.frame !== undefined) return;
+    later(() => runtime.silent(p), ends ? 1_000 : 0);
+  };
+  const timer = setInterval(() => run(true), intervalMs);
+  const soon = () => later(() => run(false), 50);
   app.on("render-process-gone", soon);
   app.on("child-process-gone", soon);
   return () => {
     clearInterval(timer);
+    for (const t of again) clearTimeout(t);
     app.removeListener("render-process-gone", soon);
     app.removeListener("child-process-gone", soon);
   };

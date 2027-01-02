@@ -163,6 +163,13 @@
                     }
                   ]
                 },
+                "place": {
+                  "type": "string",
+                  "enum": [
+                    "attached",
+                    "home"
+                  ]
+                },
                 "adult": {
                   "type": "boolean"
                 },
@@ -484,6 +491,13 @@
                     "type": "string",
                     "const": "own-bot"
                   }
+                ]
+              },
+              "place": {
+                "type": "string",
+                "enum": [
+                  "attached",
+                  "home"
                 ]
               },
               "adult": {
@@ -1113,6 +1127,84 @@
         ]
       }
     },
+    "plugin.setPlace": {
+      "doc": "The user's choice of where a plugin's servers are used from while a session is attached elsewhere: `attached`, the environment in use; `home`, the one the session or bot lives on; null goes back to the plugin's own.",
+      "owner": "B",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "layer",
+        "remote"
+      ],
+      "userOnly": true,
+      "change": "core",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "attached",
+                  "home"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "place"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "applied"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean",
+                "const": false
+              },
+              "card": {
+                "type": "string",
+                "pattern": "^card_[A-Za-z0-9_-]{6,64}$"
+              }
+            },
+            "required": [
+              "applied",
+              "card"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
     "plugin.setComputers": {
       "doc": "Ticks the computers a local server or a `chosen` host half runs on; Mirror ticks every computer (§9.1).",
       "owner": "B",
@@ -1539,6 +1631,20 @@
                   "type": "boolean",
                   "const": true
                 },
+                "about": {
+                  "type": "string",
+                  "enum": [
+                    "look"
+                  ]
+                },
+                "idle": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "someBot": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "min": {
                   "type": "number"
                 },
@@ -1551,6 +1657,11 @@
                 },
                 "defaultPending": {
                   "type": "boolean"
+                },
+                "page": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
                 },
                 "asks": {
                   "type": "boolean",
@@ -1615,6 +1726,10 @@
             "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
           },
           "noSecret": {
+            "type": "boolean",
+            "const": true
+          },
+          "byHand": {
             "type": "boolean",
             "const": true
           }
@@ -1805,7 +1920,8 @@
       "owner": "A",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -1846,7 +1962,8 @@
       "owner": "A",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2370,9 +2487,9 @@
                     },
                     "id": {
                       "type": "string",
-                      "minLength": 7,
                       "maxLength": 600,
-                      "pattern": "^(named|plugin):\\S+$"
+                      "pattern": "^(named|plugin):\\S+$",
+                      "minLength": 7
                     }
                   },
                   "required": [
@@ -2647,9 +2764,9 @@
         "properties": {
           "id": {
             "type": "string",
-            "minLength": 7,
             "maxLength": 600,
-            "pattern": "^(named|plugin):\\S+$"
+            "pattern": "^(named|plugin):\\S+$",
+            "minLength": 7
           }
         },
         "required": [
@@ -4815,6 +4932,10 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "byHand": {
+            "type": "boolean",
+            "const": true
+          },
           "call": {
             "type": "string",
             "minLength": 1,
@@ -5114,7 +5235,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -5263,7 +5385,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -6739,6 +6862,16 @@
           "protocol": {
             "type": "string",
             "maxLength": 256
+          },
+          "messageBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "heldBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -6771,7 +6904,8 @@
           "text": {
             "type": "string"
           },
-          "bytes": {}
+          "bytes": {},
+          "utf8": {}
         },
         "required": [
           "pluginId",
@@ -7502,9 +7636,9 @@
                   },
                   "id": {
                     "type": "string",
-                    "minLength": 7,
                     "maxLength": 600,
-                    "pattern": "^(named|plugin):\\S+$"
+                    "pattern": "^(named|plugin):\\S+$",
+                    "minLength": 7
                   }
                 },
                 "required": [

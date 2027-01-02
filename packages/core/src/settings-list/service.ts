@@ -3,7 +3,8 @@
 //
 // * Read (`list`): this environment's current record, and every other environment's from its last record on the stream
 //   (`settings-list:`, one record per environment, its id the device id). Each entry's `change` is worked out here for
-//   the caller (who.ts), from the owner's rule in the record.
+//   the caller (who.ts), from the owner's rule in the record. Where the record doesn't hold the whole list, that
+//   environment is asked for it while it can be reached (whole.ts), and the record is what is shown until then.
 // * Change (`set`): on this environment, the entry's rule for the caller (who.ts), the value against its kind, then the
 //   setter, which calls the handler that owns the value. On another environment, the same call there by the one door (an older
 //   MOSS: a link request, served by one that names `settings-1`): refused at once when it is off, and with the
@@ -14,17 +15,19 @@
 //   A record that arrives for another environment is told the same way.
 // * A record about environment X that X didn't write is not applied. A record never holds a secret: an entry of kind
 //   `secret` carries only `set`.
-import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, SETTINGS_LIST_METHODS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, SettingChoice } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, SETTINGS_ENTRIES_MAX, SETTINGS_LIST_METHODS, SETTINGS_WHOLE_MAX, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, type SettingChoice, settingChoiceList, type SettingChoiceList } from "@waifucave/moss-protocol";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { bedrockModelName, bedrockPrice } from "../runtime-sdk/model-plugins/bedrock";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleName, claudeOnGooglePrice } from "../runtime-sdk/model-plugins/google-cloud";
 import { placeRefusal } from "../runtime-sdk/model-plugins/place-refusal";
-import { changePolicy } from "./change-policy";
+import { changePolicy, isReviewSetting, needsTheirYes } from "./change-policy";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { blocking, during } from "../loop-watch";
 import type { RecordFrom, RecordSource } from "../sync/record-stream";
-import { gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, pluginOfChoiceList, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
+import { JOB_MODELS, gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, pluginOfChoiceList, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
+import { botLevel } from "../bots/level";
+import { holdsAll, limited, PARTIAL_ID, WholeLists } from "./whole";
 import { changeFor, refusalOf, type EntryClass, type SettingsCaller } from "./who";
 
 /** One environment as the list knows it: from the device list and the environments' registry. */
@@ -43,6 +46,10 @@ export interface SettingsListOptions {
   peerFeatures(device: string): readonly string[] | undefined;
   /** The call made on another environment, as the person's, by the one door (`KeptThere.carry`), once the sessions are up. */
   carry?(computer: string, method: string, params: Record<string, unknown>, older: () => Promise<unknown>): Promise<unknown> | undefined;
+  /** What an environment is called by its own device's record: the person may have renamed it here. */
+  linkName?(device: string): string | undefined;
+  /** Says to another environment, which asked for this one's list, that it changed (`SettingsChangedThere`). */
+  tell?(computer: string): Promise<unknown> | undefined;
   /** One request over the link to another environment whose MOSS is older. */
   request(device: string, method: string, params: unknown): Promise<unknown>;
   /** When each environment's record was last written (the stream's own time), when the stream runs. */
@@ -72,11 +79,60 @@ export interface SettingsRecordStore {
 /** The most bytes a record's text may have (the stream's own cap is 64 KiB). */
 export const SETTINGS_RECORD_MAX_BYTES = 60 * 1024;
 
+/** The most the other environments' whole lists may have in one answer to a phone. */
+const PHONE_WHOLES_MAX_BYTES = 2 * 1024 * 1024;
+/** And how much of its own environment's list, past the first entries. */
+const PHONE_OWN_MAX_BYTES = 1024 * 1024;
+
+/** Changes come several at a time, and a phone's Settings read again at each: the reads just after the one that was theirs are theirs too. */
+const PHONE_AGAIN_MS = 3_000;
+
+/** A phone's Settings read the list again at once when they hear of a change: a read later than this is no answer to it. */
+const PHONE_DUE_MS = 15_000;
+/** A touch reads the list while Settings are open too, so a read that `reads.list` doesn't follow ends them only after this long. */
+const PHONE_LOOKS_MS = 60_000;
+
+/** What is known of a phone that reads the list. */
+interface PhoneLook {
+  /** It says itself when a page of settings is open: the rest here is for one that doesn't. */
+  says: boolean;
+  /** Its Settings are open, as far as can be told. */
+  looks: boolean;
+  /** Its first read since they last showed to be. */
+  unfollowed?: number;
+  /** When they were last told of something: the next read is for them. */
+  dueAt?: number;
+  /** When such a read was last made. */
+  at?: number;
+  /** Its last read was given what there is. */
+  served: boolean;
+  /** The environments it has whole. */
+  whole: Set<string>;
+}
+
 const RecordText = z.array(z.unknown()).max(512);
 /** A record's rule as a class. The rule is an open string: one this MOSS doesn't know (a newer MOSS's) is read as
  *  `here`, changeable only on its own environment (shown, not editable from elsewhere), never as free to change. */
 export const toRule = (r: string): EntryClass => ((SETTING_RULES as readonly string[]).includes(r) ? (r as EntryClass) : "here");
 const bytes = (s: string) => new TextEncoder().encode(s).length;
+
+// Keep the ordinary settings and each bot's own controls ahead of repeating
+// plugin fields when space is tight. The selected rows retain their page order.
+function priority(id: string): number {
+  if (id.startsWith("plugin:") || id.includes(".plugin:")) return 3;
+  if (/^(tools:|opensky:com\.|push\.session\.)/.test(id)) return 2;
+  return id.startsWith("bot:") ? 1 : 0;
+}
+
+/** The entries that go to who takes no more than `most`, in their order, under the line that there are more. */
+function firstSettings<T extends { id: string }>(own: readonly T[], line: T, most = SETTINGS_ENTRIES_MAX): readonly T[] {
+  if (own.length <= most) return own;
+  const all = own.filter((e) => e.id !== PARTIAL_ID);
+  const kept = new Set([...all].sort((a, b) => priority(a.id) - priority(b.id)).slice(0, most - 1));
+  return [line, ...all.filter((e) => kept.has(e))];
+}
+/** That line as a caller reads it. */
+const cutLine = (asOf: number): SettingsEntry => { const { rule: _rule, ...line } = limited(false); return { ...line, change: "no", asOf }; };
 
 /** A record's entries, each that parses; one that doesn't (a newer MOSS's) is skipped, never the whole record. */
 export function recordEntries(text: string): SettingsRecordEntry[] {
@@ -96,6 +152,14 @@ export function recordEntries(text: string): SettingsRecordEntry[] {
 export function entryFor(e: SettingsRecordEntry, caller: SettingsCaller, asOf: number): SettingsEntry {
   const { rule, ...rest } = e;
   const change: SettingChange = changeFor(toRule(rule), caller);
+  if (e.id === "model.localFiles" && caller.kind !== "app" && rest.choices) {
+    // The local app alone offers to remove the working copy before the download.
+    rest.choices = rest.choices.map((c) => c.value === "again" && c.confirm ? { value: "again", title: "Download again" } : c);
+  }
+  // Older engines send their five real choices. They have not adopted the new bot policy.
+  if (e.id === "computer.level" && e.choices?.length === 2 && e.choices.some(c => c.value === "ask-risky") && e.choices.some(c => c.value === "automatic")) {
+    return { ...rest, value: botLevel(e.value), change, asOf };
+  }
   return { ...rest, change, asOf };
 }
 
@@ -122,6 +186,12 @@ export class SettingsList {
   /** The record's entries as another environment reads them, each by its text: checked once, when it first appears. */
   #shown = new Map<string, { text: string; entry: SettingsRecordEntry }>();
   #heardTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The other environments' whole lists, where a record doesn't hold one. */
+  readonly #wholes: WholeLists;
+  /** The environments that asked for this one's list since it last changed. */
+  readonly #askers = new Set<string>();
+  /** The phones that read the list for their Settings (`phoneLooks`). */
+  readonly #phones = new Map<string, PhoneLook>();
 
   invalidate(): void {
     this.#parts = undefined;
@@ -135,6 +205,72 @@ export class SettingsList {
 
   constructor(o: SettingsListOptions) {
     this.#o = o;
+    this.#wholes = new WholeLists({
+      ...(o.carry ? { carry: (...of) => o.carry!(...of) } : {}), ...(o.log ? { log: (line) => o.log!(line) } : {}),
+      changed: (computer, ids) => this.#changedThere(computer, ids),
+    });
+  }
+
+  #changedThere(computer: string, ids: string[]): void { this.changeSaid(); this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer, ids: ids.slice(0, 512) }); }
+
+  /** `settings_changed` goes out: a phone whose Settings are open reads the list again on it, and that read is for them. */
+  changeSaid(): void {
+    const now = this.#o.now();
+    for (const p of this.#phones.values()) {
+      if (p.unfollowed !== undefined && now - p.unfollowed >= PHONE_LOOKS_MS) p.looks = false;
+      if (p.looks) p.dueAt = now;
+    }
+  }
+
+  /** For the phone apps that don't say that a page of settings is open (`look`): they read `reads.list` after most of the times their Settings
+   *  read the list, and after none of its other readers (the time zone on a touch, a card, a routine). What Settings just read was the copies,
+   *  so the others are asked now, and `settings_changed` has them read again. */
+  phoneLooks(device: string): void {
+    const p = this.#phones.get(device);
+    if (p === undefined || p.says) return;
+    p.looks = true;
+    delete p.unfollowed;
+    if (p.served) return;
+    p.dueAt = this.#o.now();
+    const { others } = this.#others();
+    for (const { c, row } of others) void this.#wholes.read(c, row.entries, false).then((held) => { if (held !== undefined && p.dueAt !== undefined) this.#changedThere(c.name, []); });
+    // (Nothing is missing from what it has.)
+    if (others.length === 0) { p.served = true; delete p.dueAt; }
+  }
+
+  /** `computer` says that its list changed, or a change was made there from here: what is open reads it again. */
+  changedThere(computer: string): void {
+    const want = computer.toLowerCase();
+    const c = this.#o.computers().find((x) => !x.self && (x.name.toLowerCase() === want || this.#linkName(x).toLowerCase() === want));
+    if (c !== undefined && this.#wholes.moved(c.device)) this.#changedThere(c.name, []);
+  }
+
+  #linkName(c: SettingsComputer): string { return this.#o.linkName?.(c.device) ?? c.name; }
+
+  /** The link to another environment went: its record's copy is what there is of it. */
+  away(device: string): void {
+    this.#askers.delete(device);
+    const c = this.#o.computers().find((x) => x.device === device);
+    if (this.#wholes.drop(device) && c !== undefined) this.#changedThere(c.name, []);
+  }
+
+  /** This environment's own list, for another of the person's (`settings.list` from there): its own alone, and a word when it changes. `cut`: that one
+   *  didn't say that it takes all of a long one. */
+  async listFor(device: string, cut = false): Promise<SettingsComputerList[]> {
+    // (Built first: what was still to be taken is in the answer, and no change after it.)
+    await this.#read();
+    this.#askers.add(device);
+    return this.list({ kind: "peer", device }, this.#self().name, false, cut);
+  }
+
+  #tellAskers(): void {
+    for (const device of [...this.#askers]) {
+      this.#askers.delete(device);
+      const c = this.#o.computers().find((x) => x.device === device);
+      if (c === undefined) continue;
+      // (It didn't take it: the next change is told again, or its link is gone and it asks anew.)
+      this.#o.tell?.(this.#linkName(c))?.catch(() => { if (this.#o.peerFeatures(device) !== undefined) this.#askers.add(device); });
+    }
   }
 
   #self(): SettingsComputer {
@@ -197,19 +333,11 @@ export class SettingsList {
   }
 
   #take(own: OwnSetting[]): void {
-    // What goes in the record: the entries in order, within the cap (the last ones are left out, and said once).
-    const texts: string[] = [];
     const shown = new Map<string, { text: string; entry: SettingsRecordEntry }>();
     const ids: string[] = [];
-    let size = 2;
-    for (const o of own) {
+    // This environment's own apps and phones read every entry, and another environment that asks for them. The caps are the record's, which goes to the others.
+    for (const o of own.length > SETTINGS_WHOLE_MAX ? [{ entry: limited(false) }, ...own.slice(0, SETTINGS_WHOLE_MAX - 1)] : own) {
       const t = JSON.stringify(o.entry);
-      if (size + bytes(t) + 1 > SETTINGS_RECORD_MAX_BYTES) {
-        this.#o.log?.(`[settings list] ${own.length - texts.length} entries don't fit this environment's record`);
-        break;
-      }
-      size += bytes(t) + 1;
-      texts.push(t);
       // As the record reads back; one unchanged since last time was checked then.
       const before = this.#shown.get(o.entry.id);
       const entry = before?.text === t ? before.entry : SettingsRecordEntry.safeParse(JSON.parse(t)).data;
@@ -219,29 +347,45 @@ export class SettingsList {
     }
     for (const id of this.#shown.keys()) if (!shown.has(id)) ids.push(id);
     this.#shown = shown;
+    const texts = this.#fitting(firstSettings(own.map((o) => o.entry), limited(false)));
     const text = `[${texts.join(",")}]`;
-    if (text === this.#ownText) return;
+    const changed = text !== this.#ownText;
+    // A local value can change outside the part that fits in the record.
+    if (!changed && ids.length === 0) return;
     this.#ownText = text;
     this.#publishedAt = this.#o.now();
     const self = this.#self();
-    this.#o.published?.(self.device);
+    if (changed) this.#o.published?.(self.device);
+    this.changeSaid();
     this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: self.name, ids: ids.slice(0, 512) });
+    this.#tellAskers();
   }
 
-  /** Every environment's list (or one's), for this caller. */
-  async list(caller: SettingsCaller, computer?: string): Promise<SettingsComputerList[]> {
-    const want = computer === undefined ? undefined : this.#find(computer);
-    const computers = this.#o.computers();
-    const records: Record<string, StoredSettingsRecord> = (want ? !want.self : computers.some(c => !c.self)) ? this.#o.store.read() : {};
-    const out: SettingsComputerList[] = [];
+  /** Old readers take the same array of ordinary entries, including a read-only notice if the list still doesn't fit without help. */
+  #fitting(own: readonly SettingsRecordEntry[]): string[] {
+    const all = own.map((e) => JSON.stringify(e));
+    const sizeOf = (texts: readonly string[]): number => texts.reduce((n, t) => n + bytes(t) + 1, 2);
+    if (sizeOf(all) <= SETTINGS_RECORD_MAX_BYTES) return all;
+    const short = all.map((_, i) => { const { help: _help, ...rest } = own[i]!; return JSON.stringify(rest); });
+    if (sizeOf(short) <= SETTINGS_RECORD_MAX_BYTES) return short;
+    const notice = JSON.stringify(limited(true));
+    let remaining = SETTINGS_RECORD_MAX_BYTES - 2 - bytes(notice);
+    const rows = short.map((t, i) => ({ t, i, cost: bytes(t) + 1, id: own[i]!.id })).filter(r => r.id !== PARTIAL_ID);
+    const kept = rows.sort((a, b) => priority(a.id) - priority(b.id) || a.cost - b.cost).filter(r => {
+      if (r.cost > remaining) return false;
+      remaining -= r.cost;
+      return true;
+    });
+    this.#o.log?.(`[settings list] ${rows.length - kept.length} entries don't fit this environment's record for the other environments`);
+    return [notice, ...kept.sort((a, b) => a.i - b.i).map(r => r.t)];
+  }
+
+  /** The other environments (or the one named), each as its record shows it, and those of them that can be asked for more than it holds. */
+  #others(only?: string): { rows: SettingsComputerList[]; others: { c: SettingsComputer & { linkName: string }; row: SettingsComputerList }[] } {
+    const computers = this.#o.computers().filter((c) => !c.self && (only === undefined || c.device === only));
+    const records: Record<string, StoredSettingsRecord> = computers.length > 0 ? this.#o.store.read() : {};
+    const rows: SettingsComputerList[] = [], others: { c: SettingsComputer & { linkName: string }; row: SettingsComputerList }[] = [];
     for (const c of computers) {
-      if (want !== undefined && c.device !== want.device) continue;
-      if (c.self) {
-        await this.#read();
-        const asOf = this.#o.recordTime?.(c.device) ?? this.#publishedAt;
-        out.push({ computer: c.name, device: c.device, self: true, online: true, asOf, entries: [...this.#shown.values()].map(({ entry }) => entryFor(entry, caller, asOf)) });
-        continue;
-      }
       const text = records[c.device]?.text;
       // When the record was written (the stream's time), else when it was taken here.
       const asOf = this.#o.recordTime?.(c.device) ?? records[c.device]?.at;
@@ -252,14 +396,68 @@ export class SettingsList {
       // A change for another environment reaches it over the link, from whichever of the person's places it was made, so
       // that environment judges it as another environment's (`peer`): the terminal's exemption is its own environment's
       // only. An environment it can't reach takes none.
-      const entries = text === undefined ? [] : recordEntries(text).map((e) => {
+      const record = text === undefined ? [] : recordEntries(text);
+      const entries = record.map((e) => {
         const r = entryFor(e, { kind: "peer", device: c.device }, asOf ?? 0);
         return blocked ? { ...r, change: "no" as const } : r;
       });
-      out.push({ computer: c.name, device: c.device, self: false, online: c.online, ...(older ? { older: true as const } : {}), ...(asOf !== undefined ? { asOf } : {}), entries });
+      const row: SettingsComputerList = { computer: c.name, device: c.device, self: false, online: c.online, ...(older ? { older: true as const } : {}), ...(asOf !== undefined ? { asOf } : {}), entries };
+      rows.push(row);
+      if (blocked || features === undefined || holdsAll(record)) this.#wholes.drop(c.device);
+      else others.push({ c: { ...c, linkName: this.#linkName(c) }, row });
     }
-    return out;
+    return { rows, others };
   }
+
+  /** Every environment's list (or one's), for this caller. `look`: a page of settings is open and shows it. `cut`: the caller is a program that may be from
+   *  before lists of more than `SETTINGS_ENTRIES_MAX` entries, and didn't say that it takes one. */
+  async list(caller: SettingsCaller, computer?: string, look = false, cut = false): Promise<SettingsComputerList[]> {
+    const want = computer === undefined ? undefined : this.#find(computer);
+    const { rows, others } = want?.self === true ? { rows: [], others: [] } : this.#others(want?.device);
+    // The terminal and a tool name one environment, or read once: they hear no change.
+    const once = caller.kind === "cli" || (caller.kind === "app" && computer !== undefined);
+    let phone: PhoneLook | undefined;
+    if (caller.kind === "phone" && computer === undefined) {
+      phone = this.#phones.get(caller.device);
+      if (phone === undefined) this.#phones.set(caller.device, phone = { says: false, looks: false, served: false, whole: new Set() });
+      // What is due goes once: `phoneLooks` says whether it was Settings that read it.
+      const now = this.#o.now(), { at, dueAt } = phone;
+      if (look) { phone.says = true; phone.looks = false; }
+      const due = look || (dueAt !== undefined && now - dueAt < PHONE_DUE_MS);
+      if (due) phone.at = now;
+      phone.served = look = due || (!phone.says && at !== undefined && now - at < PHONE_AGAIN_MS);
+      delete phone.dueAt;
+      phone.unfollowed ??= now;
+    }
+    const asked = look || once ? others.map(({ c, row }) => ({ row, whole: this.#wholes.read(c, row.entries, once) })) : [];
+    const self = this.#o.computers().find((c) => c.self);
+    const out: SettingsComputerList[] = [];
+    if (self !== undefined && (want === undefined || want.self)) {
+      await this.#read();
+      const asOf = this.#o.recordTime?.(self.device) ?? this.#publishedAt;
+      out.push({ computer: self.name, device: self.device, self: true, online: true, asOf, entries: this.#taken([...this.#shown.values()].map(({ entry }) => entryFor(entry, caller, asOf)), asOf, cut || (caller.kind === "phone" && this.#shownBytes() > PHONE_OWN_MAX_BYTES)) });
+    }
+    // A phone takes one answer of at most 4 MiB, or none of it: what goes past this shows as its copy there. What it already showed whole comes first.
+    let room = caller.kind === "phone" ? PHONE_WHOLES_MAX_BYTES : Infinity;
+    const had = phone?.whole ?? new Set<string>();
+    for (const { row, whole } of asked.sort((a, b) => Number(had.has(b.row.device)) - Number(had.has(a.row.device)))) {
+      const w = await whole;
+      if (w === undefined) { had.delete(row.device); continue; }
+      let entries = this.#taken(w.entries, w.asOf ?? 0, cut), size = entries === w.entries ? w.bytes : bytes(JSON.stringify(entries));
+      // (Too long for a phone as a whole: the first of it, where those fit.)
+      if (size > room && entries === w.entries && entries.length > SETTINGS_ENTRIES_MAX) { entries = this.#taken(w.entries, w.asOf ?? 0, true); size = bytes(JSON.stringify(entries)); }
+      if (size > room) { had.delete(row.device); continue; }
+      room -= size;
+      had.add(row.device);
+      row.entries = entries;
+      if (w.asOf !== undefined) row.asOf = w.asOf;
+    }
+    const order = new Map(this.#o.computers().map((c, i) => [c.device, i]));
+    return [...out, ...rows].sort((a, b) => (order.get(a.device) ?? 0) - (order.get(b.device) ?? 0));
+  }
+
+  #taken(entries: SettingsEntry[], asOf: number, cut: boolean): SettingsEntry[] { return cut && entries.length > SETTINGS_ENTRIES_MAX ? [...firstSettings(entries, cutLine(asOf))] : entries; }
+  #shownBytes(): number { let n = 0; for (const { text } of this.#shown.values()) n += bytes(text); return n; }
 
   #find(name: string): SettingsComputer {
     const want = name.toLowerCase();
@@ -280,13 +478,16 @@ export class SettingsList {
 
   /** One change, for this caller, on the environment that owns the setting. */
   async set(caller: SettingsCaller, p: { computer: string; id: string; value: SettingValue; confirmed?: boolean; byBot?: boolean; secretOnly?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
+    if (p.id === "computer.level" && p.value !== "ask-risky" && p.value !== "automatic") throw new ContractError("invalid", "Choose Ask if risky or Fully automatic.");
     const c = this.#find(p.computer);
     if (c.self) return this.setHere(caller, p);
     this.#reachable(c);
     const said = { id: p.id, value: p.value, ...(p.byBot ? { byBot: true } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) };
     const r = (await this.#carry(c.name, "settings.set", { computer: c.name, ...said, ...(p.secretOnly ? { secretOnly: true } : {}) }, () => this.#o.request(c.device, p.secretOnly ? "settings.setSecret" : "settings.set", said))) as { entry?: unknown };
     const entry = SettingsEntry.safeParse(r?.entry);
-    if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`);
+    this.changedThere(c.name);
+    // It answered the change, so the change may well be made.
+    if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`, { lostInFlight: true });
     return { applied: true, entry: entry.data };
   }
 
@@ -296,21 +497,41 @@ export class SettingsList {
     const found = (await this.refresh()).find((o) => o.entry.id === p.id);
     if (found === undefined) throw new ContractError("not_found", `There is no setting ${p.id} on ${this.#self().name}`);
     const e = found.entry;
+    // A native foreground report updates only the observed zone. The pin is a
+    // separate, ordinary preference and survives every report.
+    const zone = this.#o.sources.zone;
+    if (zone && e.id === "ui.deviceTimeZone" && !p.byBot && !p.secretOnly && (caller.kind === "phone" || caller.kind === "app") && typeof p.value === "string") {
+      if (e.value !== p.value) {
+        zone.report(p.value);
+        this.invalidate();
+        await this.refresh();
+      }
+      return { applied: true, entry: entryFor({ ...e, value: p.value }, caller, this.#publishedAt) };
+    }
     if (p.byBot && e.section === "telemetry" && p.value === true) {
       throw new ContractError("refused", "Only the person can turn on reporting in Settings.");
     }
     if (p.secretOnly && e.kind !== "secret") throw new ContractError("refused", "Choose a secret field.");
     // A cached record can lag a local change. Judge a raise again at its destination.
-    if (p.byBot && !p.confirmed && e.id === "computer.level" && changePolicy["computer.level"](e, p.value)) {
+    if (p.byBot && !p.confirmed && (e.id === "computer.level" || e.id === "coding.startLevel") && changePolicy["computer.level"](e, p.value)) {
       throw new ContractError("refused", "The level changed. Read it again before raising it.");
     }
+    // Asked where the agent runs. One from before that card says no yes, and gets none here.
+    if (p.byBot && !p.confirmed && needsTheirYes(e, p.value)) {
+      throw new ContractError("refused", `${e.title} changes only with the person's yes on a card.`);
+    }
+    if (p.byBot && !p.confirmed && isReviewSetting(e.id)) throw new ContractError("refused", "The command safety check needs your confirmation.");
     const chosen = e.choices?.find((x) => x.value === p.value);
     const toConfirm = chosen?.confirm === true && e.value !== p.value;
-    const why = refusalOf(toRule(e.rule), caller, { title: e.title, ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}), toConfirm, ...(e.hereLine !== undefined ? { hereLine: e.hereLine } : {}) });
+    const why = refusalOf(toRule(e.rule), caller, { title: e.title, ...(chosen ? { choice: chosen.title } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}), toConfirm, ...(e.hereLine !== undefined ? { hereLine: e.hereLine } : {}) });
     if (why !== null) throw new ContractError("refused", why);
     if (found.set === undefined) throw new ContractError("refused", `${e.title} can't be changed from Settings`);
     if (found.already?.(p.value) === true) return { applied: true, entry: entryFor(e, caller, this.#publishedAt) };
-    checkValue(e, p.value);
+    checkValue(found.options ? { ...e, choices: found.options } : e, p.value);
+    if (JOB_MODELS.some(([id]) => id === e.choicesFrom)) {
+      const picked = (await this.choicesHere(e.choicesFrom!)).find(x => x.value === p.value);
+      if (!picked || picked.off) throw new ContractError("invalid", "Choose an available model.");
+    }
     if (e.choicesFrom === "models" && typeof p.value === "string") {
       const row = activeCatalog().models.find((m) => m.key === p.value);
       const why = row && placeRefusal(row);
@@ -318,12 +539,14 @@ export class SettingsList {
     }
     // A plugin's own list: one of its choices, and one that can be chosen now. Nothing at all goes back to the plugin's default.
     if (e.choicesFrom !== undefined && pluginOfChoiceList(e.choicesFrom) !== undefined && p.value !== null && p.value !== "") {
-      const picked = (await this.choicesHere(e.choicesFrom)).find((x) => x.value === p.value);
-      if (picked === undefined) throw new ContractError("invalid", `${e.title} takes one of its choices`);
-      if (picked.off !== undefined) throw new ContractError("refused", `${picked.title}: ${picked.off}`);
+      const { choices, more } = await this.listHere(e.choicesFrom);
+      const picked = choices.find((x) => x.value === p.value);
+      // Beside a list that isn't complete a value of the person's own is taken as it stands.
+      if (picked === undefined && (more !== true || typeof p.value !== "string" || p.value.trim() === "")) throw new ContractError("invalid", `${e.title} takes one of its choices`);
+      if (picked?.off !== undefined) throw new ContractError("refused", `${picked.title}: ${picked.off}`);
     }
     try {
-      await found.set(p.value, { terminal: caller.kind === "cli", confirmed: p.confirmed === true });
+      await found.set(p.value, { terminal: caller.kind === "cli", localApp: caller.kind === "app" && !p.byBot, confirmed: p.confirmed === true, hand: caller.kind === "app" && p.byBot !== true });
     } finally {
       this.invalidate();
     }
@@ -332,24 +555,51 @@ export class SettingsList {
   }
 
   /** A long choice list, from the environment that owns it. */
-  async choices(p: { computer: string; list: string }): Promise<SettingChoice[]> {
+  async choices(p: { computer: string; list: string }): Promise<SettingChoice[]> { return (await this.choiceList(p)).choices; }
+
+  /** The same, with whether it is complete. */
+  async choiceList(p: { computer: string; list: string }): Promise<SettingChoiceList> {
     const c = this.#find(p.computer);
-    if (c.self) return this.choicesHere(p.list);
+    if (c.self) return this.listHere(p.list);
     this.#reachable(c);
-    const r = (await this.#carry(c.name, "settings.choices", { computer: c.name, list: p.list }, () => this.#o.request(c.device, "settings.choices", { list: p.list }))) as { choices?: unknown };
+    const r = (await this.#carry(c.name, "settings.choices", { computer: c.name, list: p.list }, () => this.#o.request(c.device, "settings.choices", { list: p.list }))) as { choices?: unknown; more?: unknown; reset?: unknown };
     const parsed = z.array(z.unknown()).max(10_000).safeParse(r?.choices);
-    return parsed.success ? (parsed.data as SettingChoice[]) : [];
+    return { choices: parsed.success ? (parsed.data as SettingChoice[]) : [], ...(r?.more === true ? { more: true as const } : {}), ...(r?.reset === true ? { reset: true as const } : {}) };
+  }
+
+  /** A list of this environment's, with whether it is complete: only a plugin's own may not be. */
+  async listHere(list: string): Promise<SettingChoiceList> {
+    const field = pluginOfChoiceList(list);
+    return field === undefined ? { choices: await this.choicesHere(list) } : this.#pluginChoices(field.pluginId, field.key, field.bot);
   }
 
   /** A long choice list of this environment's. */
   async choicesHere(list: string): Promise<SettingChoice[]> {
+    if (list === "ui.theme" || list === "ui.language") {
+      const row = (await this.#read()).find(o => o.entry.id === list);
+      const choices = row?.options ?? row?.entry.choices ?? [];
+      if (choices.length > 10_000) throw new ContractError("failed", "This list has more than 10,000 choices. Disable some plugins to shorten it.");
+      return choices;
+    }
     // A live read on demand. No batch in the record stream, its cache or a change event.
     if (list === "telemetry.preview" && this.#o.sources.telemetry) {
       const json = this.#o.sources.telemetry.preview();
       return (json.match(/.{1,180}/g) ?? []).map((title, i) => ({ title, value: String(i) }));
     }
     const field = pluginOfChoiceList(list);
-    if (field !== undefined) return this.#pluginChoices(field.pluginId, field.key, field.bot);
+    if (field !== undefined) return (await this.#pluginChoices(field.pluginId, field.key, field.bot)).choices;
+    if (list === "timeZones") {
+      const names = new Set(["UTC", ...Intl.supportedValuesOf("timeZone")]);
+      return [{ value: "auto", title: "Automatic" }, ...[...names].map(value => ({ value, title: value.replaceAll("_", " ") }))];
+    }
+    const job = JOB_MODELS.find(([id]) => id === list);
+    if (job && this.#o.sources.jobs) {
+      const info = this.#o.sources.jobs.get(job[1]);
+      const allowed = new Set(info.permitted.flatMap(p => p.models));
+      const models = (await this.choicesHere("models")).filter(c => allowed.has(String(c.value)));
+      models.unshift({ value: "auto", title: "Automatic" });
+      return models.slice(0, 10_000);
+    }
     if (list !== "models") throw new ContractError("not_found", `There is no choice list ${list}`);
     const r = (await this.#o.sources.call("models.list", {})) as { models?: { id?: unknown; name?: unknown; providerName?: unknown; signedIn?: unknown }[] };
     const out: SettingChoice[] = [];
@@ -374,11 +624,11 @@ export class SettingsList {
     return out;
   }
 
-  /** What a plugin names for one of its fields, each read as a choice; one that isn't is left out. */
-  async #pluginChoices(pluginId: string, key: string, bot?: string): Promise<SettingChoice[]> {
+  /** What a plugin names for one of its fields (`settingChoiceList`). */
+  async #pluginChoices(pluginId: string, key: string, bot?: string): Promise<SettingChoiceList> {
     const said = await this.#o.sources.pluginChoices?.(pluginId, key, bot);
     if (said === undefined) throw new ContractError("not_found", `${pluginId} names no choices for ${key}`);
-    return (Array.isArray(said) ? said.slice(0, 256) : []).flatMap((c) => { const r = SettingChoice.safeParse(c); return r.success ? [r.data] : []; });
+    return settingChoiceList(said);
   }
 
   /** The icon of the app an entry is about, from the environment that owns the entry; null when there is none to show (that
@@ -409,10 +659,10 @@ export class SettingsList {
     return this.setHere({ kind: "peer", device: from }, { ...p.data, secretOnly });
   }
 
-  async peerChoices(raw: unknown): Promise<{ choices: SettingChoice[] }> {
+  async peerChoices(raw: unknown): Promise<SettingChoiceList> {
     const p = PeerChoicesParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", "settings.choices takes a list");
-    return { choices: await this.choicesHere(p.data.list) };
+    return this.listHere(p.data.list);
   }
 
   /** The stream's source: this environment's record (its list now) and the others' last records. */
@@ -440,9 +690,12 @@ export class SettingsList {
         const all = this.#o.store.read();
         if (value === undefined) delete all[id];
         else all[id] = { ...all[id], text: value, at: this.#o.now() };
-        await this.#o.store.write(all);
+        const written = this.#o.store.write(all);
+        // (A read sees the record from here on, so what was asked before it isn't current any more.)
+        if (value === undefined) this.#wholes.drop(id); else this.#wholes.moved(id);
+        await written;
         const c = this.#o.computers().find((x) => x.device === id);
-        if (c !== undefined) this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: c.name, ids: value === undefined ? [] : recordEntries(value).map((e) => e.id).slice(0, 512) });
+        if (c !== undefined) this.#changedThere(c.name, value === undefined ? [] : recordEntries(value).map((e) => e.id));
       },
       encode: (value) => value,
       decode: (text) => (bytes(text) <= 64 * 1024 && RecordText.safeParse((() => { try { return JSON.parse(text); } catch { return undefined; } })()).success ? text : undefined),

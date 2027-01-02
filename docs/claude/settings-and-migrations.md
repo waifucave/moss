@@ -5,7 +5,7 @@
 ## Adding a setting
 
 1. **The value** goes in `<home>/settings.json` through `settings.ts`, optional, with its default in one reader. A plugin's own setting is declared in its manifest instead.
-2. **The row people see** goes in the one settings list, `settings-list/entries.ts`. The desktop pages, the phones and MOSS's own settings tools all read it from there. `settings-list/who.ts` decides who may change it, and from where.
+2. **The row people see** goes in the one settings list, `settings-list/entries.ts`. The desktop pages, the phones and MOSS's own settings tools all read it from there. `settings-list/who.ts` decides who may change it, and from where. Other environments get it as a record of at most 60 KB; a longer list is asked for while a page of settings shows it (`look`) (`settings-list/whole.ts`).
 3. **Whether it follows the person** to their other computers: `SYNCED_SETTINGS_KEYS` in `settings.ts`. A setting about this computer stays off that list.
 4. **Its words** are for a person who doesn't know the code. `packages/core/test/settings-list/chat-reach.test.ts` fails when a control on a page has no way through MOSS's settings tools.
 
@@ -32,7 +32,7 @@ For the stores, signed streams and downgrade tests, see [Two versions in one gro
 - `<home>/migration/manifest.json` is written atomically per step; a half-migrated home refuses boot `home_half_migrated` until `--resume`/`--rollback` (never auto-resumed). CLI: `moss migrate [--from <dir>] [--status|--resume|--rollback] [--yes]` (`packages/cli/src/commands/migrate.ts`).
 
 ## Runtime-state schema v21 and the way back
-- `runtimes/runtime-state.db` is at schema v21 (`RUNTIME_STATE_SCHEMA_VERSION`; main's `test/cowork/schema-docs-pin.test.ts` pins this doc and `docs/RELEASE-NOTES-cowork-schema.md` to it). Every daemon runs the whole ladder on upgrade, Cowork or not, and every Cowork table stays empty in production (nothing writes a Cowork row; pinned by `test/cowork/boot-quiet.test.ts`). What the last four steps add, all records only (`cowork/schema.ts`):
+- `runtimes/runtime-state.db` is at schema v21 (`RUNTIME_STATE_SCHEMA_VERSION`; main's `test/cowork/schema-docs-pin.test.ts` pins this doc and `docs/RELEASE-NOTES-cowork-schema.md` to it). Every daemon runs the whole ladder on upgrade, in one transaction (all of its steps or none), Cowork or not, and every Cowork table stays empty in production (nothing writes a Cowork row; pinned by `test/cowork/boot-quiet.test.ts`). What the last four steps add, all records only (`cowork/schema.ts`):
   - **v18** (`rebuildsParentTable`): rebuilds `cowork_conversations` with `location_kind` and `backend_session_id`, and adds the write-once `cowork_home_binding`.
   - **v19**: `cowork_session_reservations`, the durable first step of a Cowork `session.create`.
   - **v20**: `cowork_exports.content_digest` and `cowork_export_output_ids` (content-out).

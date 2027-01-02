@@ -1,9 +1,9 @@
 {
   "manifest": 1,
   "name": "Avatar",
-  "description": "MOSS Code's avatar: one figure beside your sessions and, when you turn it on, on your screen. It follows what your sessions are doing and moves its mouth when MOSS Voice speaks. Figures come from avatar packs.",
+  "description": "Characters for your bots: give a bot one on its look page in MOSS, and it stands on your screen and does what the bot does. In MOSS Code, one figure beside your sessions. Characters come from avatar packs.",
   "engines": {
-    "moss": "^1.0.0"
+    "moss": "^1.1.0"
   },
   "client": {
     "entry": "client/index.tsx",
@@ -19,6 +19,8 @@
     "activity.read.sessions",
     "activity.read.bots",
     "overlay",
+    "tray",
+    "shell.control",
     "files"
   ],
   "settings": {
@@ -33,7 +35,107 @@
       "title": "On the screen",
       "description": "The figure also stands on your screen, over other windows, while MOSS runs.",
       "default": false,
+      "scope": "device",
+      "userOnly": true
+    },
+    "botFigure": {
+      "type": "string",
+      "title": { "en": "Character", "ja": "キャラクター" },
+      "description": { "en": "It does what the bot does, at the top of its chat and, where that is on, on your screen.", "ja": "チャットの上部と画面上で、ボットに合わせて動きます。" },
+      "choices": "figureChoices",
+      "default": "none",
+      "scope": "bot",
+      "about": "look"
+    },
+    "botTopSize": {
+      "type": "enum",
+      "title": { "en": "Size in the chat", "ja": "チャットでの大きさ" },
+      "options": [
+        { "value": "small", "title": { "en": "Small", "ja": "小" } },
+        { "value": "medium", "title": { "en": "Medium", "ja": "中" } },
+        { "value": "large", "title": { "en": "Large", "ja": "大" } }
+      ],
+      "default": "small",
+      "scope": "bot",
+      "about": "look",
+      "dependsOn": "botFigure"
+    },
+    "botOnScreen": {
+      "type": "boolean",
+      "title": { "en": "On the screen", "ja": "画面上に表示" },
+      "description": { "en": "On this environment's screen, where you drag it, also with MOSS's windows closed. Right-click it for its size and its chat, or to hide it. Not on Linux with Wayland.", "ja": "この環境の画面の、ドラッグした場所に表示します。MOSSのウィンドウを閉じても残ります。右クリックでサイズ変更、チャットの表示、非表示ができます。WaylandのLinuxでは使えません。" },
+      "default": false,
+      "scope": "bot-device",
+      "about": "look",
+      "dependsOn": "botFigure",
+      "userOnly": true
+    },
+    "botStays": {
+      "type": "boolean",
+      "title": { "en": "Always this bot's", "ja": "常にこのボットを表示" },
+      "description": { "en": "One character stands on the screen at a time: that of the bot last at work or in talk. On, this one stays.", "ja": "画面上のキャラクターは1体で、最後に作業や会話をしたボットのものです。オンにすると、このボットのものを表示し続けます。" },
+      "default": false,
+      "scope": "bot-device",
+      "about": "look",
+      "dependsOn": "botOnScreen"
+    },
+    "botPortrait": {
+      "type": "string",
+      "title": "Portrait",
+      "default": "",
+      "scope": "bot",
+      "hidden": true,
+      "about": "portrait",
+      "dependsOn": "botFigure"
+    },
+    "botFigureFailed": {
+      "type": "string",
+      "title": "Why it can't be shown",
+      "default": "",
+      "scope": "bot-device",
+      "hidden": true
+    },
+    "botScreenFailed": {
+      "type": "string",
+      "title": "Why it can't be shown on the screen",
+      "default": "",
+      "scope": "bot-device",
+      "hidden": true
+    },
+    "botPortraitSeen": {
+      "type": "string",
+      "title": "The files its portrait stands for here",
+      "default": "",
+      "scope": "bot-device",
+      "hidden": true
+    },
+    "botFigureHas": {
+      "type": "string",
+      "title": "What its character can do",
+      "default": "",
+      "scope": "bot",
+      "hidden": true
+    },
+    "overFullScreen": {
+      "type": "boolean",
+      "title": { "en": "Over full-screen apps", "ja": "フルスクリーンのアプリの上にも表示" },
+      "description": { "en": "The figure on the screen also stands over an app in full screen.", "ja": "フルスクリーンのアプリの上にも、画面上のアバターを表示します。" },
+      "default": false,
       "scope": "device"
+    },
+    "inPictures": {
+      "type": "boolean",
+      "title": { "en": "In screen pictures and recordings", "ja": "スクリーンショットと画面収録に含める" },
+      "description": { "en": "The figure on the screen also shows in pictures, recordings and shares of your screen. Off, MOSS's own pictures leave it out on a Mac and on Windows; on a Mac other programs may still show it, and on Linux it always shows.", "ja": "画面上のアバターを、スクリーンショット、画面収録、画面共有にも表示します。オフの場合、MacとWindowsではMOSSが撮る画像に含めません。Macでは他のアプリの画像に写ることがあり、Linuxでは常に表示されます。" },
+      "default": false,
+      "scope": "device"
+    },
+
+    "parts": {
+      "type": "string",
+      "title": "Each figure's parts that are off or on",
+      "default": "",
+      "hidden": true
     },
     "followBots": {
       "type": "boolean",
@@ -84,11 +186,97 @@
                 },
                 "framing": {
                   "type": "object"
+                },
+                "shape": {
+                  "type": "boolean"
+                },
+                "face": {
+                  "type": "object"
+                },
+                "picture": {
+                  "type": "number"
+                },
+                "textureBudget": {
+                  "type": "number"
+                },
+                "maxFps": {
+                  "type": "object"
+                },
+                "reducedMotion": {
+                  "type": "boolean"
+                },
+                "bot": {
+                  "type": "string"
                 }
               }
             },
             "title": "Figure renderers",
-            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?`. The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box? }` (`points.send`): what its model answers to and where the figure stands. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
+            "label": { "en": "Avatar renderer", "ja": "アバター描画" },
+            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?` (`{ mode?, crop?, headroom? }`; `mode`: `full`, `bust`, `waist`, or `face`, the face and a little more, for a circle), `face?` (where the pack says the face is: `{ x, y, width }`, its middle and width as shares of the drawing), `shape?`, `picture?` (draw a picture of the figure at rest, that many pixels a side, and send it once), `maxFps?` and `textureBudget?` (MiB) for a small figure, `reducedMotion?` (the person asked for less motion: it stands still, with its expression and a blink alone), `bot?` (whose figure it is: its mouth moves with that bot's voice alone). The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box?, shape?, picture? }` (`points.send`): what its model answers to, where the figure stands and, where the prop `shape` asks for it, which cells of its own frame it draws in (`{ columns, rows, cells }`, at most 128 a side, `1` where something is drawn), twice a second at most: on the screen, clicks pass through everywhere else. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
+            "fills": {
+              "ok": "it draws the figure the avatar plugin shows: it is handed the figure's model files and the avatar plugin's cues"
+            }
+          }
+        }
+      },
+      {
+        "spot": "bot.head",
+        "id": "bot-head",
+        "component": "BotFigure",
+        "size": "botTopSize",
+        "declares": {
+          "moss.character.renderer": {
+            "shape": "keyed",
+            "props": {
+              "type": "object",
+              "properties": {
+                "mount": {
+                  "type": "string"
+                },
+                "src": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string"
+                },
+                "format": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "portrait": {
+                  "type": "string"
+                },
+                "framing": {
+                  "type": "object"
+                },
+                "shape": {
+                  "type": "boolean"
+                },
+                "face": {
+                  "type": "object"
+                },
+                "picture": {
+                  "type": "number"
+                },
+                "textureBudget": {
+                  "type": "number"
+                },
+                "maxFps": {
+                  "type": "object"
+                },
+                "reducedMotion": {
+                  "type": "boolean"
+                },
+                "bot": {
+                  "type": "string"
+                }
+              }
+            },
+            "title": "Figure renderers",
+            "label": { "en": "Avatar renderer", "ja": "アバター描画" },
+            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?` (`{ mode?, crop?, headroom? }`; `mode`: `full`, `bust`, `waist`, or `face`, the face and a little more, for a circle), `face?` (where the pack says the face is: `{ x, y, width }`, its middle and width as shares of the drawing), `shape?`, `picture?` (draw a picture of the figure at rest, that many pixels a side, and send it once), `maxFps?` and `textureBudget?` (MiB) for a small figure, `reducedMotion?` (the person asked for less motion: it stands still, with its expression and a blink alone), `bot?` (whose figure it is: its mouth moves with that bot's voice alone). The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box?, shape?, picture? }` (`points.send`): what its model answers to, where the figure stands and, where the prop `shape` asks for it, which cells of its own frame it draws in (`{ columns, rows, cells }`, at most 128 a side, `1` where something is drawn), twice a second at most: on the screen, clicks pass through everywhere else. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
             "fills": {
               "ok": "it draws the figure the avatar plugin shows: it is handed the figure's model files and the avatar plugin's cues"
             }
@@ -101,14 +289,15 @@
         "title": "Avatar on screen",
         "component": "FigureOnScreen",
         "when": {
-          "setting": {
-            "onScreen": true
-          }
+          "anySetting": ["onScreen", "botOnScreen"]
         },
         "window": {
           "type": "overlay",
           "alwaysOnTop": true,
           "transparent": true,
+          "focus": "never",
+          "moves": true,
+          "with": "apps",
           "placement": {
             "macos": "bottom-right",
             "windows": "bottom-right",
@@ -141,16 +330,44 @@
                 },
                 "framing": {
                   "type": "object"
+                },
+                "shape": {
+                  "type": "boolean"
+                },
+                "face": {
+                  "type": "object"
+                },
+                "picture": {
+                  "type": "number"
+                },
+                "textureBudget": {
+                  "type": "number"
+                },
+                "maxFps": {
+                  "type": "object"
+                },
+                "reducedMotion": {
+                  "type": "boolean"
+                },
+                "bot": {
+                  "type": "string"
                 }
               }
             },
             "title": "Figure renderers",
-            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?`. The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box? }` (`points.send`): what its model answers to and where the figure stands. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
+            "label": { "en": "Avatar renderer", "ja": "アバター描画" },
+            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?` (`{ mode?, crop?, headroom? }`; `mode`: `full`, `bust`, `waist`, or `face`, the face and a little more, for a circle), `face?` (where the pack says the face is: `{ x, y, width }`, its middle and width as shares of the drawing), `shape?`, `picture?` (draw a picture of the figure at rest, that many pixels a side, and send it once), `maxFps?` and `textureBudget?` (MiB) for a small figure, `reducedMotion?` (the person asked for less motion: it stands still, with its expression and a blink alone), `bot?` (whose figure it is: its mouth moves with that bot's voice alone). The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box?, shape?, picture? }` (`points.send`): what its model answers to, where the figure stands and, where the prop `shape` asks for it, which cells of its own frame it draws in (`{ columns, rows, cells }`, at most 128 a side, `1` where something is drawn), twice a second at most: on the screen, clicks pass through everywhere else. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
             "fills": {
               "ok": "it draws the figure the avatar plugin shows: it is handed the figure's model files and the avatar plugin's cues"
             }
           }
         }
+      },
+      {
+        "spot": "app.tray",
+        "id": "put-away",
+        "title": "Character on the Screen",
+        "toggles": "on-screen"
       },
       {
         "spot": "settings.section",
@@ -236,6 +453,29 @@
                 "license": {
                   "type": "string",
                   "maxLength": 200
+                },
+                "stands": {
+                  "type": "string",
+                  "enum": ["bottom", "anywhere"]
+                },
+                "states": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "expression": { "type": "string", "maxLength": 64 },
+                      "motions": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 64 } }
+                    }
+                  }
+                },
+                "face": {
+                  "type": "object",
+                  "required": ["x", "y", "width"],
+                  "properties": {
+                    "x": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "y": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "width": { "type": "number", "minimum": 0.01, "maximum": 1 }
+                  }
                 }
               }
             },
@@ -289,6 +529,7 @@
               }
             },
             "title": "Avatar packs",
+            "label": { "en": "Avatar pack", "ja": "アバターパック" },
             "doc": "A figure: its model's entry file (a path in the pack's folder; the files beside it, of the kinds listed, come along), its format (a renderer's `moss.character.formats` id), a name, a portrait and a licence note.",
             "fills": {
               "ok": "its figures are offered in the avatar plugin's picker, and the renderer that draws one reads its model files"
@@ -322,8 +563,19 @@
         "tools": {
           "*": "on-demand"
         },
+        "preloadWith": "botFigure",
+        "readOnly": ["figure_status"],
+        "contained": ["set_expression", "play_motion", "toggle_outfit"],
         "instructions": "server/instructions.md"
       }
-    }
+    },
+    "hooks": [
+      {
+        "id": "body",
+        "on": ["turn.start", "compact.after"],
+        "handler": "body",
+        "scope": "bots"
+      }
+    ]
   }
 }

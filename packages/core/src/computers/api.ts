@@ -156,7 +156,17 @@ export function filesApiRoutes(tree: CoreTree, picked?: () => ReturnType<typeof 
       const q = opt(o);
       if (q.executable !== undefined && typeof q.executable !== "boolean") throw new ContractError("invalid", "executable is true or false");
       const w = { ...(q.createDirs === true ? { createDirs: true } : {}), ...(typeof q.executable === "boolean" ? { executable: q.executable } : {}) };
-      const handle = await pieced.begin(ctx.pluginId, async () => (isGrantRef(p) ? grant().pieced(ctx.pluginId, p, w) : treePiecedBackend(tree, p, as(ctx).as, w)));
+      const handle = await pieced.begin(ctx.pluginId, async () => {
+        if (q.saveHandle !== undefined) {
+          const g = grant(), save = s(q.saveHandle, "saveHandle");
+          return g.saves.use(ctx.pluginId, p, save, async () => {
+            const expectedHash = q.expectedHash === null ? null : s(q.expectedHash, "expectedHash");
+            const backend = await g.pieced(ctx.pluginId, p, { ...w, expectedHash });
+            return { ...backend, commit: (length: number) => g.saves.use(ctx.pluginId, p, save, () => backend.commit(length)) };
+          });
+        }
+        return isGrantRef(p) ? grant().pieced(ctx.pluginId, p, w) : treePiecedBackend(tree, p, as(ctx).as, w);
+      });
       return { handle };
     },
     "files.writePiece": async ([handle, data, offset], ctx) => {
@@ -174,6 +184,7 @@ export function filesApiRoutes(tree: CoreTree, picked?: () => ReturnType<typeof 
     // The real path of a picked file, for the host half to hand to a program of its own (ffmpeg takes paths). The
     // catalog serves it to the host half only, never the page.
     "files.path": async ([path], ctx) => grant().path(ctx.pluginId, s(path, "path")),
+    "files.folderSave": async ([folder, operation], ctx) => grant().saves.run(ctx.pluginId, s(folder, "folder"), opt(operation)),
     "files.remove": async ([path, o], ctx) => tree.remove(plain(s(path, "path")), { ...as(ctx), ...(opt(o).recursive === true ? { recursive: true } : {}) }),
     "files.move": async ([from, to], ctx) => tree.move(plain(s(from, "from")), plain(s(to, "to")), as(ctx)),
     "files.glob": async ([pattern, o], ctx) => {

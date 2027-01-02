@@ -73,7 +73,7 @@ final class MoveModel {
             let made = try await client.move(session: row.id, act)
             if act != .copy { await read() }
             return made
-        } catch let e as EnvironmentRefused { refused = e.words } catch { refused = "That didn't work." }
+        } catch let e as EnvironmentRefused { refused = e.words } catch { refused = phoneText("That didn't work.") }
         return nil
     }
 }

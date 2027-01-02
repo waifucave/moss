@@ -18,6 +18,8 @@ struct BotControls {
     var appSettings: (() -> Void)? = nil
     /// Shows a file a reply sent in the strip beside the page.
     var showFile: ((ChatReplyFile, ChatMessage) -> Void)? = nil
+    /// Shows the bot's screen in that strip.
+    var showScreen: ((ScreenWork?) -> Void)? = nil
 }
 
 struct SessionControls {
@@ -53,6 +55,8 @@ struct BotTopBar: View {
     let working: Bool
     let edge: TranscriptEdges
     let mood: BotFaceView.Mood
+    /// The bot's character, where it has one.
+    var figure: BotFigureModel? = nil
     /// Where the message box begins, on the screen.
     var messageBox: () -> CGFloat = { 0 }
     let onBrowser: (() -> Void)?
@@ -106,8 +110,7 @@ struct BotTopBar: View {
         ZStack(alignment: .top) {
             if let bot {
                 VStack(spacing: -10) {
-                    BotFaceView(name: bot.name, face: bot.face, mood: mood, size: Self.faceSize, tracksScroll: false)
-                        .prepared(portrait)
+                    BotHead(bot: bot, mood: mood, size: Self.faceSize, pose: portrait, figure: figure)
                     // The chevron says that a press opens something: the bot's look and its name.
                     HStack(spacing: 2) {
                         Text(bot.name)
@@ -125,7 +128,7 @@ struct BotTopBar: View {
                 // One element named for the bot: the face and the capsule are its picture.
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(bot.name)
-                .accessibilityValue([bot.face?.color, bot.face?.shape, bot.face?.material].compactMap { $0 }.joined(separator: ", "))
+                .accessibilityValue(figure?.standing ?? [bot.face?.color, bot.face?.shape, bot.face?.material].compactMap { $0 }.joined(separator: ", "))
                 .contentShape(Rectangle())
                 .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture()).onEnded { action in
                     switch action {
@@ -153,7 +156,8 @@ struct BotTopBar: View {
                 if let openVoice, let bot {
                     Button(action: openVoice) {
                         MossGlyph(.voiceWave, size: 22).foregroundStyle(CardPalette.reply(bot.voiceAccent, .figure))
-                            .frame(width: 44, height: 44)
+                            .dynamicTypeSize(...ComposerMetrics.iconCap)
+                            .frame(width: 44, height: 44).contentShape(.circle)
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: .circle)
@@ -162,7 +166,8 @@ struct BotTopBar: View {
                 }
                 Spacer()
                 if let onBrowser {
-                    Button(action: onBrowser) { SiteMark(icon: siteIcon).frame(width: 44, height: 44) }
+                    // The whole circle takes the finger: of a drawing in lines only the lines would.
+                    Button(action: onBrowser) { SiteMark(icon: siteIcon).frame(width: 44, height: 44).contentShape(.circle) }
                         .buttonStyle(.plain)
                         .glassEffect(.regular.interactive(), in: .circle)
                         .accessibilityLabel("Browser")
@@ -232,20 +237,29 @@ struct TranscriptGlass: UIViewRepresentable {
 }
 
 struct ChatHeader: View {
-    @Environment(\.pageBounds) private var bounds
-    @State private var topClearance: CGFloat = 0
     let bar: BotTopBar
     let reconnecting: Bool
 
     var body: some View {
-        let safe = bounds
         VStack(spacing: 0) {
             bar
             if reconnecting { ReconnectingBar() }
         }
-        .padding(.top, topClearance)
-        .onGeometryChange(for: CGFloat.self, of: { geo in
-            safe.isEmpty ? 0 : max(0, safe.minY - geo.frame(in: .global).minY)
-        }) { topClearance = $0 }
+    }
+}
+
+/// What stands at a page's top where the page goes up behind the clock: it begins under it.
+struct UnderTheClock: ViewModifier {
+    @Environment(\.pageBounds) private var bounds
+    @State private var clearance: CGFloat = 0
+
+    /// Never more than the clock's own room. Where the page holds more than it has room for, its top is pushed up over the screen's: room given for that too made the page higher still, which
+    /// pushed it further up.
+    nonisolated static func clearance(top: CGFloat, safe: CGRect) -> CGFloat { safe.isEmpty ? 0 : min(max(0, safe.minY), max(0, safe.minY - top)) }
+
+    func body(content: Content) -> some View {
+        let safe = bounds
+        content.padding(.top, clearance)
+            .onGeometryChange(for: CGFloat.self, of: { Self.clearance(top: $0.frame(in: .global).minY, safe: safe) }) { clearance.moves(to: $0) }
     }
 }

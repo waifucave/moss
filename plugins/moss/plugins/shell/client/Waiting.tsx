@@ -3,7 +3,7 @@
 // and the same choices, answered once and gone in both. The shell draws it because the shell may place cards; the page only gives the
 // place (`belowRef`), which this is drawn into. A question is answered in its session: its button goes there.
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
-import { Card, CardApprove, CardDeny, CardField, MossIcon, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { Card, CardApprove, CardDeny, CardField, FadingText, MossIcon, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { S, titleOfSession } from "./strings";
 
@@ -111,7 +111,7 @@ export function Waiting({ sessions, open, onOpen, onSession }: {
           <div key={s.id} className="cl-waiting__one">
             <div className="cl-waiting__line">
               <MossIcon name="message" size={16} />
-              <span className="cl-waiting__what"><span className="cl-waiting__word">{S.waiting}</span> <span title={s.title}>{s.title}</span></span>
+              <span className="cl-waiting__what"><span className="cl-waiting__word">{S.waiting}</span> <FadingText className="cl-waiting__title" text={s.title} /></span>
               <button type="button" className="cl-waiting__open" aria-label={`${card !== undefined ? S.needsPermission : S.asksQuestion}: ${s.title}`} {...(here ? { "aria-expanded": isOpen } : {})}
                 onClick={() => (here ? onOpen(isOpen ? undefined : s.id) : onSession(s.id))}>
                 {card !== undefined ? S.needsPermission : S.asksQuestion}

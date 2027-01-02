@@ -10,6 +10,7 @@
 // * **Newest first** within each provider (`model-order.ts`).
 // * **Only models a session can run:** `llm` providers, and never a row a real turn would refuse tools on
 //   (`toolsRefusedFor`), since every MOSS session offers tools.
+// * **None of a provider nobody can have here** (`canBeHad`): no place for its key or sign-in, so no model of it could ever answer.
 // * **`plugin`** is the plugin that contributes the provider (the installed one's id from its install record, else the
 //   bundled `moss/model-<provider>`), and **`providerName`** the name its manifest gives (a `Text`, in the user's
 //   locale), else the catalog's.
@@ -28,6 +29,7 @@ import { ContractError } from "../contracts/common";
 import { LOCAL_PROVIDER_ID, localModel } from "../local-model/address";
 import { handler, type MethodHandler } from "../rpc/handler";
 import { activeCatalog } from "./model-plugins/catalog-source";
+import { canBeHad } from "./keychain";
 import { newestFirst, newestOf } from "./model-order";
 import { modelPluginId } from "./model-plugins/bundled";
 import { bedrockModelName } from "./model-plugins/bedrock";
@@ -143,7 +145,7 @@ export function catalogModelListings(
 ): ModelListing[] {
   const out: ModelListing[] = [];
   for (const p of catalog.providers) {
-    if (p.risk.class === "blocked" || p.scope !== "llm") continue;
+    if (p.risk.class === "blocked" || p.scope !== "llm" || !canBeHad(p)) continue;
     // The model MOSS runs itself: the one this build carries, while it is on and this computer can run it.
     const own = p.id === LOCAL_PROVIDER_ID ? localModel() : undefined;
     if (p.id === LOCAL_PROVIDER_ID && own === undefined) continue;
@@ -160,6 +162,18 @@ export function catalogModelListings(
       }
       continue;
     }
+    const tenant = installedModelPlugins()?.snapshot?.tenants?.[p.id];
+    // These providers publish no shared model catalogue. Only this person's
+    // configured workspace or account can name a model to put in the picker.
+    if (p.id === "alibaba-us" || p.id === "siliconflow-cn") {
+      const ids = p.id === "alibaba-us" ? (tenant?.modelId ? [tenant.modelId] : []) : accountTiers?.(p.id)?.keys() ?? [];
+      for (const name of ids) {
+        const id = p.id + "/" + name;
+        if (id.length > MAX_LOCAL_ID || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/.test(name)) continue;
+        out.push({ id, name, provider: p.id, providerName: facts.providerName, plugin: facts.plugin, efforts: [], images: false, signedIn: signedIn.has(p.id) });
+      }
+      continue;
+    }
     const rows = newestFirst(catalog.models.filter((row) => row.providerId === p.id && (own === undefined || row.key === own.model) && row.status !== "blocked"), catalog);
     const retired = rows.filter((row) => modelEnded(row) && inUse.has(row.key));
     // What a phone shows before "Other models": each family's default and light model, its current ones by its own list, and its newest.
@@ -170,6 +184,7 @@ export function catalogModelListings(
     ]));
     for (const row of [...rows.filter((r) => !modelEnded(r)), ...retired]) {
       if (toolsRefusedFor(row)) continue;
+      if (p.id === "azure-openai" && tenant?.deployments && !Object.hasOwn(tenant.deployments, row.upstreamId)) continue;
       const variant = variantOfRow(catalog, row, accountTiers);
       if (variant === null) continue;
       const name = row.providerId === "bedrock" && row.modelFamily === "claude" ? bedrockModelName(row) : row.providerId === CLAUDE_ON_GOOGLE ? claudeOnGoogleName(row) : row.displayName || row.upstreamId;

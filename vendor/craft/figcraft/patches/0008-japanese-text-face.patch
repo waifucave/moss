@@ -1,0 +1,7 @@
+diff --git a/crates/text/build.rs b/crates/text/build.rs
+--- a/crates/text/build.rs
++++ b/crates/text/build.rs
+@@ -190,2 +190,2 @@
+-        let added = web_fonts.iter().any(|f| f == family);
++        let added = (*family == "BIZ UDPGothic" && *style == "Regular") || web_fonts.iter().any(|f| f == family);
+         if wasm && !matches!(*family, "Inter" | "Noto Sans Georgian" | "Noto Sans Arabic") && !wordmark && !cjk && !asked && !added {

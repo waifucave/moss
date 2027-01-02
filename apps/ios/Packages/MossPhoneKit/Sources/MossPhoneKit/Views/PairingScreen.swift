@@ -11,6 +11,8 @@ public struct PairingScreen: View {
     let onPaired: (PairedComputer) -> Void
     @State private var welcome: Bool
     @State private var scanning = false
+    @Environment(\.dynamicTypeSize) private var letters
+    @Environment(\.demoDoor) private var demoDoor
 
     public init(model: PairingModel, appName: String, simulatedCamera: Bool, welcome: Bool = false, onCancel: (() -> Void)? = nil, onPaired: @escaping (PairedComputer) -> Void) {
         _welcome = State(initialValue: welcome)
@@ -33,7 +35,6 @@ public struct PairingScreen: View {
                     }
                 case .checking:
                     DaybreakPage(app: model.app, phase: .reaching, title: phoneText("Checking the code"), detail: phoneText("Waiting for your environment.")) { EmptyView() }
-                case .askingLink: linkStep
                 case .confirming(let p): wordsStep(p)
                 case .paired(let c): pairedStep(c)
                 case .failed(let e): failedStep(e)
@@ -57,7 +58,7 @@ public struct PairingScreen: View {
         .tint(Theme.accent)
         .interactiveDismissDisabled(!model.canDismiss)
         .onChange(of: model.step) { _, step in
-            if step != .scanning { scanning = false; welcome = false }
+            if step != .scanning { scanning = false; welcome = false; demoDoor?.isOpen = false }
             if case .paired(let computer) = step { onPaired(computer) }
         }
     }
@@ -91,29 +92,16 @@ public struct PairingScreen: View {
         .scrollable()
     }
 
-    /// The app was opened by a link (the phone's own Camera): nothing is dialled until the person goes on.
-    private var linkStep: some View {
-        VStack(spacing: 16) {
-            Spacer(minLength: 40)
-            MossGlyph(.scan, size: 56, relativeTo: .title).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
-            Text("Pair this phone with an environment?").font(.title2.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 32)
-            Text("Continue only if you opened the code in your own environment.").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
+    private var cancelButton: some View {
+        Button { Task { await model.cancel() } } label: {
+            Text("Cancel").font(.body).foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Theme.quietButtonFill, in: Capsule())
+                .contentShape(Capsule())
         }
-        .scrollable()
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                Button { Task { await model.goOn() } } label: { Text("Go on").frame(maxWidth: .infinity).foregroundStyle(Color(uiColor: .systemBackground)) }
-                    .buttonStyle(.borderedProminent).tint(Theme.accent).controlSize(.large)
-                Button { model.declineLink() } label: {
-                    Text("Cancel").font(.body).foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Theme.quietButtonFill, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(UndimmedButtonStyle())
-            }
-            .padding(.horizontal, 24).padding(.vertical, 12).background(.bar)
-        }
+        .buttonStyle(UndimmedButtonStyle())
+        .disabled(model.cancelling)
+        .accessibilityIdentifier("pair-cancel")
     }
 
     private func wordsStep(_ p: PairingProposal) -> some View {
@@ -124,7 +112,7 @@ public struct PairingScreen: View {
             VStack(spacing: 10) {
                 ForEach(Array(p.words.enumerated()), id: \.offset) { i, w in
                     HStack {
-                        Text("\(i + 1)").font(.footnote.monospacedDigit()).foregroundStyle(.secondary).frame(width: 22)
+                        Text("\(i + 1)").font(.footnote.monospacedDigit()).frame(minWidth: 22)
                         Text(w).font(.system(.title2, design: .rounded, weight: .medium))
                         Spacer()
                     }
@@ -135,11 +123,16 @@ public struct PairingScreen: View {
             .padding(.horizontal, 32)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(phoneText("The four words: {0}", p.words.joined(separator: ", ")))
-            Text("Compare these words and approve in your environment.").font(.footnote).foregroundStyle(.secondary)
+            Text("Compare these words and approve in your environment.").font(.footnote)
+            // At the largest letters a bar over the page would hide the last word: there Cancel stands at the page's end.
+            if letters.isAccessibilitySize { cancelButton }
         }
         .multilineTextAlignment(.center)
         .padding(24)
         .scrollable()
+        .safeAreaInset(edge: .bottom) {
+            if !letters.isAccessibilitySize { cancelButton.padding(.horizontal, 24).padding(.vertical, 12).background(.bar) }
+        }
         .task(id: p.pairingId) {
             await model.confirm()
         }

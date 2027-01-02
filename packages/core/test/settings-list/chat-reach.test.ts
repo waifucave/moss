@@ -143,7 +143,7 @@ function chat(over: Partial<SettingsTools> = {}, answer: (method: string) => unk
   const cards: unknown[] = [];
   const list = async () => [{ computer: "Studio", self: true, online: true, device: "a".repeat(32), entries: [] }] as never;
   const defs = settingsTools({
-    home: "/nowhere", bot: "alpha", session: "s_alpha", origin: () => "user", granted: () => true, list: { list, choices: async () => [], set: async () => { throw new Error("no entries"); } },
+    home: "/nowhere", bot: "alpha", session: "s_alpha", origin: () => "user", granted: () => true, list: { list, choiceList: async () => ({ choices: [] }), set: async () => { throw new Error("no entries"); } },
     routines: () => undefined, step: async () => ({ ok: true }), request: async (r) => { cards.push(r); return false; }, changed: (w) => { changed.push(w); },
     dispatch: async (method, params) => { calls.push({ method, params }); return answer(method); },
     terminal: { get: async () => ({ on: terminal }), set: async (on) => { terminal = on; return { on }; } },
@@ -175,7 +175,7 @@ describe("what the chat could not do before", () => {
     const { act, calls, cards, changed } = chat();
     for (const [action, params] of [
       ["device.relay.set", { mode: "custom", url: "https://relay.example.com" }], ["cli.path.set", { on: true }],
-      ["point.active.set", { point: "island.line", entry: { pluginId: "moss/island", entryId: "line" } }],
+      ["point.active.set", { point: "desktop.notifier", entry: { pluginId: "moss/notifications", entryId: "desktop" } }],
       ["plugin.index.add", { url: "https://plugins.example.com/index.json" }], ["plugin.pin", { id: "weather", pinned: true }], ["plugin.restart", { id: "weather" }],
       ["plugin.grant.remove", { pluginId: "weather", token: "grant:1" }], ["routine.runNow", { id: "r_1" }], ["signins.renewHere", { id: "plugin:x" }],
     ] as const) expect([action, (await act(action, params)).isError]).toEqual([action, false]);
@@ -329,7 +329,7 @@ describe("who started the turn", () => {
   test("Agents at once is set in the person's own turn alone", async () => {
     const entry = { id: "bots.agentsPerBot", section: "levels", title: "Agents at once", kind: "number", value: 6, min: 1, max: 20, change: "yes", apps: ["moss"], belongs: "computer" };
     const set: unknown[] = [];
-    const list = { list: async () => [{ computer: "Studio", self: true, online: true, device: "a".repeat(32), entries: [entry] }], choices: async () => [], set: async (_w: unknown, p: { value: unknown }) => { set.push(p.value); return { applied: true, entry: { ...entry, value: p.value } }; } } as never;
+    const list = { list: async () => [{ computer: "Studio", self: true, online: true, device: "a".repeat(32), entries: [entry] }], choiceList: async () => ({ choices: [] }), set: async (_w: unknown, p: { value: unknown }) => { set.push(p.value); return { applied: true, entry: { ...entry, value: p.value } }; } } as never;
     expect((await chat({ list }).call("SettingsSet", { id: entry.id, value: 10 })).isError).toBe(false);
     const other = chat({ list, origin: () => "agent", started: () => ({ from: "agent", agent: "a_1", text: "" }) });
     expect((await other.call("SettingsSet", { id: entry.id, value: 20 })).text).toBe("No change made. Agents at once changes only when the person asks for it in a message of their own.");

@@ -144,6 +144,8 @@ export async function boot(opts: {
   defaultBot?: boolean;
   /** What bots do by themselves (own-work.ts); nothing unless a test asks for it. */
   ownWork?: BotSideOptions["ownWork"]; offline?: BotSideOptions["offline"];
+  /** The person's default model, read anew each time. */
+  defaultModel?: BotSideOptions["defaultModel"];
 }): Promise<Boot & { side: BotSide; shutdown(): Promise<void> }> {
   const clock = opts.clock ?? new FakeClock();
   const warnings: string[] = [];
@@ -151,7 +153,7 @@ export async function boot(opts: {
   const drivers = new Drivers(opts.acks);
   const side = createBotSide({
     home: opts.home, computer: opts.computer ?? "Studio", registry, drivers: drivers.factory, clock,
-    defaultModel: () => ({ model: "fireworks/kimi-k3" }),
+    defaultModel: opts.defaultModel ?? (() => ({ model: "fireworks/kimi-k3" })),
     ...(opts.hasKeyFor === undefined ? {} : { hasKeyFor: opts.hasKeyFor }),
     ...(opts.connectorTasks === undefined ? {} : { connectorTasks: opts.connectorTasks }),
     ...(opts.modelOffer === undefined ? {} : { modelOffer: opts.modelOffer }),
@@ -172,7 +174,7 @@ export async function boot(opts: {
     ...(opts.reattach === undefined ? {} : { reattach: opts.reattach }),
     ...(opts.userHome === undefined ? {} : { userHome: opts.userHome }),
     ...(opts.agents === undefined ? {} : { agents: opts.agents }),
-    ...(opts.levelOf === undefined ? {} : { levelOf: opts.levelOf }),
+    levelOf: opts.levelOf ?? (() => "ask-risky"),
     ...(opts.routines === undefined ? {} : { routines: opts.routines }),
     ...(opts.onSessionEnded === undefined ? {} : { onSessionEnded: opts.onSessionEnded }),
     ...(opts.updateGate === undefined ? {} : { updateGate: opts.updateGate }),

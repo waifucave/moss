@@ -23,6 +23,20 @@ final class FirstScreenCodeUITests: XCTestCase {
         return app
     }
 
+    /// The line of a card that is no session's moves the page down: the bar's buttons stay in sight, under it.
+    @MainActor
+    func testTheLineOfACardOfNoChatLeavesTheBarInSight() {
+        let app = launch(["-screen", "home", "-scenario", "looseCard"])
+        defer { app.terminate() }
+        let line = app.buttons["loose-card"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 30))
+        for id in ["sidebar-open", "new-project"] {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 10), id)
+            XCTAssertGreaterThanOrEqual(button.frame.minY, line.frame.maxY - 1, id)
+        }
+    }
+
     @MainActor
     func testNewSessionKeepsBothActionsInTheNavigationBar() {
         for dark in [false, true] {
@@ -178,6 +192,7 @@ final class FirstScreenCodeUITests: XCTestCase {
         let last = app.buttons[rows.last!].firstMatch
         XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 20), "\(rows.last!) is out of sight", file: file, line: line)
         let place = last.frame
+        AuditRunner.printScreen("code-list-menu-\(path.last ?? "whole")", header: nil)
         // Its rows stand under each other, all as wide; what lies behind the menu doesn't.
         let said = AuditRunner.descendants(try app.snapshot()).filter { $0.elementType == .button && abs($0.frame.minX - place.minX) < 1 && abs($0.frame.width - place.width) < 1 }
         for name in rows { XCTAssertEqual(Set(said.filter { $0.label == name }.map(\.frame.minY)).count, 1, name, file: file, line: line) }
@@ -186,9 +201,28 @@ final class FirstScreenCodeUITests: XCTestCase {
     func testTheListMenuShowsAllItHoldsAtOnce() throws {
         try menuHolds(["New session", "New project", "Search", "Needs you (1)", "Studio", "Workstation", "Laptop", "View", "More", "Settings"])
     }
+    /// After a session was open the way back stands in it too, beside Search in one row: Settings stays in sight.
+    @MainActor
+    func testTheListMenuHoldsTheWayBackToo() {
+        let app = launch(["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace"])
+        let session = row(app, "Fix the flaky pairing test")
+        XCTAssertTrue(session.wait(for: \.isHittable, toEqual: true, timeout: 30))
+        session.tap()
+        let list = app.buttons["sidebar-open"].firstMatch
+        XCTAssertTrue(list.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        list.tap()
+        let more = app.buttons["sessions-more"].firstMatch
+        XCTAssertTrue(more.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        more.tap()
+        for name in ["Back", "Search", "New session", "Settings"] {
+            let entry = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex
+            XCTAssertTrue(entry.contains { $0.isHittable }, "\(name) is out of sight")
+        }
+        AuditRunner.printScreen("code-list-menu-back", header: nil)
+    }
     @MainActor
     func testTheListMenusViewHoldsTheOrders() throws {
-        try menuHolds(["Priority", "By folder", "By time", "By label", "Newest first", "Archived"], at: ["View"])
+        try menuHolds(["Priority", "By folder", "By time", "By label", "Newest first", "Archived", "Session tabs"], at: ["View"])
     }
     @MainActor
     func testTheListMenusMoreHoldsThePlaces() throws {

@@ -2,7 +2,7 @@
 // (`engineSidecars`: plugin Bun, link sidecar, on macOS the process holder) and the bundled tree, staged, checked and swapped
 // so a half-placed set is never what runs. Temp homes and stand-in files only; no engine is started.
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FakeClock } from "../../src/contracts/fakes/clock";
@@ -64,6 +64,28 @@ describe("the set a copy places", () => {
       expect(readEngineMarker(home)).toMatchObject({ release: "1.0.0", build: "20261120100000" });
       expect(leftovers(home)).toEqual([]);
     }
+  });
+
+  test("Windows, one disk: the home's files are second names of the app's, no room is asked, and replacing an app file leaves the home's", () => {
+    const home = homeOf(), dir = bundle("1.0.0", "one", "win32");
+    const src = locateEngineIn(dir, "win32")!;
+    placeEngine(home, { ...src, root: dir }, { release: "1.0.0", from: dir }, "win32", undefined, undefined, { rename: renameSync, remove: (p: string) => rmSync(p, { recursive: true, force: true }), free: () => 0 });
+    const app = join(src.tree, "x", "a.txt"), kept = join(home, "bin", "plugins", "x", "a.txt");
+    expect([statSync(kept).ino === statSync(app).ino, statSync(engineBinaryPath(home, "win32")).ino === statSync(src.binary).ino]).toEqual([true, true]);
+    // As the installers do: the name goes, then a new file is made under it.
+    rmSync(app);
+    writeFileSync(app, "two");
+    expect(read(kept)).toBe("one");
+  });
+
+  test("a disk with too little room refuses the copy before a byte is written, saying how much is missing; a disk that clones isn't asked", () => {
+    const home = homeOf(), dir = bundle("1.0.0", "one");
+    const src = { ...locateEngineIn(dir, "linux")!, root: dir }, copy = { release: "1.0.0", from: dir };
+    const fs = (free: number, clones: boolean) => ({ rename: renameSync, remove: (p: string) => rmSync(p, { recursive: true, force: true }), free: () => free, clones: () => clones });
+    expect(() => placeEngine(home, src, copy, "linux", undefined, undefined, fs(1024, false))).toThrow(/^there isn't room for MOSS's engine on the disk holding .*: free \d+\.\d MB more$/);
+    expect([existsSync(engineBinaryPath(home, "linux")), leftovers(home)]).toEqual([false, []]);
+    placeEngine(home, src, copy, "linux", undefined, undefined, fs(1024, true));
+    expect(tagsOf(home)).toEqual(setOf(home).map(() => "one"));
   });
 
   test("only the files engineSidecars names are placed: a stranger in the bundle's folder is not", () => {
@@ -253,6 +275,87 @@ describe("a copy that can't be placed whole leaves the old set running", () => {
     expect(existsSync(engineBinaryPath(home))).toBe(false);
     expect(readEngineMarker(home)).toBeUndefined();
     expect(ls(join(home, "bin", "daemon"))).toEqual([]);
+  });
+});
+
+describe("a copy that was stopped part-way goes on where it stopped", () => {
+  const TREE = 12;
+  /** A bundle with more files in its tree: `x/0.txt` … beside the one every bundle has. */
+  function bigger(release: string, tag: string): string {
+    const dir = bundle(release, tag);
+    for (let i = 0; i < TREE; i++) writeFileSync(join(locateEngineIn(dir, "linux")!.tree, "x", `${i}.txt`), `${i} ${tag}`);
+    return dir;
+  }
+  const all = LINUX_SET_SIZE + TREE;
+  const cut = (home: string, dir: string, release: string, at: number): void => {
+    const r = Bun.spawnSync([process.execPath, join(import.meta.dir, "fixtures", "cut-copy.ts"), home, dir, release, String(at)], { stdout: "ignore", stderr: "pipe" });
+    if (r.exitCode === 0) throw new Error("the copy wasn't stopped");
+    expect(r.stderr.toString()).toBe("");
+  };
+  /** Places it here, and says which files were copied and which were read for their hash. */
+  function goOn(home: string, dir: string, release: string): { copied: string[]; hashed: string[] } {
+    const copied: string[] = [], hashed: string[] = [];
+    placeEngine(home, { ...locateEngineIn(dir, "linux")!, root: dir }, { release, from: dir }, "linux", undefined, undefined, {
+      rename: renameSync, remove: (p) => rmSync(p, { recursive: true, force: true }),
+      copy(from, to) { copied.push(from); copyFileSync(from, to); },
+      hash(p) { hashed.push(p); return readFileSync(p, "hex"); },
+    });
+    return { copied, hashed };
+  }
+  const whole = (home: string, tag: string): void => {
+    expect(new Set(tagsOf(home))).toEqual(new Set([tag]));
+    for (let i = 0; i < TREE; i++) expect(read(join(home, "bin", "plugins", "x", `${i}.txt`))).toBe(`${i} ${tag}`);
+    expect(ls(join(home, "bin", "plugins", "x"))).toHaveLength(TREE + 1);
+    expect(leftovers(home)).toEqual([]);
+    expect(existsSync(join(home, "bin", ".staging.jsonl"))).toBe(false);
+  };
+
+  test("a cut in the middle: the installed set stays, the finished files are kept and the rest is copied", () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "old"), { release: "1.0.0" });
+    const dir = bigger("1.1.0", "new");
+    cut(home, dir, "1.1.0", 9);
+    expect(new Set(tagsOf(home))).toEqual(new Set(["old"]));
+    expect(readEngineMarker(home)?.release).toBe("1.0.0");
+    const { copied, hashed } = goOn(home, dir, "1.1.0");
+    expect(copied).toHaveLength(all - 8);
+    expect(hashed).toHaveLength(2 * 8);
+    whole(home, "new");
+    expect(readEngineMarker(home)?.release).toBe("1.1.0");
+  });
+
+  test("cut after cut it comes to its end, and a file is read for its hash once", () => {
+    const home = homeOf(), dir = bigger("1.1.0", "new");
+    // Each try gets three files further.
+    for (let i = 0; i < 4; i++) cut(home, dir, "1.1.0", 4);
+    const { copied, hashed } = goOn(home, dir, "1.1.0");
+    expect(copied).toHaveLength(all - 12);
+    // Only the last try's three are still to be compared.
+    expect(hashed).toHaveLength(2 * 3);
+    whole(home, "new");
+  });
+
+  test("a staged file that isn't the bundle's, and one the bundle hasn't, are not kept", () => {
+    const home = homeOf(), dir = bigger("1.1.0", "new");
+    cut(home, dir, "1.1.0", 5);
+    const staged = join(home, "bin", "daemon", "moss-core.new"), at = lstatSync(staged);
+    writeFileSync(staged, read(staged).replace("new", "bad"));
+    utimesSync(staged, at.atimeMs / 1000, at.mtimeMs / 1000);
+    mkdirSync(join(home, "bin", "plugins.new", "x"), { recursive: true });
+    writeFileSync(join(home, "bin", "plugins.new", "x", "stranger.txt"), "s");
+    expect(goOn(home, dir, "1.1.0").copied).toHaveLength(all - 3);
+    whole(home, "new");
+  });
+
+  test("another copy starts afresh, and so does one that was refused", () => {
+    const home = homeOf();
+    cut(home, bigger("1.1.0", "older"), "1.1.0", 9);
+    const dir = bigger("1.2.0", "new");
+    expect(() => place(home, dir, { release: "1.2.0" }, "linux", { engine: () => { throw new Error("refused"); } })).toThrow("refused");
+    const { copied, hashed } = goOn(home, dir, "1.2.0");
+    expect(copied).toHaveLength(all);
+    expect(hashed).toEqual([]);
+    whole(home, "new");
   });
 });
 

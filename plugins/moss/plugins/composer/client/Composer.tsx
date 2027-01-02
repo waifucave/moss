@@ -33,7 +33,8 @@ import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconPlusRow, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
-import { slashLine } from "./slash";
+import { RESULT_MAX, slashLine } from "./slash";
+import { ClosingCard } from "./ClosingCard";
 import { GoBack } from "./GoBack";
 import { slashGroups, type SlashEntry, type SlashGroup } from "./slash-rows";
 import { COMMAND_TITLES, COMMAND_WORDS } from "./slash-words";
@@ -111,7 +112,9 @@ export function Composer(props: ComposerProps) {
     running = false,
     whileRunning = "interrupts",
     waiting = [],
+    waitingOf,
     planNote,
+    closing,
     onStop,
     task,
     asleep,
@@ -140,6 +143,7 @@ export function Composer(props: ComposerProps) {
     place,
     context,
     contextLater = false,
+    rowLater = false,
     onContextOpen,
     branches,
     folder,
@@ -442,21 +446,21 @@ export function Composer(props: ComposerProps) {
           <span className="cl-composer__pill-label" data-drop-order="2">{place.computer.name}</span>
         </span>
       ))}
-      {place.branch !== undefined && (
-        branches === undefined ? (
+      {(place.branch !== undefined || branches !== undefined) && (
+        branches === undefined ? (place.branch !== undefined &&
           <span className="cl-composer__pill cl-composer__pill--static" data-place="branch" title={place.branch} aria-label={S.branch(place.branch)}>
             <IconBranch />
             <span className="cl-composer__pill-label" data-drop-order="2">{place.branch}</span>
           </span>
         ) : (
-          <button ref={branchPill} type="button" className="cl-composer__pill" data-place="branch" title={place.branch} aria-label={S.branch(place.branch)} aria-haspopup="menu" aria-expanded={menu === "branch"}
+          <button ref={branchPill} type="button" className="cl-composer__pill" data-place="branch" title={place.branch ?? S.noBranch} aria-label={place.branch === undefined ? S.noBranch : S.branch(place.branch)} aria-haspopup="menu" aria-expanded={menu === "branch"}
             onClick={() => {
               if (menu === "branch") return closeMenu();
               branches.read().then(setKnown, () => setKnown([]));
               setMenu("branch");
             }}>
             <IconBranch />
-            <span className="cl-composer__pill-label" data-drop-order="2">{place.branch}</span>
+            <span className="cl-composer__pill-label" data-drop-order="2">{place.branch ?? S.noBranch}</span>
           </button>
         )
       )}
@@ -465,21 +469,42 @@ export function Composer(props: ComposerProps) {
 
   // Mid-turn with nothing typed, Stop takes Send's place; with a draft, Send takes Stop's in a coding session (Esc still stops), and beside a
   // bot, where a message interrupts, both stand. Stop is a square, Send an arrow on the accent: never alike.
-  const stopButton =
-    running && onStop && task !== true && (empty || whileRunning === "interrupts")
-      ? action(
-          "stop",
-          <button key="stop" type="button" className="cl-composer__stop" aria-label={S.stop} title={S.stop} onClick={onStop}>
-            <IconStop />
-          </button>,
-        )
-      : null;
+  const stopShows = running && onStop !== undefined && task !== true && (empty || whileRunning === "interrupts");
   // The microphone stands beside them, whatever is in the box. Send comes with the first word or picture: at rest there is nothing to send
   // and no button for it (a plugin's own in its place says itself when it shows).
   // While a talk is open its line has the microphone, and the box's own gives way.
   const talks = talk !== undefined && talk.phase !== "over";
-  const micPlace = wave === undefined && (mic === undefined || talks) ? null
-    : <span key="mic" className="cl-composer__mic">{wave !== undefined && <span className="cl-composer__wave" data-alone={talks || mic === undefined || undefined}>{wave}</span>}{!talks && mic}</span>;
+  const micShown = !(wave === undefined && (mic === undefined || talks));
+  // Stop stands after the microphone, so an answer's end would move the microphone from under the pointer, and a press on its way would miss it: while the
+  // pointer is over it, or it is pressed (a key or a finger too), Stop's room stays, empty, until it is left.
+  const [micOver, setMicOver] = useState(false);
+  const [micPressed, setMicPressed] = useState(false);
+  const micTouched = micShown && (micOver || micPressed);
+  const stopStood = useRef(false);
+  if (!micTouched) stopStood.current = false;
+  else if (running) stopStood.current = stopShows;
+  const stopRoom = !running && micTouched && stopStood.current;
+  useEffect(() => { if (!micShown) { setMicOver(false); setMicPressed(false); } }, [micShown]);
+  // The release is heard on the window: a press dragged away from the button ends there.
+  useEffect(() => {
+    if (!micPressed) return;
+    const end = (): void => setMicPressed(false);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => { window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end); };
+  }, [micPressed]);
+  const stopButton = stopShows || stopRoom
+    ? action(
+        "stop",
+        <button key="stop" type="button" className={stopRoom ? "cl-composer__stop-room" : "cl-composer__stop"} style={stopRoom ? { visibility: "hidden" } : undefined} aria-label={S.stop} title={S.stop} onClick={onStop}>
+          <IconStop />
+        </button>,
+      )
+    : null;
+  const micPlace = !micShown ? null
+    : <span key="mic" className="cl-composer__mic" onPointerEnter={() => setMicOver(true)} onPointerLeave={() => setMicOver(false)} onPointerDown={() => setMicPressed(true)}
+        onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") setMicPressed(true); }} onKeyUp={() => setMicPressed(false)} onBlur={() => setMicPressed(false)}>
+        {wave !== undefined && <span className="cl-composer__wave" data-alone={talks || mic === undefined || undefined}>{wave}</span>}{!talks && mic}</span>;
   const sendButton = action(
     "send",
     empty && task !== true ? null : (
@@ -502,7 +527,8 @@ export function Composer(props: ComposerProps) {
 
   // The branches the menu lists: every other one, by what the field says; a name none of them has can be made from here.
   const word = find.trim();
-  const found = known.filter((b) => b.name !== place?.branch && b.name.toLowerCase().includes(word.toLowerCase())).slice(0, SHOWN_BRANCHES);
+  const matchingBranches = known.filter((b) => b.name !== place?.branch && b.name.toLowerCase().includes(word.toLowerCase()));
+  const found = matchingBranches.slice(0, SHOWN_BRANCHES);
   const fresh = word !== "" && !/\s/.test(word) && !known.some((b) => b.name === word);
   const levelRows: MenuItem[] = level === undefined ? [] : level.levels.map((l) => ({
     id: l.id,
@@ -519,10 +545,12 @@ export function Composer(props: ComposerProps) {
   const effort = menu === "effort" && model ? effortMenu(model) : undefined;
   const openers = { add: addButton, model: modelPill, effort: modelPill, level: levelPill, attached: attachedPill, folder: folderPill, environment: environmentPill, branch: branchPill, context: contextPill };
   const menuSide = adding || menu === "add" || menu === "attached" || menu === "folder" || menu === "environment" || menu === "branch" || (menu === "level" && controlsInside) ? "start" : "end";
-  const inFolder = (adding?.inside ?? []).filter((f) => f.name.toLowerCase().includes(adding!.word.trim().toLowerCase())).slice(0, SHOWN_FOLDERS);
+  const matchingFolders = (adding?.inside ?? []).filter((f) => f.name.toLowerCase().includes(adding!.word.trim().toLowerCase()));
+  const inFolder = matchingFolders.slice(0, SHOWN_FOLDERS);
+  const folderNote = adding?.more ? S.foldersLimited : matchingFolders.length > SHOWN_FOLDERS ? S.filterMore : undefined;
   const openMenu =
     adding ? (
-      <ChoiceMenu label={S.foldersOn(adding.environment)} side="start" opener={folderPill} onClose={adding.onClose} find={{ label: S.filterFolders, value: adding.word, onChange: adding.onWord }} sections={[
+      <ChoiceMenu label={S.foldersOn(adding.environment)} {...(folderNote && { note: folderNote })} side="start" opener={folderPill} onClose={adding.onClose} find={{ label: S.filterFolders, value: adding.word, onChange: adding.onWord }} sections={[
         { items: [
           ...(adding.name !== undefined && adding.onAdd ? [{ id: "add", label: adding.change ? S.goOnIn(adding.name) : S.addThis(adding.name), icon: adding.change ? <IconFolder /> : <IconPlusRow />, action: true, onPick: adding.onAdd }] : []),
           ...(adding.onUp ? [{ id: "up", label: S.upOne, icon: <IconArrowUp />, action: true, stays: true, onPick: adding.onUp }] : []),
@@ -623,16 +651,17 @@ export function Composer(props: ComposerProps) {
         ] },
         { items: folder.onTerminal ? [{ id: "terminal", label: S.openTerminal, action: true, onPick: folder.onTerminal }] : [] },
       ].filter((s) => s.items.length > 0)} />
-    ) : menu === "branch" && branches && place?.branch !== undefined ? (
-      <ChoiceMenu label={S.branch(place.branch)} side="start" opener={branchPill} onClose={closeMenu} sections={[{ items: [
+    ) : menu === "branch" && branches && place ? (
+      <ChoiceMenu label={place.branch === undefined ? S.noBranch : S.branch(place.branch)} side="start" opener={branchPill} onClose={closeMenu} sections={[{ items: [
         { id: "switch", label: S.switchBranch, submenu: {
           label: S.switchBranch, find: { label: S.findBranch, value: find, onChange: setFind },
+          ...(matchingBranches.length > SHOWN_BRANCHES && { intro: S.filterMore }),
           sections: [
             { items: found.map((b) => ({ id: `b:${b.name}`, label: b.name, action: true, ...(b.elsewhere ? { off: true, detail: S.branchElsewhere } : b.remote ? { detail: S.branchRemote } : {}), onPick: () => branches.onSwitch(b.name, false) })) },
             ...(fresh ? [{ items: [{ id: "new", label: S.newBranch(word), action: true, onPick: () => branches.onSwitch(word, true) }] }] : found.length === 0 ? [{ items: [{ id: "none", label: S.noBranches, action: true, off: true }] }] : []),
           ],
         } },
-        { id: "copy", label: S.copyBranch, action: true, onPick: () => branches.onCopy(place.branch!) },
+        ...(place.branch === undefined ? [] : [{ id: "copy", label: S.copyBranch, action: true as const, onPick: () => branches.onCopy(place.branch!) }]),
       ] }]} />
     ) : menu === "context" && context ? (
       <ContextCard context={context} opener={contextPill} onClose={closeMenu} />
@@ -671,8 +700,8 @@ export function Composer(props: ComposerProps) {
     ...(slash?.entries ?? []),
   ].map((e: SlashEntry) => ({
     ...e,
-    // A command done is off the line, before it acts: what it puts there itself stays.
-    ...(e.run ? { run: (rest: string) => { onChange(""); e.run!(rest); } } : {}),
+    // A command done is off the line, before it acts: what it puts there itself stays. So do the words after one that reads none.
+    ...(e.run ? { run: (rest: string) => { onChange(e.takes !== undefined || e.reads || e.skill || e.agent ? "" : rest); e.run!(rest); } } : {}),
     ...(e.choices ? { choices: () => cleared(e.choices!()) } : {}),
   }));
   const cleared = (groups: SlashGroup[]): SlashGroup[] => groups.map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, ...(r.pick ? { pick: () => { onChange(""); r.pick!(); } } : {}) })) }));
@@ -689,7 +718,7 @@ export function Composer(props: ComposerProps) {
   const slashResult = slash?.result ? (
     <div className="cl-composer__slash-result" role="status" data-refused={slash.result.refused || undefined} aria-label={slash.result.refused ? S.slashRefused(slash.result.name) : S.slashResult(slash.result.name)}>
       <span className="cl-composer__slash-result-name">/{slash.result.name}</span>
-      <span className="cl-composer__slash-result-text">{slash.result.text}</span>
+      <span className="cl-composer__slash-result-text" dir="auto" data-cut={slash.result.text.length > RESULT_MAX || undefined} title={slash.result.text}>{slash.result.text.slice(0, RESULT_MAX).replace(/[\uD800-\uDBFF]$/, "")}</span>
       <button type="button" className="cl-composer__slash-dismiss" aria-label={S.dismiss} title={S.dismiss} onClick={slash.onDismissResult}>
         <IconCross />
       </button>
@@ -724,8 +753,9 @@ export function Composer(props: ComposerProps) {
       {slash?.goBack && <GoBack {...slash.goBack} keyed={empty} />}
       {slashResult}
       {planNote && <PlanNoteLine {...planNote} />}
+      {closing && <ClosingCard {...closing} keyed={empty} />}
       {talk && <Talk {...talk} />}
-      {waiting.length > 0 && <Waiting messages={waiting} joins={whileRunning === "joins"} />}
+      <Waiting key={waitingOf} messages={waiting} joins={whileRunning === "joins"} onNone={() => field.current?.focus()} />
       {next && !talks && (
         <div className="cl-composer__next" role="group" aria-label={S.next}>
           {next.messages.map((text) => <button key={text} type="button" className="cl-composer__next-one" title={text} onClick={() => next.onPick(text)}><span className="cl-composer__next-words">{text}</span></button>)}
@@ -809,7 +839,7 @@ export function Composer(props: ComposerProps) {
         )}
         {dragging && <div className="cl-composer__drop">{S.dropHere}</div>}
       </UltraThinMaterial>
-      {!controlsInside && (placeItems || contextButton || levelButton || attachedButton || modelButton || optionButtons.length > 0) && (
+      {!controlsInside && (rowLater || placeItems || contextButton || levelButton || attachedButton || modelButton || optionButtons.length > 0) && (
         <div className="cl-composer__under" ref={footerRow}>
           {placeItems}
           {attachedButton}

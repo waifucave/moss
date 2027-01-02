@@ -18,7 +18,8 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { startPluginHost } from "../../plugin-host/daemon-host";
 import { openPluginRegistry } from "../../registry/open";
 import { DurableSessionHost } from "../../sessions/durable-host";
-import { CoreNotices } from "../core-updates";
+import type { SessionRecord } from "../../contracts/session-host";
+import { CoreNotices, FINISH_MIN_MS, LATE_AFTER_MS } from "../core-updates";
 import { NotifyService } from "../service";
 
 const temps: string[] = [];
@@ -146,6 +147,100 @@ describe("the core's own updates reach the notifier plugins", () => {
     emit(view("t_1", "side-thread", { cards: 0, questions: 0 }));
     emit(view("t_1", "side-thread", { cards: 2, questions: 0 }));
     expect(got).toEqual(["card:luna:b_luna", "question:luna:b_luna", "answered:luna"]);
+    notices.close();
+  });
+
+  test("a bot's conversation read, on any device, clears it, but not while a card or a question waits in it; one that was deleted clears and is let go of", () => {
+    const watchers: ((v: SessionView) => void)[] = [], got: string[] = [];
+    let let_go = 0;
+    const view = (cards: number): SessionView => ({ id: "b_luna", kind: "bot", bot: "luna", computer: "Studio", status: "idle", startedAt: 1, updatedAt: 1, needsYou: { cards, questions: 0 } } as SessionView);
+    const notices = new CoreNotices({
+      host: { watch: (fn) => (watchers.push(fn), () => {}), list: () => [view(0)], subscribe: () => () => { let_go++; } },
+      sink: { core: (u) => void got.push(u.kind), answered: (key) => void got.push(`answered:${key}`) },
+    });
+    const emit = (v: SessionView) => watchers.forEach((w) => w(v));
+    notices.summary("luna", false);
+    notices.summary("alpha", false);
+    expect(got).toEqual(["answered:luna"]);
+    emit(view(1));
+    notices.summary("luna", false);
+    expect(got).toEqual(["answered:luna", "card"]);
+    notices.gone("b_luna");
+    expect([got.at(-1), let_go]).toEqual(["answered:luna", 1]);
+    notices.close();
+  });
+
+  test("what waits for the person is each card and question, and a conversation with something new to read where neither waits; read or answered, it is over", () => {
+    const watchers: ((v: SessionView) => void)[] = [];
+    let over = 0;
+    const view = (id: string, kind: SessionView["kind"], more: Partial<SessionView> = {}): SessionView => ({ id, kind, computer: "Studio", status: "idle", startedAt: 1, updatedAt: 1, ...(kind === "bot" ? { bot: id.slice(2) } : {}), ...more } as SessionView);
+    const notices = new CoreNotices({
+      host: { watch: (fn) => (watchers.push(fn), () => {}), list: (f) => [view("b_luna", "bot"), view("b_alpha", "bot"), view("s_1", "coding"), view("s_2", "coding", { startedBy: { kind: "bot", bot: "luna" } } as never)].filter((v) => v.kind === f?.kind), subscribe: () => () => {} },
+      sink: { core: () => {}, answered: () => {} }, unread: (bot) => bot === "luna", over: () => { over++; },
+    });
+    const emit = (v: SessionView) => watchers.forEach((w) => w(v));
+    const waits = () => notices.waiting().map((n) => `${n.kind}:${n.bot ?? n.session}`).sort();
+    expect(waits()).toEqual(["message:luna"]);
+    emit(view("b_alpha", "bot", { needsYou: { cards: 2, questions: 1 } }));
+    notices.summary("alpha", true);
+    emit(view("s_1", "coding", { unread: true }));
+    // One a bot started is the bot's to read.
+    emit(view("s_2", "coding", { unread: true, startedBy: { kind: "bot", bot: "luna" } } as never));
+    expect(waits()).toEqual(["agent-finished:s_1", "card:alpha", "card:alpha", "message:luna", "question:alpha"]);
+    expect(over).toBe(0);
+    notices.summary("luna", false);
+    emit(view("s_1", "coding"));
+    emit(view("b_alpha", "bot", { needsYou: { cards: 1, questions: 0 } }));
+    expect([over, waits()]).toEqual([3, ["card:alpha"]]);
+    notices.gone("b_alpha");
+    expect([over, waits()]).toEqual([4, []]);
+    notices.close();
+  });
+
+  test("what another environment ran: a bot's message is told here too, its phones are that one's; one that comes late is told once, and only while it is unread; a session is its own to tell", async () => {
+    let watch: (v: SessionView) => void = () => {};
+    const heard = new Map<string, (r: SessionRecord) => void>(), got: string[] = [], pushed: string[] = [];
+    const view = (id: string, kind: SessionView["kind"], more: Partial<SessionView> = {}): SessionView => ({ id, kind, computer: "Laptop", status: "idle", startedAt: 1, updatedAt: 1, title: "Harbour", ...(kind === "bot" ? { bot: id.slice(2) } : {}), ...more } as SessionView);
+    const now = 10 * LATE_AFTER_MS;
+    const notices = new CoreNotices({
+      host: { watch: (fn) => { watch = fn; return () => {}; }, list: (f) => [view("b_luna", "bot"), view("s_1", "coding")].filter((v) => v.kind === f?.kind), subscribe: (id, fn) => { heard.set(id, fn); return () => {}; } },
+      sink: { core: (u) => void got.push(`${u.kind}:${u.bot ?? u.session}`), answered: () => {} }, now: () => now, lateMs: 5, name: () => "Luna",
+      phone: (u, _text, how) => void pushed.push(`${u.kind}:${how.title}${how.copied === true ? ":copied" : ""}`),
+    });
+    const turn = (id: string, at: number, from: string | undefined, origin = "routine") => {
+      const more = from === undefined ? {} : { copiedFrom: from };
+      heard.get(id)!({ type: "turn_started", origin, ts: at - 2 * FINISH_MIN_MS, ...more } as never);
+      heard.get(id)!({ type: "turn_ended", ts: at, end: { reason: "end_turn", text: "Rain at five." }, ...more } as never);
+    };
+    turn("b_luna", now, "laptop");
+    turn("s_1", now, "laptop");
+    turn("b_luna", now, undefined);
+    expect([got.splice(0), pushed.splice(0)]).toEqual([["message:luna", "message:luna"], ["message:Luna:copied", "agent-finished:Harbour:copied", "message:Luna"]]);
+    // A night's messages, once this computer wakes.
+    const night = async (unread: boolean) => { turn("s_1", now - 2 * LATE_AFTER_MS, "laptop"); for (const n of [5, 4, 3]) turn("b_luna", now - n * LATE_AFTER_MS, "laptop"); notices.summary("luna", unread); await Bun.sleep(20); return got.splice(0); };
+    expect([await night(true), await night(false), pushed]).toEqual([["message:luna"], [], []]);
+    // A question there, and one in a session that is only listed here.
+    heard.get("b_luna")!({ type: "driver", event: { type: "question_asked" }, ts: now, copiedFrom: "laptop" } as never);
+    watch(view("b_luna", "bot", { needsYou: { cards: 0, questions: 1 } }));
+    watch(view("s_1", "coding", { listed: true, needsYou: { cards: 1, questions: 0 } }));
+    expect([got, pushed]).toEqual([["question:luna"], ["question:Luna:copied", "card:Harbour:copied"]]);
+    notices.close();
+  });
+
+  test("a session the person ended or archived takes what was told of it along", () => {
+    let watch: (v: SessionView) => void = () => {}, over = 0;
+    const answered: string[] = [];
+    const view = (id: string, more: Partial<SessionView> = {}): SessionView => ({ id, kind: "coding", computer: "Studio", status: "idle", startedAt: 1, updatedAt: 1, unread: true, ...more } as SessionView);
+    const notices = new CoreNotices({
+      host: { watch: (fn) => { watch = fn; return () => {}; }, list: (f) => (f?.kind === "coding" ? [view("s_1"), view("s_2")] : []), subscribe: () => () => {} },
+      sink: { core: () => {}, answered: (key) => void answered.push(key) }, over: () => { over++; },
+    });
+    const waits = () => notices.waiting().map((n) => n.session);
+    expect(waits()).toEqual(["s_1", "s_2"]);
+    watch(view("s_1", { archived: true }));
+    expect([over, waits()]).toEqual([1, ["s_2"]]);
+    watch(view("s_2", { status: "stopped" }));
+    expect([over, waits(), answered]).toEqual([2, [], ["s_2"]]);
     notices.close();
   });
 });

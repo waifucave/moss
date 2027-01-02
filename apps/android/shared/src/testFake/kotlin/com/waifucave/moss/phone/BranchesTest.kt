@@ -30,9 +30,12 @@ class BranchesTest {
 
     /** The desktop's rows (`beside.test.tsx`). */
     @Test fun whichAnswersANewSessionCanGoOnFrom() {
-        val all = listOf("u1" to 1, "a1" to 2, "u2" to 5, "a2" to 6, "a3" to 8).map { (t, n) -> ChatMessage("c#$n", if (t[0] == 'u') MessageRole.user else MessageRole.agent, t, 0) }
+        // "b" is the line that says a turn began. In the second turn the person wrote while it answered ("u3"), and it said more.
+        val all = listOf("u1" to 1, "b" to 2, "a1" to 3, "u2" to 5, "b" to 6, "a2" to 7, "u3" to 8, "a3" to 9).map { (t, n) ->
+            if (t == "b") quietLine(QuietLine.Began, "c#$n", 0) else ChatMessage("c#$n", if (t[0] == 'u') MessageRole.user else MessageRole.agent, t, 0)
+        }
         fun can(running: Boolean, from: BranchesFrom) = all.filter { m -> Branches.can(m, all, running, from) { it.id.substringAfter('#').toLong() } }.map { it.text }
-        assertEquals(listOf("a1", "a2", "a3"), can(false, BranchesFrom.answer))
+        assertEquals("a reply the turn went on after is no place to go on from", listOf("a1", "a3"), can(false, BranchesFrom.answer))
         assertEquals("a running turn's own aren't finished", listOf("a1"), can(true, BranchesFrom.answer))
         assertEquals("one that copies its conversation as it stands goes on from its end", listOf("a3"), can(false, BranchesFrom.end))
         assertEquals(emptyList<String>(), can(true, BranchesFrom.end))
@@ -80,7 +83,8 @@ class BranchesTest {
         val rows = c.sessions()
         val made = rows.first { it.id == id }
         assertEquals("c2" to "Move the settings page to the new form (branch)", made.branchOf to made.title)
-        assertEquals(listOf(MessageRole.user, MessageRole.agent), c.history(id, null, 50).messages.map { it.role })
+        // (Between the two the turn begins, which a chat doesn't show.)
+        assertEquals(listOf(MessageRole.user, MessageRole.note, MessageRole.agent), c.history(id, null, 50).messages.map { it.role })
         // In the list it stands under the session it goes on from.
         assertEquals("c2", SessionNest.upper(made, rows)?.id)
     }
@@ -129,6 +133,7 @@ class BranchScreensTest {
         open("c2")
         shows(hasTestTag("branch-answer"))
         compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Organize").performClick()
         compose.onNodeWithText("Branch off").performClick()
         shows(hasTestTag("branch-worktree")); settled()
         compose.onNodeWithText("Both sessions work on the same files.").assertExists()
@@ -147,6 +152,19 @@ class BranchScreensTest {
         shows(hasText("Move the settings page to the new form (branch)", substring = true))
     }
 
+    /** On a small phone with large letters the menu scrolls to each of its entries, and to each that Organize opens. */
+    @Config(sdk = [35], qualifiers = "w360dp-h640dp-xxhdpi")
+    @Test fun everyEntryOfTheMenuIsReachedOnASmallPhone() {
+        org.robolectric.RuntimeEnvironment.setFontScale(2f)
+        open("c2")
+        shows(hasTestTag("branch-answer"))
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        fun reached(vararg names: String) { for (name in names) compose.onNode(hasText(name) and hasClickAction() and hasAnyAncestor(isPopup())).performScrollTo().assertIsDisplayed() }
+        reached("New session", "Mark unread", "Session tools", "Pin", "Rename", "Organize", "Archive", "Changes", "Files", "Folders", "Options", "Side chats")
+        compose.onNodeWithTag("session-menu-organize").performScrollTo().performClick()
+        reached("Move", "Branch off", "Nest under", "Copy session ID")
+    }
+
     @Test fun withNothingToChooseItOpensAtOnce() {
         open("c3")
         shows(hasTestTag("branch-answer"))
@@ -157,9 +175,10 @@ class BranchScreensTest {
     @Test fun oneThatCantBeMadeSaysWhy() {
         open("c4")
         compose.waitUntil(10_000) {
-            if (compose.onAllNodesWithText("Branch off").fetchSemanticsNodes().isEmpty()) compose.onAllNodesWithContentDescription("Session actions").onFirst().performClick()
-            compose.onAllNodesWithText("Branch off").fetchSemanticsNodes().isNotEmpty()
+            if (compose.onAllNodesWithText("Organize").fetchSemanticsNodes().isEmpty()) compose.onAllNodesWithContentDescription("Session actions").onFirst().performClick()
+            compose.onAllNodesWithText("Organize").fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onNodeWithText("Organize").performClick()
         compose.onNodeWithText("Branch off").performClick()
         shows(hasText("There is no answer to go on from yet."))
     }
@@ -171,6 +190,8 @@ class BranchScreensTest {
         compose.onAllNodesWithTag("branch-answer").assertCountEquals(0)
         compose.onNodeWithContentDescription("Session actions").performClick()
         compose.onNodeWithText("Rename").assertExists()
+        compose.onNodeWithText("Organize").performClick()
+        compose.onNodeWithText("Copy session ID").assertExists()
         compose.onAllNodesWithText("Branch off").assertCountEquals(0)
     }
 }

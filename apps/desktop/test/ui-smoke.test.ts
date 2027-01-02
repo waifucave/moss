@@ -139,7 +139,7 @@ function expectShell(r: ReturnType<typeof smoke>, opts: { safeMode?: boolean } =
   expect(r.facts, r.output).toBeDefined();
   const f = r.facts!;
   expect(f, r.output).toMatchObject({ ok: true, profile: "dist", appId: "com.waifucave.moss.code", name: "MOSS Code", visibleWindows: 0, pair: "connected", safeMode: opts.safeMode ?? false });
-  // The main window, one per surface (the island and the pill are moss's; they stay hidden), and one per background
+  // The main window, one per surface (the pill is moss's; it stays hidden), and one per background
   // part that runs (MOSS Voice's player; hidden too).
   expect(f.windows).toBe(1 + (f.surfaces as unknown[]).length + (f.backgrounds as unknown[]).length);
   const rootFrame = f.frames.find((x) => x.origin === "moss-core://app");
@@ -210,6 +210,9 @@ beforeAll(() => {
   writeFileSync(registries.waiting, JSON.stringify({ plugins: [...base, unbuilt[0]] }));
   registries.button = join(work, "button.json");
   writeFileSync(registries.button, JSON.stringify({ plugins: [...base, { ...unbuilt[0], ui: [{ spot: "composer.action", key: "fixture", component: "FixtureComposer", title: "Fixture" }] }] }));
+  // The same part as one of MOSS's own: an editor in a page of its own.
+  registries.editor = join(work, "editor.json");
+  writeFileSync(registries.editor, JSON.stringify({ plugins: [...base, { ...folderView(join(FIXTURES, "fixture-composer")), source: "bundled" }] }));
   registries.media = join(work, "media.json");
   writeFileSync(registries.media, JSON.stringify({ plugins: [...base, folderView(join(FIXTURES, "fixture-media"), 1006)] }));
   // The same page twice: as it is, and as a plugin that asks for cross-origin isolation in its manifest (`client.isolated`).
@@ -358,19 +361,19 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
 
   test("the default shell from F's plugins renders in the moss layer; the app starts the daemon and Quit stops both", () => {
     // The mounts it asserts are the ones it waits for: a placed part's mounts land a beat after its document draws.
-    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_WAIT_MOUNTS: "root:4,frame:4" });
+    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_WAIT_MOUNTS: "root:3,frame:3" });
     const shell = expectShell(r);
     expect(shell.composer).toBe(true);
     // It opens on the newest code session's tab (the fake's one), not a bot's.
     expect(shell.text).toContain(FAKE_CODE_SESSION.title);
     // MOSS Voice's player, a background part, is a root and a frame of its own.
-    expect(r.facts!.mounts).toMatchObject({ root: 4, frame: 4 });
+    expect(r.facts!.mounts).toMatchObject({ root: 3, frame: 3 });
     expectBothStopped(r);
     expectQuiet(r);
   }, 120_000);
 
   test("drawn without graphics, the window's bar is opaque: a blur would let the sharp page through there", () => {
-    const r = smoke(electron(), [root, "--disable-gpu"], "default", { MOSS_SMOKE_WAIT_MOUNTS: "root:4,frame:4" });
+    const r = smoke(electron(), [root, "--disable-gpu"], "default", { MOSS_SMOKE_WAIT_MOUNTS: "root:3,frame:3" });
     const shell = expectShell(r);
     console.log(`bar without graphics (${process.platform}): Chromium says ${String(r.facts!.drawing)}; ${JSON.stringify(shell.bar)}`);
     expect(String(r.facts!.drawing)).not.toStartWith("enabled");
@@ -380,7 +383,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
 
   test("a third-party part renders in a layer of its own, in its own process, themed by its tab; surfaces and menus go through the core", () => {
     // Both menus answered: the composer's (in the main window) and the surface's (in its own window).
-    const r = smoke(electron(), [root], "fixture", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_TEXT: "Picked: second|Menu: second", MOSS_SMOKE_WAIT_MOUNTS: "root:5,frame:6", MOSS_TEST_MENU_PICK: "second", MOSS_SMOKE_INPUT: "1" });
+    const r = smoke(electron(), [root], "fixture", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_TEXT: "Picked: second|Menu: second", MOSS_SMOKE_WAIT_MOUNTS: "root:4,frame:5", MOSS_TEST_MENU_PICK: "second", MOSS_SMOKE_INPUT: "1" });
     const shell = expectShell(r);
     const part = r.facts!.frames.find((x) => x.origin === "moss-plugin://fixture-composer");
     expect(part, r.output).toMatchObject({ bridge: "object", node: false });
@@ -399,9 +402,9 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expect(fixture, r.output).toMatchObject({ visible: false, bounds: { width: 360, height: 120 } });
     const surfaceFrame = fixture!.frames.find((x) => x.origin === "moss-plugin://fixture-surface");
     expect(surfaceFrame, r.output).toMatchObject({ text: "Menu: second", node: false, bridge: "object" });
-    // The avatar plugin's on-screen figure (`when.setting: { onScreen: true }`) has no window: its setting is off.
-    expect(surfaces.map((x) => x.id).sort()).toEqual(["fixture", "island", "pill"]);
-    expect(r.facts!.mounts).toMatchObject({ root: 5, frame: 6 });
+    // The avatar plugin's on-screen figure (`when.setting: { screenUsed: true }`) has no window: no one put a figure on the screen.
+    expect(surfaces.map((x) => x.id).sort()).toEqual(["fixture", "pill"]);
+    expect(r.facts!.mounts).toMatchObject({ root: 4, frame: 5 });
     for (const x of surfaces) expect(x.visible).toBe(false);
     // Menus wait for the user's input in their window: refused before the test's key press, shown after it. The log
     // lines are asserted on the run's whole output: the refused ones begin early, and a fast run's tail can cut them.
@@ -442,7 +445,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     const closed = r.all.indexOf("surface: fixture-gated#gated closed");
     expect(opened, r.output).toBeGreaterThan(-1);
     expect(closed, r.output).toBeGreaterThan(opened);
-    // The avatar plugin's on-screen figure, gated the same way on its `onScreen` (off): never opened.
+    // The avatar plugin's on-screen figure, gated the same way on its `screenUsed` (off): never opened.
     expect(r.all).not.toContain("surface: moss/character#on-screen opened");
     expect((r.facts!.surfaces as { id: string }[]).map((x) => x.id)).not.toContain("gated");
   }, 120_000);
@@ -461,6 +464,77 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expect(r.facts!.safeMode).toBe(false);
     expectBothStopped(r);
     expectQuiet(r);
+  }, 120_000);
+
+  /** What the app said of its windows' parts, and what stood in the window at the end. */
+  const partLines = (r: ReturnType<typeof smoke>): string => [
+    ...r.all.split("\n").filter((l) => /^\[moss-app\] (?:layers|window)\b/.test(l) && !/height of|connected to the core/.test(l)),
+    `at the end: ${(r.facts?.frames ?? []).map((f) => `${f.origin} ${f.osPid}${f.shell ? " shell" : ""}${f.composer ? " box" : ""}`).join(", ")}`,
+  ].join("\n").slice(-4_000);
+  const wordsKept = { words: "words that are not sent yet" };
+
+  test("the process of the window's shell ends while words stand in its message box: the window is there again by itself, with the words", () => {
+    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_STOP: "ends" });
+    const back = r.facts?.cameBack as { before: number; after: number; words?: string } | undefined;
+    expect(back, partLines(r)).toMatchObject(wordsKept);
+    expect(back!.after).not.toBe(back!.before);
+    expect(partLines(r)).toMatch(/layers: m\d+ \(moss\/shell\) in window \d+ stopped \(its process ended(?:; \d+ MB a moment before)?\): it is loaded again, 1 of 3/);
+    expectShell(r);
+  }, 120_000);
+
+  test("the process of the window's own page ends: the page is loaded again with all in it, and the words in its message box", () => {
+    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_STOP: "page" });
+    expect(r.facts?.cameBack, partLines(r)).toMatchObject(wordsKept);
+    expect(partLines(r)).toMatch(/layers: m\d+ \(core\) in window \d+ stopped \(its process ended; [a-z-]+, exit code -?\d+\): it is loaded again, 1 of 3/);
+    expectShell(r);
+  }, 120_000);
+
+  test("the window's page loads anew while the app looks for lost pages: the window is there again by itself, with the words in its message box", () => {
+    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_STOP: "anew" });
+    expect(r.facts?.cameBack, partLines(r)).toMatchObject(wordsKept);
+    // The parts the old page had placed did not stop.
+    expect(partLines(r)).toMatch(/layers: window \d+'s page was loaded anew/);
+    expect(partLines(r)).not.toMatch(/layers: m\d+ \(\S+\) in window \d+ stopped/);
+    expectShell(r);
+  }, 120_000);
+
+  test("the window's shell answers nothing after its start: its process is ended, and the window is there by itself", () => {
+    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_STOP: "silent", MOSS_SMOKE_SILENT_MS: "12000", MOSS_SMOKE_DEADLINE_MS: "70000" });
+    const back = r.facts?.cameBack as { before: number; after: number } | undefined;
+    expect(back, partLines(r)).toBeDefined();
+    expect(back!.after).not.toBe(back!.before);
+    expect(partLines(r)).toMatch(/layers: m\d+ \(moss\/shell\) in window \d+ stopped \(it answered nothing, so its process was ended\): it is loaded again, 1 of 3/);
+    expect(r.all).not.toContain("restarting in safe mode");
+    expectShell(r);
+  }, 120_000);
+
+  // Seen on Windows with the pill: its page ended while its part was loading, and the process MOSS's parts share then answered nothing in any window.
+  test("a window's page ends while the process MOSS's parts share answers nothing: that process is ended at once, and the window is there by itself", () => {
+    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_STOP: "wedged" });
+    const back = r.facts?.cameBack as { before: number; after: number } | undefined;
+    expect(back, partLines(r)).toBeDefined();
+    expect(back!.after).not.toBe(back!.before);
+    expect(partLines(r)).toContain("layers: MOSS's parts answered nothing after a page ended");
+    expect(r.all).not.toContain("restarting in safe mode");
+    expectShell(r);
+  }, 120_000);
+
+  for (const [how, what] of [["held-own", "an editor's own process ends"], ["held-above", "the shell's process ends"], ["held-window", "the process of the window's own page ends"]] as const) {
+    test(`${what} while the editor holds work that isn't saved: the editor is there again, and the bell says what was lost`, () => {
+      const r = smoke(electron(), [root], "editor", { MOSS_SMOKE_STOP: how, MOSS_SMOKE_LAYERS: "1" });
+      expect(r.facts?.toldOfLost, partLines(r)).toEqual(["Fixture composer stopped. Changes that weren't saved in it are lost, unless it offers you a copy."]);
+      expect(partLines(r)).toMatch(/layers: unsaved work went with m\d+ \(\S+\): 1 part\(s\)/);
+      expect(r.facts!.frames.some((f) => f.origin === "moss-plugin://fixture-composer"), partLines(r)).toBe(true);
+      expectShell(r);
+    }, 120_000);
+  }
+
+  // The pill has a line of its own there.
+  for (const id of ["pill"]) test(`the ${id}, whose page ended four times, is there again when its line in the tray's menu is pressed`, () => {
+    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_STOP: `surface-${id}` });
+    expect(r.facts?.surfaceBack, partLines(r)).toBe(true);
+    expect(r.all).toContain(`surface: moss/${id}#${id} keeps stopping; it is opened again in 10 minutes, or when it is asked for`);
+    expectShell(r);
   }, 120_000);
 
   test("the welcome guide opens on a first start with no provider signed in; its terms come first, and a key goes only to the sign-in", () => {

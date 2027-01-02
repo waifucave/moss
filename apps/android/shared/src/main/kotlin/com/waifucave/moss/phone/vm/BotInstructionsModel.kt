@@ -13,7 +13,7 @@ import kotlinx.coroutines.CancellationException
  * What a bot should do, on the Instructions tab of its settings: read from the environment, changed here and saved whole.
  * Nothing is written before the text there now has been read, so no words are replaced unseen.
  */
-class BotInstructionsModel(private val bot: String, private val client: EngineClient) {
+class BotInstructionsModel(val bot: String, private val client: EngineClient, /** The environment the bot is on. */ val computer: String? = null) {
     var draft by mutableStateOf("")
     /** The text the environment holds; null until it is read. */
     var saved by mutableStateOf<String?>(null)
@@ -31,6 +31,7 @@ class BotInstructionsModel(private val bot: String, private val client: EngineCl
         try { client.host(HostCalls.instructions(bot)).let { saved = it; draft = it } }
         catch (e: CancellationException) { throw e }
         catch (e: HostSettingsNotOffered) { note = e.message }
+        catch (e: SettingsRefused) { note = e.words }
         catch (_: Exception) { note = "Couldn't read them. Try again." }
     }
 
@@ -39,7 +40,11 @@ class BotInstructionsModel(private val bot: String, private val client: EngineCl
         if (!changed || saving) return !changed
         saving = true; note = null
         val text = draft
-        try { client.host(HostCalls.setInstructions(bot, text)); saved = text; return !changed }
+        try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { client.host(HostCalls.setInstructions(bot, text)) }
+            saved = text
+            return !changed
+        }
         catch (e: CancellationException) { throw e }
         catch (e: HostSettingsNotOffered) { note = e.message }
         catch (e: SettingsRefused) { note = e.words }

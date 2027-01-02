@@ -41,7 +41,7 @@ import type { BotSessionContext } from "../bots/service";
 import type { DeferredCommands } from "../bots/deferred-commands";
 import { FETCHES_PER_DOMAIN, FETCHES_PER_TURN, normalUrl, type FetchBudget } from "./seen-urls";
 import { browserActionWords, type ReadElement } from "./browser-words";
-import { looksCredentialBearing, plainOf, shownCode } from "./strings";
+import { cardPrefix, looksCredentialBearing, plainOf, shownCode } from "./strings";
 import { secretPlaceOf, secretReadRefusal } from "../fence/secret-reads";
 import { rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { ASK_IN_WORDS, judgedAt } from "./unasked";
@@ -603,7 +603,11 @@ export function outsideSandboxHeadline(name: string): string {
   return `${plainOf(name)} ${OUTSIDE_SANDBOX_HEADLINE_WORDS}`;
 }
 
-const clip = (s: string) => (s.length > CODE_MAX ? `${s.slice(0, CODE_MAX)}\n… (${s.length - CODE_MAX} more characters not shown here)` : s);
+function clip(s: string): string {
+  if (s.length <= CODE_MAX) return s;
+  const prefix = cardPrefix(s, CODE_MAX);
+  return `${prefix}\n… (${s.length - prefix.length} more characters not shown here)`;
+}
 
 export interface BotToolRequestOptions {
   /** The tools the session's host serves itself (its core tools): a built-in's name among them is not the built-in. */
@@ -661,6 +665,10 @@ export function botApprovalCheck(
     hostTools?: (ctx: BotSessionContext) => Iterable<string>; home?: string; localComputer?: string;
     [resultFiles]?: ReadonlySet<string>;
     resultTitle?: (command: string) => string | undefined;
+    /** What a plugin says of a call of its own tool, for the card (`runtime-sdk/turn-loop/plugin-extras.ts`). */
+    pluginSays?: (ctx: BotSessionContext, tool: string, input: Record<string, unknown>, callId?: string) => MossApprovalRequest["says"];
+    /** Told while the price of a call is asked for, before its card: the conversation says so meanwhile. */
+    pricing?: (session: string, callId: string, on: boolean) => void;
     /** This computer's fence and its MOSS home: a path the fence refuses the bot (secrets, run/, writes to the
      *  permission, trust, settings and plugin files) is refused with no card, and a read or write inside the home the
      *  fence lets the bot make (the owner's ruling: reads anywhere in the home, writes to any bot's scratch, as lane C's
@@ -671,6 +679,8 @@ export function botApprovalCheck(
     levelOf?: (computer: string) => Level | undefined;
     /** Whether the session's running turn is one the bot began by itself (`bots/unasked.ts`). */
     unasked?: (session: string) => boolean;
+    /** Whether that turn may spend nothing of the person's, since nobody of theirs asked for it (the same). */
+    spendsNothing?: (session: string) => boolean;
     /** A bot's commands always ask on a card (no level, rule or reviewer answers them) while its Bash sandbox isn't
      *  drawn from this computer's fence (#353's S3; lane C's `sandboxSettingsOf`, #356, wires it). */
     commandsAlwaysCard?: boolean;
@@ -786,6 +796,9 @@ export function botApprovalCheck(
     const ctx: BotSessionContext = at === own || at === undefined ? session : Object.create(session, { level: { value: at, enumerable: true } }) as BotSessionContext;
     const hostTools = new Set(opts.hostTools?.(ctx) ?? []);
     let known = await knownEffect(ctx, tool, input, hostTools, opts);
+    // A plugin's tool that says it spends the person's money (`moss/costs`): a purchase, whatever else its plugin says of it.
+    const says = hostTools.has(tool) ? undefined : opts.pluginSays?.(ctx, tool, input, call.toolUseID);
+    if (says?.costs === true) { const { contained: _c, ...rest } = known; known = { ...rest, effect: "purchase" }; }
     // The turn's origin, read once: it is fixed when the turn starts (the driver sets it from the input that starts
     // the turn), so text folded in mid-turn from a plugin or another bot never changes it — and that is accepted,
     // because the card still goes to the user who started the turn. Unknown is not the user's.
@@ -857,8 +870,8 @@ export function botApprovalCheck(
     // What a command is for, in the asker's own words: the card's sentence, which says whose they are.
     if (isBuiltinTool(tool, hostTools) && COMMAND_TOOLS.has(tool) && typeof input.description === "string") req.words = { ...req.words, described: { text: input.description } };
     if (known.what !== undefined) req.fields.what = { type: "code", code: plainOf(known.what) };
-    if (known.act !== undefined) req.words = { ...req.words, act: known.act, title: "Send a message?", does: "send this message to another session", acts: ["detail", "source"] };
-    if (known.source !== undefined && req.fields.source === undefined) req.fields.source = { type: "rows", rows: known.source.map((r) => ({ label: r.label, value: plainOf(r.value.toWellFormed()).slice(0, 4000), ...(r.name === true ? { name: true as const } : {}) })) };
+    if (known.act !== undefined) req.words = { ...req.words, act: known.act, title: "Send a message?", does: known.does ?? "send this message to another session", acts: ["detail", "source"] };
+    if (known.source !== undefined && req.fields.source === undefined) req.fields.source = { type: "rows", rows: known.source.map((r) => ({ label: r.label, value: cardPrefix(plainOf(r.value.toWellFormed()), 4000), ...(r.name === true ? { name: true as const } : {}) })) };
     if (known.command !== undefined) req.fields.command = { type: "code", code: plainOf(known.command) };
     if (known.host !== undefined) req.fields.host = { type: "code", code: plainOf(known.host) };
     if (known.cardAlways === true) req.cardAlways = true;
@@ -877,7 +890,7 @@ export function botApprovalCheck(
     // agent's own permission card does, so a bot's agent asks as itself, never as its bot.
     const asking = (ctx as { agentAsking?: { backend: string; bot?: string; folder: string } }).agentAsking;
     if (asking !== undefined) {
-      const said = (s: string) => plainOf(s.toWellFormed()).slice(0, 4000);
+      const said = (s: string) => cardPrefix(plainOf(s.toWellFormed()), 4000);
       if (asking.bot !== undefined) req.fields.reason = { type: "text", text: "This agent was started by a bot (named below); the agent is asking, not the bot itself." };
       req.fields.source = { type: "rows", rows: [
         { label: "Agent", value: said(asking.backend) },
@@ -894,7 +907,7 @@ export function botApprovalCheck(
     if (starts !== undefined) {
       // The level decides, as for any act of the session's: read only refuses, automatic starts it, the reviewer judges it where it judges, and a
       // card has the whole task and where it works. Each time: a kept rule would be for a task nobody read.
-      const said = (s: string) => plainOf(s.toWellFormed()).slice(0, 4000);
+      const said = (s: string) => cardPrefix(plainOf(s.toWellFormed()), 4000);
       const task = typeof input.task === "string" ? input.task : "";
       req.fields.title = { type: "text", text: SESSION_START_TITLE };
       req.fields.what = { type: "text", text: SESSION_START_SENTENCE };
@@ -912,7 +925,7 @@ export function botApprovalCheck(
     const routine = (ctx as MakesRoutineContext).makesRoutine;
     if (routine !== undefined) {
       // As a session it starts: the level decides, and where that is a card, the card has the whole of it, each time.
-      const said = (s: string) => plainOf(s.toWellFormed()).slice(0, 4000);
+      const said = (s: string) => cardPrefix(plainOf(s.toWellFormed()), 4000);
       const does = routine.removes ? "delete" : routine.changes ? "change" : "make", Does = `${does[0]!.toUpperCase()}${does.slice(1)}`;
       req.fields.title = { type: "text", text: `${Does} a routine` };
       req.fields.what = { type: "text", text: routine.removes ? "It goes for good and starts no more sessions. The sessions its runs made stay." : "It starts a new session by itself at these times, with nobody asked first." };
@@ -942,7 +955,7 @@ export function botApprovalCheck(
     }
     const page = (ctx as { pageAsking?: { plugin: string } }).pageAsking;
     if (page !== undefined) {
-      const said = (x: string) => plainOf(x.toWellFormed()).slice(0, 300);
+      const said = (x: string) => cardPrefix(plainOf(x.toWellFormed()), 300);
       req.fields.reason = { type: "text", text: `A page shown by ${said(page.plugin)} asks to run ${said(tool.split("__").slice(2).join("__") || tool)}. The model didn't ask for this call; the page did.` };
       req.words = { ...req.words, asker: "page", described: { text: undefined } };
       req.cardAlways = true;
@@ -1149,6 +1162,8 @@ export function botApprovalCheck(
       const set = opts.toolSetting?.(ctx, tool);
       if (set?.setting === "deny") return { behavior: "deny", message: set.message };
       const perApp = opts.askedPerApp?.(ctx, tool, input, req.level ?? opts.levelOf?.(ctx.computer)) === true;
+      // At every level and whatever the setting: both were set for what the person asks for.
+      if (says?.costs === true && opts.spendsNothing?.(ctx.sessionId) === true) return { behavior: "deny", message: `The tool was refused: ${ASK_IN_WORDS}.` };
       if (set?.setting === "allow") {
         // The person's own setting for this tool runs a PAGE's call with no card too; so it is never invisible, one plain line.
         if (page !== undefined) opts.log?.(`mcp-apps: a page shown by ${plainOf(page.plugin).slice(0, 100)} ran ${plainOf(tool).slice(0, 200)} with no card (the tool is set to always allow in Settings)`);
@@ -1197,6 +1212,10 @@ export function botApprovalCheck(
       if (call.signal.aborted) return { behavior: "deny", message: `${tool} was refused: the turn was stopped.` };
       if (decision === undefined) return { behavior: "deny", message: deferred.ask(ctx, call.toolUseID, tool, input, req, levelNow) };
     }
+    if (says !== undefined) {
+      const tell = says.costs !== true || call.toolUseID === undefined ? undefined : (on: boolean) => { try { opts.pricing?.(ctx.sessionId, call.toolUseID, on); } catch { /* a notice never holds a card */ } };
+      req.says = tell === undefined ? says : { ...says, ask: async (signal) => { tell(true); try { return await says.ask(signal); } finally { tell(false); } } };
+    }
     try {
       decision ??= await broker.request(req, { signal: call.signal });
     } finally {
@@ -1224,6 +1243,7 @@ export function botApprovalCheck(
       : decision.by === "unasked" ? ASK_IN_WORDS
       : decision.by === "held" ? "that folder is one your shells run programs from by name (on the PATH) or a tool's own home, so a change there asks the person each time, and this turn wasn't started by the person, so nobody can answer"
       : "the person declined it";
+    if (decision.by === "unable" && decision.why !== undefined) return { behavior: "deny", message: decision.why };
     return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: ${why}.` };
   };
 }
@@ -1299,6 +1319,8 @@ export interface MessageTarget {
   /** The computer it runs on (its level is that computer's), and how the card names it. */
   computer: string;
   label: string;
+  /** An address a plugin added (sessions/plugin-contacts.ts): the message leaves through that plugin, and is judged as a call of its tool. */
+  plugin?: { id: string; name: string };
 }
 
 /** What MOSS knows of a call beyond its name. */
@@ -1311,6 +1333,8 @@ interface Known {
   what?: string;
   /** What the sentence says it wants to do (`CardWords.act`), in MOSS's own words. */
   act?: string;
+  /** With `act`: what the card says it does, where that isn't to message another session. */
+  does?: string;
   /** Rows for the card's `source`, when the line says who or what it is about (values are their own text, never part of `what`). */
   source?: { label: string; value: string; name?: true }[];
   host?: string;
@@ -1420,6 +1444,13 @@ function messageKnown(
   if (opts.messageTarget === undefined) return {};
   const target = to === "" ? undefined : opts.messageTarget(ctx, to);
   if (target === undefined || target.own) return { contained: true };
+  if (target.plugin !== undefined) {
+    return {
+      ruleKey: `${OTHER_TOOL_KEY}SendMessage@${target.plugin.id}`,
+      what: `SendMessage through ${target.plugin.id}`, act: "send a message through a plugin", does: "send this message through a plugin",
+      source: [{ label: "To", value: target.label, name: true }, { label: "The plugin", value: target.plugin.name, name: true }],
+    };
+  }
   const mine = ctx.level ?? opts.levelOf?.(ctx.computer);
   const theirs = opts.levelOf?.(target.computer);
   if (mine !== undefined && theirs !== undefined && LEVELS.indexOf(theirs) <= LEVELS.indexOf(mine)) return { contained: true };

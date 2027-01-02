@@ -32,6 +32,7 @@ import {
   type LegacyImport,
 } from "@waifucave/moss-core";
 import type { MossProfile } from "@waifucave/moss-core";
+import { t, usage } from "../words";
 
 export interface MigrateCommandDeps {
   home: string;
@@ -100,7 +101,7 @@ async function runMigrateSdkHome(deps: MigrateCommandDeps, yes: boolean): Promis
   const homeIdx = deps.argv.indexOf("--home");
   const home = homeIdx === -1 ? deps.home : deps.argv[homeIdx + 1];
   if (!home) {
-    deps.error("moss migrate --sdk-home: --home requires a path");
+    deps.error(`moss migrate --sdk-home: ${t("cli.migrate.homePath")}`);
     return 1;
   }
   if (deps.argv.includes("--status")) {
@@ -111,14 +112,14 @@ async function runMigrateSdkHome(deps: MigrateCommandDeps, yes: boolean): Promis
     return 0;
   }
   if (deps.isDaemonLockHeld(home)) {
-    deps.error("moss migrate --sdk-home: the daemon is running; stop it first");
+    deps.error(`moss migrate --sdk-home: ${t("cli.migrate.running")}`);
     return 1;
   }
   const supported = (deps.routerSupportsRunHome ?? linkedRouterSupportsRunHome)();
   // Review I8: only a build that can RUN a migrated home may make one — the boot hook's own condition.
   // `--status` (above) and `--rollback` (the way back to an older build) are always allowed.
   if (!supported && !deps.argv.includes("--rollback")) {
-    deps.error("moss migrate --sdk-home: this build cannot run a migrated home (its router applies no run homes) — nothing was changed; use a build that does");
+    deps.error(`moss migrate --sdk-home: ${t("cli.migrate.cantRun")}`);
     return 1;
   }
   const migrationDeps = { log: deps.log, reconcileAvailable: supported, convertLegacyPlugins: convertLegacyPluginsForMigration };
@@ -133,8 +134,8 @@ async function runMigrateSdkHome(deps: MigrateCommandDeps, yes: boolean): Promis
           : `moss migrate --sdk-home --rollback: no Migration C in ${home}; runtime-state.db stepped back to schema v6 for an older build`);
         return 0;
       }
-      if (!yes && !(await deps.confirm(`Roll back Migration C in ${home}? The reconcile appends stay in the transcripts. [y/N] `))) {
-        deps.log("aborted");
+      if (!yes && !(await deps.confirm(t("cli.migrate.askBackC", { home })))) {
+        deps.log(t("cli.migrate.aborted"));
         return 1;
       }
       printMigrationCSummary(await rollbackMigrationC(home, { log: deps.log }), deps.log);
@@ -144,15 +145,15 @@ async function runMigrateSdkHome(deps: MigrateCommandDeps, yes: boolean): Promis
       const state = migrationCState(home);
       if (state.kind === "parsed" && state.manifest.status === "rolling-back") {
         // R.3 I-5: only the rollback goes on from a half-rolled-back home.
-        deps.error(`moss migrate --sdk-home --resume: a Migration C rollback of ${home} was interrupted — run \`moss migrate --sdk-home --rollback\` to finish it`);
+        deps.error(`moss migrate --sdk-home --resume: ${t("cli.migrate.backInterrupted", { home })}`);
         return 1;
       }
       if (state.kind !== "parsed" || (state.manifest.status !== "in-progress" && state.manifest.status !== "phase1-complete")) {
-        deps.error(`moss migrate --sdk-home --resume: nothing to resume in ${home}`);
+        deps.error(`moss migrate --sdk-home --resume: ${t("cli.migrate.noResume", { home })}`);
         return 1;
       }
-      if (!yes && !(await deps.confirm(`Resume Migration C in ${home}? [y/N] `))) {
-        deps.log("aborted");
+      if (!yes && !(await deps.confirm(t("cli.migrate.askResumeC", { home })))) {
+        deps.log(t("cli.migrate.aborted"));
         return 1;
       }
       printMigrationCSummary(await runMigrationC(home, migrationDeps), deps.log);
@@ -160,15 +161,15 @@ async function runMigrateSdkHome(deps: MigrateCommandDeps, yes: boolean): Promis
     }
     const plan = await planMigrationC(home, migrationDeps);
     if (!plan.needed) {
-      deps.log(`moss migrate --sdk-home: nothing to migrate (${home} is not in the old layout)`);
+      deps.log(`moss migrate --sdk-home: ${t("cli.migrate.noneC", { home })}`);
       return 0;
     }
     if (plan.refusal !== undefined) {
-      deps.error(`moss migrate --sdk-home: refused — ${plan.refusal}`);
+      deps.error(`moss migrate --sdk-home: ${t("cli.migrate.refused", { reason: plan.refusal })}`);
       return 1;
     }
-    if (!yes && !(await deps.confirm(`Move ${home}'s runtime store, skills and agents into ${join(home, "sdk")}? [y/N] `))) {
-      deps.log("aborted");
+    if (!yes && !(await deps.confirm(t("cli.migrate.askC", { home, to: join(home, "sdk") })))) {
+      deps.log(t("cli.migrate.aborted"));
       return 1;
     }
     printMigrationCSummary(await runMigrationC(home, migrationDeps), deps.log);
@@ -182,20 +183,25 @@ async function runMigrateSdkHome(deps: MigrateCommandDeps, yes: boolean): Promis
   }
 }
 
+const MIGRATE_FLAGS = new Set(["--from", "--home", "--status", "--resume", "--rollback", "--yes", "--sdk-home", "--cowork-schema"]);
+
 /** Returns a process exit code (0 success, 1 refusal) — `main.ts`'s wrapper calls `process.exit`. */
 export async function runMigrateCommand(deps: MigrateCommandDeps): Promise<number> {
+  // A misspelled flag is refused before anything runs: passed over, it would leave another of these commands to run in its place.
+  const stray = deps.argv.find((a, i) => !MIGRATE_FLAGS.has(a) && !["--from", "--home"].includes(deps.argv[i - 1] ?? ""));
+  if (stray !== undefined) { deps.error(`moss migrate: ${t("cli.unknownOption", { flag: stray })}`); return 1; }
   const yes = deps.argv.includes("--yes");
   if (deps.argv.includes("--cowork-schema")) {
     if (!deps.argv.includes("--rollback") || deps.argv.includes("--sdk-home") || deps.argv.includes("--resume") || deps.argv.includes("--status")) {
-      deps.error("usage: moss migrate --cowork-schema --rollback [--home <dir>] [--yes]"); return 1;
+      deps.error(usage("moss migrate --cowork-schema --rollback [--home <dir>] [--yes]")); return 1;
     }
     const index = deps.argv.indexOf("--home"), home = index < 0 ? deps.home : deps.argv[index + 1];
-    if (!home || home.startsWith("--")) { deps.error("moss migrate --cowork-schema: --home requires a path"); return 1; }
-    if (deps.isDaemonLockHeld(home)) { deps.error("moss migrate --cowork-schema: the daemon is running; stop it first"); return 1; }
-    if (!yes && !(await deps.confirm(`Roll back unused Cowork schema in ${home} to v7, keeping the SDK layout? [y/N] `))) { deps.log("aborted"); return 1; }
+    if (!home || home.startsWith("--")) { deps.error(`moss migrate --cowork-schema: ${t("cli.migrate.homePath")}`); return 1; }
+    if (deps.isDaemonLockHeld(home)) { deps.error(`moss migrate --cowork-schema: ${t("cli.migrate.running")}`); return 1; }
+    if (!yes && !(await deps.confirm(t("cli.migrate.askCowork", { home })))) { deps.log(t("cli.migrate.aborted")); return 1; }
     try {
       const result = downgradeCoworkRuntimeStateToV7(home);
-      deps.log(result === "not-needed" ? "Cowork schema rollback: nothing to change" : "Cowork schema rolled back to v7; SDK layout and runtime state retained"); return 0;
+      deps.log(result === "not-needed" ? t("cli.migrate.coworkNone") : t("cli.migrate.coworkDone")); return 0;
     } catch (error) {
       if (error instanceof CoworkDowngradeRefused) { deps.error(`moss migrate --cowork-schema: ${error.code}: ${error.message}`); return 1; }
       throw error;
@@ -226,7 +232,7 @@ export async function runMigrateCommand(deps: MigrateCommandDeps): Promise<numbe
   // own hook) is the normal door for an automatic migration; this command's job is resume/rollback/
   // an explicit re-run, none of which are safe beside a live daemon holding the SAME home open.
   if (deps.isDaemonLockHeld(deps.home)) {
-    deps.error("moss migrate: the daemon is running; stop it first");
+    deps.error(`moss migrate: ${t("cli.migrate.running")}`);
     return 1;
   }
 
@@ -235,8 +241,8 @@ export async function runMigrateCommand(deps: MigrateCommandDeps): Promise<numbe
       deps.error(`moss migrate --resume: ${LEGACY_IMPORTS_OFF}; \`moss migrate --rollback\` still removes what an earlier run copied`);
       return 1;
     }
-    if (!yes && !(await deps.confirm("Resume the in-progress migration? [y/N] "))) {
-      deps.log("aborted");
+    if (!yes && !(await deps.confirm(t("cli.migrate.askResume")))) {
+      deps.log(t("cli.migrate.aborted"));
       return 1;
     }
     try {
@@ -250,8 +256,8 @@ export async function runMigrateCommand(deps: MigrateCommandDeps): Promise<numbe
   }
 
   if (deps.argv.includes("--rollback")) {
-    if (!yes && !(await deps.confirm("Roll back the migration, removing everything it copied? [y/N] "))) {
-      deps.log("aborted");
+    if (!yes && !(await deps.confirm(t("cli.migrate.askBack")))) {
+      deps.log(t("cli.migrate.aborted"));
       return 1;
     }
     try {
@@ -268,12 +274,12 @@ export async function runMigrateCommand(deps: MigrateCommandDeps): Promise<numbe
   // home; MOSS never looks for one by itself (spec §12 retires the legacy migrations), so there is no default.
   const fromIdx = deps.argv.indexOf("--from");
   if (fromIdx === -1) {
-    deps.error("moss migrate: name the legacy home with --from <path> — MOSS never looks for one by itself");
+    deps.error(`moss migrate: ${t("cli.migrate.nameHome")}`);
     return 1;
   }
   const legacyHome = deps.argv[fromIdx + 1];
   if (!legacyHome) {
-    deps.error("moss migrate: --from requires a path");
+    deps.error(`moss migrate: ${t("cli.migrate.fromPath")}`);
     return 1;
   }
   // M-M0: and only while `migration/legacy-imports.ts` turns the home import on (off until a later lane).
@@ -282,15 +288,15 @@ export async function runMigrateCommand(deps: MigrateCommandDeps): Promise<numbe
     return 1;
   }
   if (!existsSync(join(legacyHome, "settings.json"))) {
-    deps.error(`moss migrate: no legacy home found at ${legacyHome} (no settings.json there)`);
+    deps.error(`moss migrate: ${t("cli.migrate.noHome", { path: legacyHome })}`);
     return 1;
   }
   if (!isPristineHome(deps.home)) {
-    deps.error(`moss migrate: ${deps.home} is not a pristine MOSS home — move it aside, e.g. \`mv ${deps.home} ${deps.home}.bak\`, then retry`);
+    deps.error(`moss migrate: ${t("cli.migrate.notPristine", { home: deps.home })}`);
     return 1;
   }
-  if (!yes && !(await deps.confirm(`Migrate ${legacyHome} into ${deps.home}? [y/N] `))) {
-    deps.log("aborted");
+  if (!yes && !(await deps.confirm(t("cli.migrate.ask", { from: legacyHome, to: deps.home })))) {
+    deps.log(t("cli.migrate.aborted"));
     return 1;
   }
   try {

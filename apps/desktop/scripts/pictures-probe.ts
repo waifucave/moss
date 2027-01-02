@@ -6,9 +6,10 @@ import { replyExamples, replyFence } from "./reply-examples";
 //
 //   bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/pictures-probe.ts
 //
-// The app must be the acceptance build (`bun run build --acceptance` in apps/desktop), and PROBE_APP_ENV must name the two test
-// seams this script writes: MOSS_TEST_APPEARANCE_FILE (light or dark) and MOSS_TEST_MAIN_FRONT_FILE (front or back). Pictures go to
-// PICTURES_OUT as `<nn>-<scene>-<scheme>.png`, 1280x800 for the window; the island's and the pill's at their own size.
+// The app must be the acceptance build (`bun run build --acceptance` in apps/desktop), and PROBE_APP_ENV must name the test
+// seams this script writes: MOSS_TEST_APPEARANCE_FILE (light or dark), MOSS_TEST_MAIN_FRONT_FILE (front or back) and MOSS_TEST_SCREEN_FILE
+// (a four-finger tap, which calls the message pill). Pictures go to
+// PICTURES_OUT as `<nn>-<scene>-<scheme>.png`, 1280x800 for the window; the pill's at its own size.
 //
 // The model is the acceptance run's fake provider, behind a small relay of this script's own on the fake's port: a session's plain
 // words are handed to the fake as its scripted directives (so the transcripts show what a person would type), and the fake's
@@ -30,6 +31,7 @@ const OUT = process.env.PICTURES_OUT ?? join(process.cwd(), ".pictures-out");
 const SEAMS = JSON.parse(process.env.PROBE_APP_ENV ?? "{}") as Record<string, string>;
 const APPEARANCE = SEAMS.MOSS_TEST_APPEARANCE_FILE;
 const FRONT = SEAMS.MOSS_TEST_MAIN_FRONT_FILE;
+const SCREEN = SEAMS.MOSS_TEST_SCREEN_FILE;
 const ROOT_URL = "moss-core://app/";
 const MODEL = "anthropic/claude-opus-5-5";
 /** The whole run's budget: past it the remaining scenes are skipped (and said), and the run returns normally. */
@@ -466,9 +468,9 @@ async function shootReadme(cdp: Cdp, scene: string, ensure?: () => Promise<void>
   say(`pictured ${scene} (${scheme}, 1280x820)`);
 }
 
-/** A surface the window's process draws in a window of its own (the island, the pill): its page at its own size, on an opaque
+/** A surface the window's process draws in a window of its own (the pill): its page at its own size, on an opaque
  *  ground of the scheme's (the window itself is see-through, which a JPEG would flatten to black). */
-async function shootSurface(cdp: Cdp, nn: string, scene: string, surface: "island" | "pill" | "own card", card = ""): Promise<boolean> {
+async function shootSurface(cdp: Cdp, nn: string, scene: string, surface: "pill" | "own card", card = ""): Promise<boolean> {
   const find = async () => (await cdp.documents()).find((d) => surface === "own card" ? d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card)}/own`) : new RegExp(`[?&]surface=${surface}(&|$)`).test(d.url));
   const page = await until(`the ${surface}'s page`, 15_000, find).catch(() => undefined);
   if (page === undefined) {
@@ -481,6 +483,7 @@ async function shootSurface(cdp: Cdp, nn: string, scene: string, surface: "islan
     for (const scheme of ["light", "dark"] as const) {
       await emulate(cdp, scheme);
       await cdp.send("Emulation.setDefaultBackgroundColorOverride", { color: ground[scheme] }, page.session).catch(() => undefined);
+      await cdp.evaluate(page.session, `(() => { document.documentElement.style.background = ${JSON.stringify(scheme === "dark" ? "#303030" : "#e8e8e8")}; return true; })()`).catch(() => undefined);
       await sleep(1_200);
       const size = await cdp.evaluate(page.session, "[innerWidth, innerHeight]").catch(() => undefined);
       const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, page.session);
@@ -491,6 +494,7 @@ async function shootSurface(cdp: Cdp, nn: string, scene: string, surface: "islan
     }
   } finally {
     await cdp.send("Emulation.setDefaultBackgroundColorOverride", {}, page.session).catch(() => undefined);
+    await cdp.evaluate(page.session, "(() => { document.documentElement.style.background = ''; return true; })()").catch(() => undefined);
   }
   return true;
 }
@@ -550,7 +554,7 @@ async function turnsDone(rpc: MossClient, id: string): Promise<number> {
   return h.events.filter((e) => e.type === "turn_completed").length;
 }
 
-/** A card answered as a person does it: the button of that answer pressed where the card is drawn (a sealed frame in the window or on the island),
+/** A card answered as a person does it: the button of that answer pressed where the card is drawn (a sealed frame in the window),
  *  found by the option it stands for, whatever its words. An answer from this run's own connection isn't taken, and rightly: it draws no card.
  *  Whether the card is gone from the engine's list after. */
 async function answerCard(rpc: MossClient, cdp: Cdp, card: CardRow, kind: "approve" | "deny" = "approve"): Promise<boolean> {
@@ -659,7 +663,7 @@ export async function run(ctx: Ctx): Promise<void> {
   const { cdp, rpc } = ctx;
   mkdirSync(OUT, { recursive: true });
   if (FRONT !== undefined) writeFileSync(FRONT, "front");
-  if (APPEARANCE === undefined || FRONT === undefined) say("PROBE_APP_ENV names no appearance or front seam: dark/light follow the emulated media only, and the island cards may not be placed");
+  if (APPEARANCE === undefined || FRONT === undefined) say("PROBE_APP_ENV names no appearance or front seam: dark/light follow the emulated media only, and the window may not count as in front");
   const userHome = join(ctx.root, "user");
   say(`out ${OUT}; the user's home ${userHome}`);
 
@@ -1342,37 +1346,42 @@ export async function run(ctx: Ctx): Promise<void> {
     await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
   });
 
-  // 6 (first half): the island and the pill at rest, as MOSS Code's own process draws them (no background host under this run).
-  await scene(cdp, "06", "the island and the pill at rest", 2 * 60_000, async () => {
-    const surfaces = (await cdp.documents()).filter((d) => /[?&]surface=/.test(d.url)).map((d) => d.url);
-    say(`06: surface pages in MOSS Code's process: ${surfaces.join(" | ") || "none"}`);
-    await shootSurface(cdp, "06", "pill-idle", "pill");
-    await shootSurface(cdp, "06", "island-idle", "island");
+  // 6: the message pill, called with a four-finger tap (it rests off the screen until then), empty and with words in it, as MOSS Code's own
+  // process draws it (no background host under this run), and put away again.
+  await scene(cdp, "06", "the message pill, called", 2 * 60_000, async () => {
+    if (SCREEN === undefined) throw new Error("PROBE_APP_ENV names no screen seam: the pill can't be called");
+    const appLog = () => readFileSync(join(ctx.logs, "app.log"), "utf8");
+    let taps = 0;
+    const tap = async (says: RegExp) => {
+      const at = appLog().length;
+      writeFileSync(SCREEN, `${++taps} tap\n`, { flag: "a" });
+      await until(`the tap (${says.source})`, 15_000, () => (says.test(appLog().slice(at)) ? true : undefined));
+    };
+    if (/surface: pill (?:summoned|shown)/.test(appLog())) throw new Error("the pill was on the screen before anyone called it");
+    await tap(/surface: pill summoned/);
+    await shootSurface(cdp, "06", "pill-called", "pill");
+    await tap(/surface: pill put away/);
+    await tap(/surface: pill summoned/);
+    const box = await until("the pill's text box", 15_000, () => docWith(cdp, "textarea.clp-input"));
+    await cdp.evaluate(box.session, "(() => { document.querySelector('textarea.clp-input').focus(); return true; })()");
+    await cdp.send("Input.insertText", { text: "Remind me to water the plants on Friday" }, box.session);
+    // (Not pictured: this run never shows the pill's window, and a window that isn't shown draws too few frames for the pill to widen in it.)
+    await sleep(800);
+    // Escape puts it away, and what was begun is still in it when it is called again.
+    const at = appLog().length;
+    for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, box.session);
+    await until("the pill put away with Escape", 15_000, () => (/surface: pill put away/.test(appLog().slice(at)) ? true : undefined));
+    await tap(/surface: pill summoned/);
+    const kept = String(await cdp.evaluate(box.session, "document.querySelector('textarea.clp-input').value"));
+    if (!kept.includes("water the plants")) throw new Error(`what was begun is gone: "${kept.slice(0, 60)}"`);
+    await cdp.evaluate(box.session, "(() => { document.querySelector('textarea.clp-input').select(); return true; })()");
+    await cdp.send("Input.insertText", { text: "" }, box.session);
+    await tap(/surface: pill put away/);
+    say("06: called, typed in, put away with Escape and called again with its words kept, put away with a tap");
   });
 
-  // 5. Cards in a coding session: a question, an approval (and the island with it), a plugin's OK card (and the island with it).
+  // 5. Cards in a coding session: a question, an approval, a plugin's OK card.
   const cardFor = (match: (c: CardRow) => boolean, ms: number) => until("the card", ms, async () => (await rpc.request<{ cards: CardRow[] }>("card.list").catch(() => ({ cards: [] as CardRow[] }))).cards.find(match), 500);
-  const islandHolds = async (cardId: string): Promise<boolean> => {
-    const page = (await cdp.documents()).find((d) => /[?&]surface=island/.test(d.url));
-    if (page === undefined) return false;
-    const own = new Set(((await cdp.evaluate(page.session, "[...document.querySelectorAll('iframe')].map((f) => f.src)").catch(() => [])) as string[]) ?? []);
-    for (const d of await cdp.documents()) {
-      if (!own.has(d.url) && d.session !== page.session) continue;
-      const n = Number(await cdp.evaluate(d.session, `document.querySelectorAll('[data-moss-card="${cardId}"]').length`).catch(() => 0));
-      if (n > 0) return true;
-    }
-    return false;
-  };
-  const islandWith = async (nn: string, name: string, cardId: string) => {
-    if (FRONT !== undefined) writeFileSync(FRONT, "back");
-    const held = await until("the island holding the card", 30_000, async () => ((await islandHolds(cardId)) ? true : undefined)).catch(() => false);
-    if (!held) { say(`${nn}-${name}: the island never held the card (pictured as it is)`); missed.push(`${nn}-${name}: the island never held the card`); }
-    await sleep(2_500);
-    await shootSurface(cdp, nn, name, "island");
-    if (FRONT !== undefined) writeFileSync(FRONT, "front");
-    await sleep(1_000);
-  };
-
   await scene(cdp, "05", "a question card", 4 * 60_000, async () => {
     const id = await start(join(userHome, "work", "cli-tool"), table[5]!.phrase);
     await openSession(id);
@@ -1436,7 +1445,6 @@ export async function run(ctx: Ctx): Promise<void> {
       await shoot(cdp, "05", `approval-card-${width}`, undefined, width);
     }
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
-    await islandWith("06", "island-approval-card", card.id);
     await answerCard(rpc, cdp, card).catch((e: unknown) => say(`05: the approval card was not answered: ${why(e)}`));
   });
 
@@ -1451,11 +1459,13 @@ export async function run(ctx: Ctx): Promise<void> {
       await shoot(cdp, "05", name);
       // A session's card stands in its conversation; the window's own card has it once the window shows anything else.
       if (session !== undefined) { await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000); await sleep(2_500); }
-      // The window's own card is a page of its own over the window, so it is pictured as itself.
-      await shootSurface(cdp, "05", `window-${name}`, "own card", card.id);
-      if (session !== undefined) await openSession(session);
-      await islandWith("06", `island-${name}`, card.id);
+      // The window draws it itself, over all it shows.
+      await until("the card over the window", 30_000, () => docWith(cdp, ".cl-settings__alone .cl-settings__cards iframe"));
+      await sleep(1_500);
+      await shoot(cdp, "05", `window-${name}`, undefined, ...LOOK);
+      // (Answered first: it lies over the list the session is opened from.)
       await answerCard(rpc, cdp, card, "deny").catch((e: unknown) => say(`05: ${name} was not answered: ${why(e)}`));
+      if (session !== undefined) await openSession(session);
     };
     await pictured("suggest-card", await cardFor((c) => c.kind === "plugin-ok", 120_000), id);
     for (const [name, value] of [["connector-card", "https://mcp.notion.com/mcp"], ["unknown-connector-card", "https://mcp.tracker.example/mcp"]] as const) {
@@ -1472,19 +1482,44 @@ export async function run(ctx: Ctx): Promise<void> {
   await scene(cdp, "05", "a plugin's OK card", 4 * 60_000, async () => {
     await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000).catch((e: unknown) => say(`05: ${why(e)}`));
     await sleep(1_500);
-    const folder = join(ctx.root, "plugin-src", "word-count");
-    mkdirSync(join(folder, "host"), { recursive: true });
-    writeFileSync(join(folder, "moss.json"), `${J({ manifest: 1, id: "word-count", name: "Word count", description: "Counts the words in the files of a session's folder.", version: "1.0.0", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", runtime: "bun", start: "each" } }, null, 2)}\n`);
-    writeFileSync(join(folder, "host", "index.ts"), "export async function start(): Promise<void> {}\nexport async function stop(): Promise<void> {}\n");
-    const installed = await rpc.request<{ id: string; card?: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
-    const card = await cardFor((c) => (installed.card !== undefined && c.id === installed.card) || c.pluginId === installed.id, 30_000);
+    // It is the person's own (they added it, in a terminal say): it stands over the window, or over Settings while that is open.
+    const add = async (id: string, name: string) => {
+      const folder = join(ctx.root, "plugin-src", id);
+      mkdirSync(join(folder, "host"), { recursive: true });
+      writeFileSync(join(folder, "moss.json"), `${J({ manifest: 1, id, name, description: "Counts the words in the files of a session's folder.", version: "1.0.0", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", runtime: "bun", start: "each" } }, null, 2)}\n`);
+      writeFileSync(join(folder, "host", "index.ts"), "export async function start(): Promise<void> {}\nexport async function stop(): Promise<void> {}\n");
+      const installed = await rpc.request<{ id: string; card?: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
+      return cardFor((c) => (installed.card !== undefined && c.id === installed.card) || c.pluginId === installed.id, 30_000);
+    };
+    const first = await add("line-count", "Line count");
+    await until("the person's card over the window", 30_000, () => docWith(cdp, ".cl-settings__alone .cl-settings__cards iframe"));
+    await sleep(2_500);
+    await shoot(cdp, "05", "own-card-window", undefined, ...LOOK);
+    await answerCard(rpc, cdp, first);
+    await until("the window clear again", 15_000, async () => ((await docWith(cdp, ".cl-settings__alone")) === undefined ? true : undefined));
+    await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 10_000);
+    await until("the Settings dialog", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
+    const card = await add("word-count", "Word count");
+    await until("the plugin's card over Settings", 30_000, () => docWith(cdp, ".cl-settings__cards"));
     await sleep(2_500);
     const frames = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
     say(`05: the OK card's sealed frames: ${frames.length}; in: ${(await Promise.all(frames.map(async (f) => (await cdp.ancestry(f.session)).slice(-1)[0] ?? "?"))).join(" | ")}`);
-    await shoot(cdp, "05", "plugin-ok-card");
-    await shootSurface(cdp, "05", "window-plugin-ok-card", "own card", card.id);
-    await islandWith("06", "island-plugin-ok-card", card.id);
+    await shoot(cdp, "05", "own-card-settings", undefined, ...LOOK);
+    // A second one while that waits, in a small window: the newest is asked, its answers in sight, and the first again once it is answered.
+    const second = await add("diagram-tidy", "Diagram tidy");
+    await sleep(2_500);
+    await shoot(cdp, "05", "two-cards-settings", undefined, 900, 600);
+    await answerCard(rpc, cdp, second, "deny").catch((e: unknown) => say(`05: the second OK card was not answered: ${why(e)}`));
+    await sleep(1_500);
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
+    if (FRONT !== undefined) writeFileSync(FRONT, "back");
+    await sleep(4_000);
+    if ((await docWith(cdp, ".cl-settings__cards")) === undefined) throw new Error("the plugin's card left the window when it went behind");
+    if (FRONT !== undefined) writeFileSync(FRONT, "front");
+    await sleep(1_000);
     await answerCard(rpc, cdp, card).catch((e: unknown) => say(`05: the OK card was not answered: ${why(e)}`));
+    await sleep(1_500);
+    await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
   });
 
   // Last: it leaves seven tabs in that session's panel.

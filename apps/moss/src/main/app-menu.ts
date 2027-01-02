@@ -32,7 +32,10 @@ export function appMenuTemplate(o: { platform: NodeJS.Platform; productName: str
  *  reloads the page or opens the developer tools. */
 export type AppShortcut = "quit" | "close-window" | "settings";
 
-export interface KeyInput { type: string; key: string; control: boolean; meta: boolean; alt: boolean; shift: boolean }
+export interface KeyInput { type: string; key: string; control: boolean; meta: boolean; alt: boolean; shift: boolean; isComposing?: boolean }
+
+/** The Escape that puts the menu bar's panel away: not the one that only cancels a word's conversion. */
+export const closesMenuPanel = (input: KeyInput): boolean => input.type === "keyDown" && input.key === "Escape" && input.isComposing !== true;
 
 export function appShortcut(input: KeyInput, platform: NodeJS.Platform): AppShortcut | undefined {
   if (input.type !== "keyDown" || input.alt) return undefined;

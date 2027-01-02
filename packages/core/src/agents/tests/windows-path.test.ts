@@ -45,7 +45,7 @@ test.if(onWindows)("a session import passes the whole file and folder to a Windo
   expect(await store.commands!.importSession([{ rel: `${sid}.json`, from: file, size: Buffer.byteLength(body) }], sid, root)).toBe(sid);
 });
 
-test.if(onWindows)("a bare command finds its .exe or its .cmd on PATH, never npm's sh script or .ps1, and a .cmd runs", () => {
+test.if(onWindows)("a bare command finds its .exe or its .cmd on PATH, never npm's sh script or .ps1, and a .cmd runs", async () => {
   const dir = mkdtempSync(join(tmpdir(), "moss-k-win-"));
   temps.push(dir);
   // A real program as `exeagent.exe`, and an npm-style bin: `cmdagent.cmd` with its sh script and .ps1 beside it.
@@ -59,13 +59,13 @@ test.if(onWindows)("a bare command finds its .exe or its .cmd on PATH, never npm
     const saved = process.env["PATHEXT"];
     if (pathext === undefined) delete process.env["PATHEXT"];
     try {
-      expect(basename(resolveProgram("exeagent", dir) ?? "").toLowerCase()).toBe("exeagent.exe");
-      expect(basename(resolveProgram("cmdagent", dir) ?? "").toLowerCase()).toBe("cmdagent.cmd");
+      expect(basename((await resolveProgram("exeagent", dir)) ?? "").toLowerCase()).toBe("exeagent.exe");
+      expect(basename((await resolveProgram("cmdagent", dir)) ?? "").toLowerCase()).toBe("cmdagent.cmd");
     } finally {
       if (saved !== undefined) process.env["PATHEXT"] = saved;
     }
   }
-  const found = resolveProgram("cmdagent", dir)!;
+  const found = (await resolveProgram("cmdagent", dir))!;
   const plan = spawnPlan(found, ["acp"]);
   expect(plan.verbatim).toBe(true);
   const out = spawnSync(plan.file, plan.args, { windowsVerbatimArguments: true, encoding: "utf8" });

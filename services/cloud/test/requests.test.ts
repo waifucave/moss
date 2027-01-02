@@ -157,6 +157,14 @@ describe("who is served", () => {
     expect((await s.ask(await accountToken({ account: "a", aud: "push.waifucave.com" }))).status).toBe(401);
   });
 
+  it("while the account service's keys can't be had, nobody is told to sign in again: the answer says to ask again in a moment", async () => {
+    const s = service({ ACCOUNT_JWKS: undefined, ACCOUNT_JWKS_URL: "https://accounts.test/away.json" } as never);
+    for (const r of [await s.ask(await accountToken({ account: uniqueAccount() })), await s.call(await accountToken({ account: uniqueAccount() }), "GET", "/v1/allowance")]) {
+      expect([r.status, errorOf(r).code, r.headers.get("retry-after")]).toEqual([503, "auth_unavailable", "10"]);
+    }
+    expect((await upstream()).sent).toHaveLength(0);
+  });
+
   it("only the accounts on the list, which is on unless the setting says everyone in so many letters; an empty one serves nobody", async () => {
     const named = uniqueAccount(), other = uniqueAccount();
     for (const ACCESS of ["list", "", "true", "Everyone", undefined]) {

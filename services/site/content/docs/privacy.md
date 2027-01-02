@@ -9,11 +9,11 @@ MOSS runs on your environment without an account. It sends no telemetry unless y
 
 ## Optional telemetry
 
-Reporting is unavailable in this build. When available, **Settings → Telemetry** lets you choose tool counts, failure reports and startup times separately for each environment. All start off. Only you can turn them on. Your phone changes the selected environment's settings. MOSS works the same with reporting off.
+Reporting is unavailable in this build. When available, **Settings → Telemetry** lets you choose tool counts, failure reports, startup times and how fast models answer separately for each environment. All start off. Only you can turn them on. Your phone changes the selected environment's settings. MOSS works the same with reporting off.
 
 **Show what would be sent** reads the exact pending data. The engine can send a small batch to waifucave every 12 hours. It skips known metered and relay connections and never retries a lost batch. Turning a switch off immediately discards the waiting batch. The service combines counts by UTC day for 30 days. Recovery copies of totals may last another 30 days. There is no individual record to delete.
 
-The service uses the network address briefly for rate limiting and keeps no address or sender ID. Reports contain no conversations, prompts, names of people or environments, sessions, projects, paths, commands, credentials, tool inputs or outputs, error messages or crash dumps. Only built-in tools can be named. Plugins, connectors, unnamed tools and unlisted error codes count as `other`. Private chats are excluded. The separate local call and invalid-input totals in `moss doctor` are never uploaded.
+The service uses the network address briefly for rate limiting and keeps no address or sender ID. Reports contain no conversations, prompts, names of people or environments, sessions, projects, paths, commands, credentials, tool inputs or outputs, error messages or crash dumps. Only built-in tools can be named. Plugins, connectors, unnamed tools and unlisted error codes count as `other`. A provider or model is named only if it is in the catalog MOSS comes with. A model on your own server, a local model, a provider you added and one you gave an address of your own count as `other`. Private chats are excluded. The separate local call and invalid-input totals in `moss doctor` are never uploaded.
 
 ### Report fields
 
@@ -21,8 +21,11 @@ Each batch is a JSON array of up to 32 totals. Each has a `count` from 1 to 6553
 - **Tools** — `kind` = `tools`, `tool` = `Read`, `Write`, `Edit`, `Bash`, `Glob`, `Grep`, `Agent`, `Task`, `WebFetch`, `WebSearch`, `exec`, `exec_command`, `write_stdin`, `apply_patch`, `Sessions`, `Glossary`, `SendMessage`, `ListSessions`, `SettingsGet`, `SettingsSearch`, `SettingsSet`, `other`. `result` = `ok`, `failed`.
 - **Failure reports** — `kind` = `failures`, `code` = `ENOENT`, `EACCES`, `EPERM`, `EIO`, `ENOSPC`, `EBUSY`, `ETIMEDOUT`, `ECONNRESET`, `ECONNREFUSED`, `other`. `place` = `engine.parts`, `engine.links`, `sync.signIns`, `sync.keys`, `mount.restore`. `version` = three numeric components of the MOSS release. `system` = `darwin`, `linux`, `win32`, `other`.
 - **Startup time** — `kind` = `startup`, `range` = `under 1s`, `1 to under 3s`, `3 to under 10s`, `10s or more`.
+- **How fast models answer** — `kind` = `speed`, `provider` = a provider's id in MOSS's own catalog, or `other`. `model` = a model's id in that provider's catalog, or `other`. `tokensPerSecond` = `under 10`, `10 to under 30`, `30 to under 60`, `60 to under 100`, `100 to under 200`, `200 or more`. `firstWord` = `under 1s`, `1 to under 3s`, `3 to under 10s`, `10s or more`.
 
 ## What stays on your environment
+
+MOSS counts what your bots and coding sessions use on your environment, for **Settings → Usage** in MOSS Code. That includes how fast each model answers your bots: for each answer it keeps the day, the model, the tokens a second and the wait for the first word, for 4 weeks. It keeps no text, and neither the bot nor the time. Nothing of it is sent unless you turn on **How fast models answer**.
 
 Your bots, their conversations, memory and routines, your coding sessions, your settings and MOSS's logs are files in one folder, `~/.moss`. Most stay until you delete them. MOSS clears old empty terminal sessions as described below. It deletes a [private chat](/docs/moss-code/#private-chats) and its files on close, on engine restart or after a minute without a connection from the phone that opened it. Archiving a bot moves it aside and deletes nothing. Deleting a conversation or a bot removes it from this environment only, not from your other environments ([Deleting](/docs/archiving/#deleting)). **Erase everything** in Settings deletes all of it, as in [Removing MOSS](/docs/uninstall/). The engine's log, `~/.moss/logs/daemon.log`, is rotated at 8 MB with one older copy kept.
 
@@ -40,7 +43,7 @@ A few background jobs use the same provider, without a message from you:
 
 - **Titles** for your sessions, and up to three **suggested messages** after an answer in MOSS Code ([where to turn them off](/docs/moss-code/#suggested-messages)).
 - **First ideas for a new [project](/docs/projects/)**: its name and goal, the names of up to 80 files and folders in its folder, and the start of its readme. Hidden files, and what your read rules cover, are left out.
-- **The safety check**: at the two levels that ask before risky actions, a command a bot runs that isn't plainly harmless, or a tool from a plugin that isn't MOSS's own, can go to the provider for a review before it runs.
+- **The safety check**: at **Ask if risky**, a command a bot runs that isn't plainly harmless, or a tool from a plugin that isn't MOSS's own, can go to the provider for a review before it runs.
 - **Clearing old empty sessions**: this is about the sessions in `~/.moss/sessions/`, which you start in a terminal with the options `-p`, `--auto` or `--plan`. One idle for a day or more is read, up to 4,000 characters of it, and deleted if the model judges there is nothing in it worth keeping. Each pass judges at most 10. One with nothing in it at all is deleted after a while without asking the model. Your bots' conversations, also when you talk with them in the terminal, and the sessions and chats in MOSS Code are not part of this.
 - **Notes from a dispatch session**: neither app starts one today. If an older one still lies in `~/.moss/sessions/`, MOSS reads what is new in it at most every two hours, up to 200,000 characters at a time, and keeps notes from it.
 
@@ -87,7 +90,7 @@ That also turns off [WebFetch](/docs/web-fetch/). Your environment contacts the 
 
 A [service you connect](/docs/connectors/) gets what your bots and agents look up or write there, under your account with it. MOSS's servers are not in between.
 
-When a bot looks for a connector you could add, the words it looks for can go to the official MCP registry, a public list at `registry.modelcontextprotocol.io`. It sees your IP address.
+Bots search MOSS’s connector list on your environment. If nothing fits, they suggest nothing.
 
 ## Watched web pages
 
@@ -120,13 +123,15 @@ When you pair your environments and phones:
 
 **Phone notifications**, once you set them up, go from your environment through a WaifuCave service to Apple or Google, and on to your phone. They need a WaifuCave account on that environment. The text is encrypted for your phone, so none of the three can read it. The service sees your account, which app, your phone's push address and when something was sent. [Phone notifications](/docs/phone-notifications/) has the rest.
 
-If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys, your phones' push addresses, your environments' webhook keys and the webhooks waiting for them, and what MOSS Cloud counted for you. Your other environments and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your environment.
+If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys and a mark of the sign-in each one used, your phones' push addresses, your environments' webhook keys and the webhooks waiting for them, and what MOSS Cloud counted for you. Your other environments and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your environment.
 
 ## Maps
 
 A bot can answer with a map. It has no streets until you press **Show streets**: then the map's pieces come from OpenStreetMap, which sees your IP address and which area you look at.
 
 ## Webhook routines
+
+> WaifuCave's forwarder, which brings these calls to you, isn't running yet.
 
 A routine that starts when a service calls its webhook gets that call through a WaifuCave forwarder by default. The forwarder receives the call over an encrypted connection, seals it at once so only your environments can open it, and holds it until one of them takes it, for at most 7 days. While it seals the call, the forwarder sees it.
 

@@ -27,6 +27,20 @@ final class HostSettingsTests: XCTestCase {
         }
     }
 
+    func testTheListIsReadAsAnOpenPageOnlyWhileOneIs() async {
+        let client = FakeEngineClient()
+        let model = SettingsModel(client: client, app: .code, version: "1.0 (1)")
+        await model.load()
+        var looks = await client.settingsLooks
+        XCTAssertEqual(looks, 0)
+        model.openPages += 1
+        await model.reloadSettings()
+        model.openPages -= 1
+        await model.reloadSettings()
+        looks = await client.settingsLooks
+        XCTAssertEqual(looks, 1)
+        XCTAssertFalse(model.environments.isEmpty)
+    }
     func testAnOlderMossAndAnotherEnvironmentKeepTheListsOwnTabs() async {
         let (client, model) = await make()
         model.selectedEnvironment = "Laptop"
@@ -37,6 +51,30 @@ final class HostSettingsTests: XCTestCase {
         await older.load(); await older.host.refresh()
         XCTAssertTrue(older.tabsReady)
         XCTAssertEqual(older.tabs, older.appSections)
+    }
+
+    func testPagesThatWereNeverReadAreSaidToBeMissingUntilTheyAre() async {
+        let client = FakeEngineClient(scenario: .quiet)
+        let model = SettingsModel(client: client, app: .moss, version: "1.0 (1)")
+        await model.load()
+        XCTAssertFalse(model.pagesMissing, "nothing is said before they were asked for")
+        await client.setFail(.init("no answer"))
+        await model.host.refresh()
+        XCTAssertTrue(model.pagesMissing)
+        XCTAssertFalse(model.tabs.contains { $0.id == "privacy" })
+        await model.host.refresh()
+        XCTAssertFalse(model.pagesMissing)
+        XCTAssertTrue(model.tabs.contains { $0.id == "privacy" })
+        // Read once, they stay through a later failure, and so does nothing to say.
+        await client.setFail(.init("no answer"))
+        await model.host.refresh()
+        XCTAssertFalse(model.pagesMissing)
+        XCTAssertTrue(model.hostHere)
+        // Too old for them: nothing a second try could bring.
+        await client.setHostPagesOffered(false)
+        let older = SettingsModel(client: client)
+        await older.load(); await older.host.refresh()
+        XCTAssertFalse(older.pagesMissing)
     }
 
     func testAPluginIsSwitchedMutedAndRemovedWithTheEnginesOneCard() async throws {
@@ -95,6 +133,20 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertEqual(host.botName(web().tools[1].rules[0].bot), "Alpha")
         await host.takeBack(server: "web", tool: "WebFetch", bot: "alpha")
         XCTAssertTrue(web().tools[1].rules.isEmpty)
+    }
+
+    /// A list asked for before a change and answered after it doesn't put the old choice back.
+    func testAnAnswerThatComesLateDoesntUndoAChoice() async throws {
+        let (client, model) = await make()
+        let host = model.host
+        await host.loadTools()
+        await client.lateAnswer(to: "tool.permissions")
+        let early = Task { await host.loadTools() }
+        while !(await client.holdsAnswer()) { try await Task.sleep(for: .milliseconds(10)) }
+        await host.setTool(server: "web", tool: "WebFetch", permission: .deny)
+        await client.lateAnswer(to: nil)
+        await early.value
+        XCTAssertEqual(host.tools?.first { $0.server == "web" }?.tools.map(\.permission), [.allow, .deny])
     }
 
     func testAConnectorsToolsStandInTheEnginesTwoGroupsAndAGroupIsSetAtOnce() async throws {
@@ -161,7 +213,7 @@ final class HostSettingsTests: XCTestCase {
         await client.setHostPagesOffered(false)
         let refused = await host.saveSecret(name: "mail", purpose: "Send", value: value)
         XCTAssertFalse(refused)
-        XCTAssertEqual(host.notes["secret"], "The secret wasn't saved. Try again.")
+        XCTAssertEqual(host.notes["secret"], "The secret may not have been saved. Look before you try again.")
         let (_, code) = await make(.code)
         await code.host.loadSecrets()
         XCTAssertNil(code.host.secrets, "the bots' secrets are MOSS's")

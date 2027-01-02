@@ -1,3 +1,4 @@
+import { sessionActor, targetLevel } from "./session-level";
 // THE DOOR: where a call that goes to another computer is checked and run, whichever session asked and however the call
 // came, so a bot (`BotSessionDriver`) and a coding session (`MossCodeBackend`) get the same level, cards, floors, pause,
 // holder judgement and read rules. A session hands it a `DoorHost`: who it is, its router, how it is paused, how this
@@ -19,6 +20,7 @@ import { type AttachmentBook, computerTools, environmentsOf, matchEnvironment, r
 import type { HereJudge } from "./here-judge";
 import { phoneNoShellLine, treeBashFailed, type TreeRoute, type TreeRouteDeps, type TreeRouter } from "./route";
 import { ContractError } from "../contracts/common";
+import { applyTreePatch, LostPatches } from "./patch";
 import type { TreeFiles, TreeToolResult, TreeTools } from "./tools";
 import { TOOL_INPUT_CLOSED } from "./tool-input";
 
@@ -78,7 +80,7 @@ export interface RoutedStart {
 
 /** What `patchFiles` gives `apply_patch` for the computer a session is attached to. */
 export type RoutedFiles =
-  | { kind: "files"; computer: string; folder: string; files: TreeFiles; resolve(cwd: string, path: string): string }
+  | { kind: "files"; computer: string; folder: string; files: TreeFiles; resolve(cwd: string, path: string): string; /** The session's patches whose link was lost under them. */ lost?: LostPatches }
   | { kind: "denied"; reason: string }
   /** The path is on this computer: the caller works on its own disk. */
   | { kind: "local" };
@@ -192,7 +194,11 @@ export class TreeDoor {
    *  session's own (a side thread's or a routine's), the bot's level on the computer it runs on, the holder's. */
   #levelFor(computers: readonly string[]): Level {
     const dir = this.#tree.directory;
-    const levels = [this.#h.level, dir.get(this.#h.computer)?.level, ...computers.map((c) => dir.get(c)?.level)].filter((l): l is Level => l !== undefined);
+    const actor = sessionActor(this.#h.sessionKind, this.#h.bot);
+    const levels = [this.#h.level, ...[this.#h.computer, ...computers].map(name => {
+      const c = dir.get(name);
+      return c && targetLevel(c, actor);
+    })].filter((l): l is Level => l !== undefined);
     return strictestLevel(levels) ?? "read-only";
   }
 
@@ -245,6 +251,14 @@ export class TreeDoor {
     const before = this.#router.treeCwd;
     const command = typeof (input as { command?: unknown } | null)?.command === "string" ? (input as { command: string }).command : JSON.stringify(input ?? null);
     const treeCtx = this.#treeCtxFor({ callId, judged: command, ...(route.cwd === undefined ? {} : { cwd: route.cwd }), ...(this.#router.shell === "attached" && name === "Bash" ? { attached: true as const } : {}), level, signal });
+    // A script's patch: worked out here on that environment's files, made there in one call, all of it or nothing (`patch.ts`).
+    if (name === "apply_patch") {
+      const patch = (input as { patch?: unknown } | null)?.patch;
+      if (tools.files === undefined || typeof patch !== "string") return { kind: "denied", reason: tools.files === undefined ? "this environment can't reach another's files here" : "apply_patch needs the patch text (patch)" };
+      const on = this.#filesOn(route, route.cwd ?? `home/${route.computer}`, tools.files(treeCtx));
+      const r = await applyTreePatch(patch, on.files, on, { ...(on.lost === undefined ? {} : { lost: on.lost }), oneByOne: false });
+      return r.refused === true ? { kind: "denied", reason: `${route.computer}: ${r.text}`, held: true } : { kind: "answered", text: r.isError ? `Error: ${route.computer}: ${r.text}` : r.text, isError: r.isError };
+    }
     // A picture or a PDF on another computer: its bytes come here into a copy the engine names, and the runtime's own
     // Read shows that copy (the same code, limits, shrinking and PDF note as a file of this computer's).
     if (allowCopy && name === "Read" && tools.fetchShownLocally !== undefined) {
@@ -259,6 +273,21 @@ export class TreeDoor {
         return { kind: "copied", updatedInput, path: copied.path, original: copied.original };
       }
     }
+    // A command that goes on while the turn does: the engine keeps it, and tells its end (`far-commands.ts`).
+    const far = run === undefined && (name === "Monitor" || (name === "Bash" && (input as { run_in_background?: unknown } | null)?.run_in_background === true)) ? this.#tree.far?.() : undefined;
+    const device = far === undefined ? undefined : this.#tree.deviceOf?.(route.computer);
+    if (far !== undefined && device !== undefined && far.takes(this.#h.sessionId)) {
+      const said = await far.start({
+        session: this.#h.sessionId, callId, device, computer: route.computer, tool: name as "Bash" | "Monitor", input: input as Record<string, unknown>,
+        run: async (i, onOutput, own) => {
+          const ctx = this.#treeCtxFor({ callId, judged: command, ...(route.cwd === undefined ? {} : { cwd: route.cwd }), ...(this.#router.shell === "attached" ? { attached: true as const } : {}), level, signal: own });
+          const r = await tools.run("Bash", i, { ...ctx, background: true, onOutput });
+          return { kind: "answered", text: treeResultText("Bash", r.output), isError: r.isError, raw: r.output };
+        },
+      }, signal);
+      return { kind: "answered", ...said };
+    }
+    if (name === "Monitor") return { kind: "denied", reason: `Monitor can't watch a command on ${route.computer} now` };
     let r: TreeToolResult;
     try {
       // A command that keeps its input open and has no default time limit (`startRoutedCall`).
@@ -376,7 +405,11 @@ export class TreeDoor {
     const held = await this.#h.gate(signal);
     if (held !== undefined) return { kind: "denied", reason: held };
     const ctx = this.#treeCtxFor({ callId: spec.callId, judged: "apply_patch", cwd: spec.folder, level: this.#levelFor([route.computer]), signal });
-    const bare = tools.files(ctx);
+    return this.#filesOn(route, spec.folder, tools.files(ctx));
+  }
+
+  /** `bare` for a patch on `route`'s environment: each path is on it, and passes this environment's floor for a write there. */
+  #filesOn(route: Extract<TreeRoute, { kind: "other" }>, folder: string, bare: TreeFiles): Extract<RoutedFiles, { kind: "files" }> {
     // The patch is for THIS computer: a path (a `..` has been resolved by now) that is on another is refused before anything is written, whatever
     // the holder of that other computer would say, so it never rides this call's level and checks.
     const forThis = (path: string): void => {
@@ -384,17 +417,22 @@ export class TreeDoor {
       try { on = bare.computerOf(path); } catch { on = undefined; }
       if (on !== route.computer) throw new Error(`this patch is for ${route.computer}; ${path} ${on === undefined ? "isn't in the folder tree" : `is on ${on}`}`);
     };
+    const floor = (path: string): void => {
+      forThis(path);
+      const refused = this.#floor(route.computer, "Write", { file_path: path }, route.cwd);
+      if (refused !== undefined) throw new Error(`${path}: ${refused}`);
+    };
     const files: TreeFiles = {
       ...bare,
       stat: async (p) => { forThis(p); return bare.stat(p); },
       statNoFollow: async (p) => { forThis(p); return bare.statNoFollow(p); },
       readText: async (p) => { forThis(p); return bare.readText(p); },
-      writeText: async (p, t) => { forThis(p); return bare.writeText(p, t); },
-      remove: async (p) => { forThis(p); return bare.remove(p); },
-    };
-    const floor = (path: string): void => {
-      const refused = this.#floor(route.computer, "Write", { file_path: path }, route.cwd);
-      if (refused !== undefined) throw new Error(refused);
+      writeText: async (p, t) => { floor(p); return bare.writeText(p, t); },
+      remove: async (p) => { floor(p); return bare.remove(p); },
+      ...(bare.patch === undefined ? {} : { patch: async (changes) => {
+        for (const c of changes) { floor(c.path); if (c.from !== undefined) floor(c.from.path); }
+        return bare.patch!(changes);
+      } }),
     };
     // A patch's path is read as a file tool's is (`TreeRouter.route` on a Write): `/…`, `~` and `C:\\…` are the computer's own (its disk, as
     // `disk/<Computer>/…`, when outside its home), a tree path names itself, and a relative one is the folder's. One answer for both tools.
@@ -405,12 +443,9 @@ export class TreeDoor {
       if (typeof at.input?.file_path === "string") return posix.normalize(at.input.file_path);
       return at.cwd === undefined ? posix.normalize(path) : posix.normalize(posix.join(cwd, path));
     };
-    return {
-      kind: "files", computer: route.computer, folder: spec.folder, resolve,
-      files: { ...files, writeText: async (path, text) => { floor(path); await files.writeText(path, text); }, remove: async (path) => { floor(path); await files.remove(path); } },
-    };
+    return { kind: "files", computer: route.computer, folder, resolve, files, lost: this.#lost };
   }
-
+  readonly #lost = new LostPatches();
 
   /** A call's own `environment_id` as the computer's name: one environment it fits (`matchEnvironment`, not strict), refused when
    *  it fits two; one it fits none of goes on as it was given, for the router's own refusal that names the environments. */

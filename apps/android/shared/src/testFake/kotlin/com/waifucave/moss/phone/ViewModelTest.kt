@@ -488,6 +488,46 @@ class ViewModelTest {
         assertEquals("gpt-5", c.models["c2"])
     }
 
+    @Test fun answeringOrSkippingKeepsTheNextQuestionAndItsDraft() = runTest {
+        for (skip in listOf(false, true)) {
+            val first = SampleData.questions.getValue("c4").copy(canSkip = true)
+            val next = first.copy(callId = "next")
+            lateinit var model: ConversationModel
+            val client = object : EngineClient by fake() {
+                var current = first
+                suspend fun advance() {
+                    current = next
+                    model.refreshQuestion()
+                    model.codeRunOf(next).write("Another answer")
+                }
+                override suspend fun pendingQuestion(session: String) = current
+                override suspend fun answerQuestion(session: String, question: AskQuestion, answers: Map<String, String>) = advance()
+                override suspend fun skipQuestion(session: String, question: AskQuestion) = advance()
+            }
+            model = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c4" }), client)
+            model.refreshQuestion()
+            assertTrue(if (skip) model.skipQuestion(first.callId) else model.answerQuestion(first.callId, mapOf(first.questions.single().text to "Green")))
+            assertEquals(next, model.question)
+            assertEquals("Another answer", model.codeRunOf(next).own)
+        }
+    }
+
+    @Test fun aLateReadDoesNotBringBackAnAnsweredQuestion() = runTest {
+        val first = SampleData.questions.getValue("c4").copy(canSkip = true)
+        lateinit var model: ConversationModel
+        val client = object : EngineClient by fake() {
+            override suspend fun pendingQuestion(session: String): AskQuestion {
+                if (model.question != null) model.skipQuestion(first.callId)
+                return first
+            }
+            override suspend fun skipQuestion(session: String, question: AskQuestion) {}
+        }
+        model = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c4" }), client)
+        model.refreshQuestion()
+        model.refreshQuestion()
+        assertNull(model.question)
+    }
+
     @Test fun questionIsAnsweredOnce() = runTest {
         val c = fake()
         val m = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c4" }), c)
@@ -881,6 +921,16 @@ class ViewModelTest {
         assertEquals("Unsent", m.draft)
         assertEquals("Your message wasn't sent. It is still here.", m.errorText)
         assertTrue(c.sent.isEmpty())
+    }
+
+    @Test fun archivedSessionKeepsTheDraftAndAsksForRestore() = runTest {
+        val c = fake(Scenario.quiet)
+        val m = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions[1]), c)
+        m.draft = "Continue"
+        c.failNext = EnvironmentRefused("This session is archived. Restore it first.")
+        assertFalse(m.send())
+        assertEquals("This session is archived. Restore it first.", m.errorText)
+        assertEquals("Continue", m.draft)
     }
 
     @Test fun missedEventsFillAnOpenConversationsGap() = runTest {

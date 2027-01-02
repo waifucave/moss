@@ -28,6 +28,7 @@ export const S = {
   get newProject() { return t("moss.sidebar.newProject"); },
   get refusedSeen() { return t("moss.sidebar.refusedSeen"); },
   get notMoved() { return t("moss.sidebar.notMoved"); },
+  get notDone() { return t("moss.sidebar.notDone"); },
   get move() { return t("moss.sidebar.move"); },
   menuOf: (title: string) => t("moss.sidebar.menuOf", { title }),
   get openPr() { return t("moss.sidebar.openPr"); },
@@ -74,6 +75,7 @@ export const S = {
   get toTop() { return t("moss.sidebar.toTop"); },
   get notNested() { return t("moss.sidebar.notNested"); },
   get searchSessions() { return t("moss.sidebar.searchSessions"); },
+  get sessionsLimited() { return t("moss.sidebar.sessionsLimited"); },
   get noSuchSession() { return t("moss.sidebar.noSuchSession"); },
   get noFolder() { return t("moss.sidebar.noFolder"); },
   get search() { return t("moss.sidebar.search"); },
@@ -123,6 +125,7 @@ export const S = {
     idle: "",
   } satisfies Record<AgentStatus | "idle", string>,
   get relaunch() { return t("moss.sidebar.relaunch"); },
+  get relaunchBack() { return t("moss.sidebar.relaunchBack"); },
   get relaunching() { return t("moss.sidebar.relaunching"); },
   /** Pressed while something runs: what it waits for. */
   relaunchWaits: (w: { agents: number; bots: number; for?: "answer" | "unsaved" | "engine" }) => {

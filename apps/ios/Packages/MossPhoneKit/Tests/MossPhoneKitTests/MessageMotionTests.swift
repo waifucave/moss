@@ -76,12 +76,33 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertEqual(Array(more.prefix(2)), Array(first.prefix(2)), "what stood stays")
         XCTAssertEqual(more[2].id, first[2].id)
         let earlier = blocks.of(said(70..<100) + all, whole: false)
-        let before = stride(from: 70, to: 100, by: size).map { "m\($0)" }
+        let before = stride(from: 70, to: 100, by: RowBlocks.early).map { "m\($0)" }
         XCTAssertEqual(earlier.map(\.id), before + first.map(\.id))
         XCTAssertEqual(earlier.flatMap(\.rows), said(70..<100) + all)
         XCTAssertEqual(earlier[before.count + 1], first[1])
-        XCTAssertEqual(RowBlocks().of(all, whole: true).count, 1)
+        // A coding session's is one block after its first rows, which are apart: what comes in before them leaves the long one as it is.
+        let session = RowBlocks(), one = session.of(all, whole: true)
+        XCTAssertEqual(one.map(\.rows.count), [size, size + 3])
+        XCTAssertEqual(session.of(said(70..<100) + all, whole: true).last, one.last)
+        XCTAssertEqual(session.of(said(70..<100) + all + said(200..<230), whole: true).last?.rows.count, size + 33)
         XCTAssertEqual(blocks.of([], whole: false), [])
+    }
+
+    /// Whoever asks for a bubble's height hears when that one changes, and nothing of the others: an earlier page's rows are measured far from the end.
+    @MainActor func testOnlyAHeightThatWasAskedForIsHeardOf() {
+        let room = ChatRoom()
+        final class Heard: @unchecked Sendable { var times = 0 }
+        let heard = Heard()
+        room.measured("a", 10)
+        withObservationTracking { XCTAssertEqual(room.heights["a"], 10) } onChange: { heard.times += 1 }
+        room.measured("b", 20)
+        room.measured("a", 10)
+        XCTAssertEqual(heard.times, 0)
+        room.measured("a", 12)
+        XCTAssertEqual(heard.times, 1)
+        XCTAssertEqual(room.heights["a"], 12)
+        XCTAssertEqual(room.heights["b"], 20)
+        XCTAssertNil(room.heights["c"])
     }
 
     /// Only the blocks near the screen are live; a far one keeps its exact height, and one that changed, or is scrolled to, is there.
@@ -130,9 +151,58 @@ final class MessageMotionTests: XCTestCase {
         sight.measured(after[1].id, .init(look: look(after[1]), height: 180))
         XCTAssertEqual(sight.least(for: after[1].id, look(after[1])), 400)
         sight.want(nil)
+        // While something goes in above, what is said of the screen waits: the blocks in sight stay, and it counts afterwards.
+        sight.shows(.init(above: 0, height: 800, width: 390))
+        let there = after.filter { sight.space(for: $0.id, look($0)) == nil }.map(\.id)
+        sight.keeps(true)
+        sight.shows(.init(above: 6000, height: 800, width: 390))
+        XCTAssertEqual(after.filter { sight.space(for: $0.id, look($0)) == nil }.map(\.id), there)
+        sight.keeps(false)
+        XCTAssertNotEqual(after.filter { sight.space(for: $0.id, look($0)) == nil }.map(\.id), there)
         // Another width: every height is another.
         sight.shows(.init(above: 0, height: 390, width: 800))
         XCTAssertTrue(after.allSatisfy { sight.space(for: $0.id, look($0)) == nil })
+    }
+
+    /// A page of earlier messages comes in a block at a time, the nearest to what is read first, in a bot's chat and in a coding session: what was there doesn't
+    /// wait, and what waits is no view and takes no room, not even the gap beside it.
+    @MainActor func testAPageOfEarlierMessagesComesInABlockAtATime() {
+        func said(_ range: Range<Int>) -> [ChatMessage] { range.map { ChatMessage(id: "m\($0)", role: $0 % 2 == 0 ? .user : .bot, text: "\($0)", at: Int64($0) * 1000) } }
+        for whole in [false, true] {
+            let rows = RowBlocks(), sight = BlockSight(), old = rows.of(said(60..<120), whole: whole)
+            sight.comes(old)
+            XCTAssertFalse(sight.someWait, "a conversation that opens is there at once")
+            sight.holds(old)
+            let all = rows.of(said(0..<120), whole: whole), new = all.prefix { $0.id != old[0].id }
+            XCTAssertEqual(new.map(\.rows.count), Array(repeating: RowBlocks.early, count: 60 / RowBlocks.early), "whole: \(whole)")
+            XCTAssertEqual(all.map(\.id).suffix(old.count), old.map(\.id)[...], "what was there stays")
+            sight.comes(all)
+            sight.comes(all)
+            struct Row: View, Equatable { var body: some View { Color.clear.frame(width: 10, height: 20) } }
+            func height() -> CGFloat {
+                let stack = VStack(spacing: 4) {
+                    Color.clear.frame(width: 10, height: 20)
+                    ForEach(all) { b in
+                        let look = BlockSight.Look(version: b.version)
+                        BlockPlace(id: b.id, look: look, sight: nil, line: sight, rows: Row())
+                    }
+                }
+                return UIHostingController(rootView: stack).sizeThatFits(in: CGSize(width: 100, height: 10_000)).height
+            }
+            for there in 0..<new.count {
+                XCTAssertEqual(all.filter { !sight.waits($0.id) }.map(\.id), all.suffix(old.count + there).map(\.id))
+                XCTAssertEqual(height(), 20 + 24 * CGFloat(old.count + there))
+                sight.brings()
+            }
+            XCTAssertFalse(sight.someWait)
+            XCTAssertEqual(height(), 20 + 24 * CGFloat(all.count))
+            // One that is gone to is there at once, with all between it and what is read.
+            let more = rows.of(said(-60..<120), whole: whole)
+            sight.holds(all)
+            sight.comes(more)
+            sight.want(more[2].id)
+            XCTAssertEqual(more.filter { sight.waits($0.id) }.map(\.id), more.prefix(2).map(\.id))
+        }
     }
 
     /// Plays what a bot does at its times (ms; `nil` words: a message came) and looks when the line asks to be looked at.
@@ -155,8 +225,7 @@ final class MessageMotionTests: XCTestCase {
     func testAStepStandsLongEnoughToBeReadAndOnlyTheNewestFollows() {
         let r = play([(0, "Thinking"), (200, "Reading a page"), (400, "Looking for files"), (600, "Starting OpenCode")])
         XCTAssertEqual(r.map(\.shown), ["Thinking", "Starting OpenCode"])
-        // Once it is written.
-        XCTAssertEqual(r[1].at, WrittenStep.takes(from: 0, to: 8) + ThinkingLine.Timing.reads, accuracy: 1)
+        XCTAssertEqual(r[1].at, ThinkingLine.Timing.reads, accuracy: 1)
         // One that stood long enough gives way at once.
         XCTAssertEqual(play([(0, "Thinking"), (3000, "Reading a page")])[1].at, 3000, accuracy: 1)
     }
@@ -179,45 +248,11 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertNil(line.look(90_000))
     }
 
-    /// The words of a new step: the old ones are deleted letter by letter, the new ones written once, and then they stand for good. The
-    /// bubble goes with them in one soft movement from the width it had.
-    func testANewStepIsWrittenOnceInPlaceOfTheOneBefore() {
-        let had = "Thinking".count, all = "Comparing two recipes".count, frame = 1000.0 / 60
-        func wide(_ n: Int) -> [CGFloat] { (0...n).map { CGFloat($0 * 7 + $0 % 3) } }
-        for (from, to, start) in [(had, all, wide(had)[had]), (all, had, wide(all)[all]), (5, all, wide(5)[5] + 9), (0, all, 0)] {
-            let over = WrittenStep.takes(from: from, to: to), seen = (0...Int(over / frame) + 20).map { WrittenStep.at(Double($0) * frame, from: from, to: to) }
-            let turn = seen.firstIndex { !$0.old }!
-            XCTAssertEqual(seen[0].letters, from)
-            XCTAssertTrue(seen[turn...].allSatisfy { !$0.old })
-            XCTAssertTrue(zip(seen[..<turn], seen[..<turn].dropFirst()).allSatisfy { (-2...0).contains($1.letters - $0.letters) })
-            XCTAssertTrue(zip(seen[turn...], seen[turn...].dropFirst()).allSatisfy { (0...1).contains($1.letters - $0.letters) })
-            for t in [over, over + 5_000, over + 60_000] { XCTAssertEqual(WrittenStep.at(t, from: from, to: to).letters, to) }
-
-            let at = seen.indices.map { WrittenStep.width(Double($0) * frame, from: wide(from), to: wide(to), start: start) }
-            let by = zip(at, at.dropFirst()).map { $1 - $0 }, fastest = CGFloat(WrittenStep.erase / 60 * 7)
-            XCTAssertEqual(at[0], start, accuracy: 0.001)
-            XCTAssertLessThan(by.map(abs).max()!, fastest * 1.3)
-            XCTAssertLessThan(zip(by, by.dropFirst()).map { abs($1 - $0) }.max()!, fastest * 0.55, "no jump at a letter")
-            XCTAssertTrue(zip(at, seen).allSatisfy { ($1.old ? wide(from) : wide(to))[$1.letters] - $0 < 11 }, "the edge never touches the last letter")
-            XCTAssertEqual(WrittenStep.width(over, from: wide(from), to: wide(to), start: start), wide(to)[to], accuracy: 0.001)
-        }
-    }
-
-    /// Without motion the words stand at once, and there is no light.
-    @MainActor func testWithoutMotionAStepStandsAtOnce() {
-        let writing = Writing()
-        writing.says("Thinking", moves: false)
-        writing.laidOut(60, for: "Thinking")
-        writing.says("Reading a page", moves: false)
-        XCTAssertEqual(writing.there, "Reading a page")
-        XCTAssertNil(writing.old); XCTAssertNil(writing.letters); XCTAssertFalse(writing.shines)
-        writing.laidOut(90, for: "Reading a page")
-        XCTAssertEqual(writing.width, 90 + 2 * ChatRhythm.horizontal)
-        // In sight again, with motion: the light, and nothing is written anew.
-        writing.may(true)
-        XCTAssertTrue(writing.shines); XCTAssertNil(writing.letters)
-        writing.may(false)
-        XCTAssertFalse(writing.shines)
+    /// The change to the next step belongs to its time: it stands as long as the first one, counted from when it is there.
+    func testAStepThatTookAnothersPlaceStandsAsLongOnceItIsThere() {
+        let r = play([(0, "Thinking"), (3000, "Reading a page"), (3100, "Looking for files")])
+        XCTAssertEqual(r.map(\.shown), ["Thinking", "Reading a page", "Looking for files"])
+        XCTAssertEqual(r[2].at, 3000 + WrittenStep.change + ThinkingLine.Timing.reads, accuracy: 1)
     }
 
     /// The first bubble is shown at once and the others one after the other, a little later after a long one; many with shorter pauses.
@@ -310,6 +345,20 @@ final class MessageMotionTests: XCTestCase {
         let end = ContinuousClock.now + .seconds(10)
         while !there() { if ContinuousClock.now >= end { return false }; try? await Task.sleep(for: .milliseconds(20)) }
         return true
+    }
+
+    /// MOSS's own words are said in the app's language by their key; what the model calls its own work stays.
+    @MainActor func testWhatTheBotDoesIsSaidInTheAppsLanguage() async throws {
+        let before = PhoneWords.current.choice
+        PhoneWords.current.choose("ja")
+        defer { PhoneWords.current.choose(before) }
+        for (told, text, words) in [(Told(key: "step.readingNamed", names: ["a": "notes.md"]), "Reading notes.md", "notes.mdを読んでいます"), (nil, "Comparing two recipes", "Comparing two recipes")] as [(Told?, String, String)] {
+            let (model, s) = alpha()
+            XCTAssertEqual(model.stepLine, "思考中")
+            model.apply(.turnStep(subject: s, text: text, told: told))
+            let said = await comes { model.stepLine == words }
+            XCTAssertTrue(said, model.stepLine ?? "no step")
+        }
     }
 
     /// The answer takes the bubble at once, in whatever part of a step it comes; work after it has its bubble again, a moment later.
@@ -410,6 +459,43 @@ final class MessageMotionTests: XCTestCase {
         model.apply(.message(subject: s, ChatMessage(id: "u1", role: .user, text: "Yes, a spring onion", at: 5)))
         model.apply(.message(subject: s, ChatMessage(id: "u2", role: .user, text: "And rice", at: 6, device: "Laptop")))
         XCTAssertEqual(model.messages.filter { $0.id.hasPrefix("u") }.map(\.sent), [true, false])
+    }
+
+    /// An answer in the person's own words leaves the field as a message does, and the chat makes room for what a pick changes as well.
+    @MainActor func testAnAnswerMovesAsAMessageDoes() async throws {
+        let client = FakeEngineClient(scenario: .asking)
+        func luna() async throws -> ConversationModel {
+            let model = ConversationModel(source: .bot(SampleData.bots.first { $0.id == "luna" }!), client: client)
+            await model.load()
+            await model.refreshQuestion()
+            return model
+        }
+        let model = try await luna(), s = "s_luna", asked = try XCTUnwrap(model.question)
+        model.draft = "With last month's"
+        let went = await model.send()
+        XCTAssertTrue(went)
+        // The card has the answer before it comes back as a message: nothing that was picked goes out for a moment.
+        XCTAssertEqual(RowBlocks.read(model.messages.filter { $0.answersQuestion == nil }).given[asked.callId]?.first?.answer, "With last month's")
+        model.apply(.message(subject: s, ChatMessage(id: "own", role: .user, text: "With last month's", at: 5, answersQuestion: asked.callId)))
+        XCTAssertEqual(model.messages.first { $0.id == "own" }?.sent, true)
+        let before = model.movedAt
+        try await Task.sleep(for: .milliseconds(20))
+        model.apply(.questionResolved(subject: s, callId: asked.callId, state: .answered, given: []))
+        XCTAssertGreaterThan(model.movedAt, before)
+    }
+
+    /// A card of several picks says so just before it loses its button, or has it again; one of single picks keeps its height.
+    @MainActor func testACardSaysWhenItsHeightChanges() {
+        func said(_ several: Bool) -> Int {
+            var times = 0
+            let run = QuestionRun(AskQuestion(callId: "ask_\(several)", header: "", text: "Which?", options: [.init(label: "A"), .init(label: "B")], multiSelect: several), onSubmit: { _, _ in true }, onSkip: nil)
+            run.onResize = { times += 1 }
+            run.press(0, in: 0)
+            if several { run.end(0) }
+            return times
+        }
+        XCTAssertEqual(said(false), 0)
+        XCTAssertGreaterThan(said(true), 0)
     }
 
     /// A coding session has none of it.

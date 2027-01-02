@@ -9,14 +9,17 @@
 //   DELETE /v1/targets/:id                             -> 204                     stops pushes to that target
 //   GET    /v1/targets                                 -> { targets }
 //   DELETE /v1/devices/:id                             -> 204                     revokes a device (any id, 24 h 10 min)
+//   POST   /v1/quiet         { badge, sealed } -> the same   an engine's paired phones: the new number, nothing shown
 //   POST   /v1/notify        { badge, urgent?, phones? } -> { sent, removed, failed }   phones: device ids of the phones to wake first
 //   DELETE /v1/account                                 -> 204                     the account's deletion: everything here goes
 //
 // All but /v1/vapid take the device's waifucave account token; DELETE /v1/account takes only the account service's erase
-// token (services/accounts PROTOCOL.md, "Deleting the account"), which nothing else takes.
+// token (services/accounts PROTOCOL.md, "Deleting the account"), which nothing else takes. DELETE /v1/devices/:id also takes the
+// account service's revoke token for that device: it tells this service itself when the person removes one, a phone or a computer, whose id
+// is then refused from there on. A computer's own call refuses it for 24 h 10 min.
 
 import { bearerToken } from "../../shared/account-token";
-import { verifyAccountTokenFrom, verifyEraseTokenFrom } from "../../shared/jwks";
+import { checkAccountTokenFrom, checkEraseTokenFrom, checkRevokeTokenFrom, KEYS_RETRY_SECONDS, KEYS_UNAVAILABLE } from "../../shared/jwks";
 import { b64u, fromB64u, sha256, utf8 } from "../../shared/encoding";
 import { errorResponse, json, readJsonObject } from "../../shared/http";
 import { APNS_TOKEN_RE } from "./apns";
@@ -42,9 +45,14 @@ async function serve(request: Request, env: Env): Promise<Response> {
     const path = url.pathname.split("/").slice(1);
     if (path[0] !== "v1") return errorResponse(404, "not_found");
     if (request.method === "GET" && path.length === 2 && path[1] === "vapid") {
-      return json({ publicKey: vapidPublicKey({ subject: env.VAPID_SUBJECT, publicKey: env.VAPID_PUBLIC_KEY, privateKey: "" }) }, 200, {
-        "cache-control": "public, max-age=3600",
-      });
+      let publicKey: string;
+      try {
+        publicKey = vapidPublicKey({ subject: env.VAPID_SUBJECT, publicKey: env.VAPID_PUBLIC_KEY, privateKey: "" });
+      } catch {
+        // No key set yet, or one that isn't a key: browsers have nothing to subscribe with.
+        return errorResponse(503, "not_configured");
+      }
+      return json({ publicKey }, 200, { "cache-control": "public, max-age=3600" });
     }
     return await authenticated(request, env, path.slice(1));
   } catch (err) {
@@ -57,13 +65,17 @@ async function accountObject(env: Env, account: string): Promise<DurableObjectSt
   return env.PUSH.getByName(b64u(await sha256(utf8(`push-account|${account}`))));
 }
 
+/** The account service's keys can't be had now: the token may be good, so the caller asks again and keeps its sign-in. */
+const keysUnavailable = (): Response => errorResponse(503, "auth_unavailable", {}, { "retry-after": String(KEYS_RETRY_SECONDS) });
+
 async function authenticated(request: Request, env: Env, path: string[]): Promise<Response> {
   if (request.method === "DELETE" && path.length === 1 && path[0] === "account") return eraseAccount(request, env);
   const token = bearerToken(request);
   const identity = token
-    ? await verifyAccountTokenFrom(token, env, env.PUSH_AUDIENCE)
+    ? await checkAccountTokenFrom(token, env, env.PUSH_AUDIENCE)
     : null;
-  if (!identity) return errorResponse(401, "unauthorized");
+  if (identity === KEYS_UNAVAILABLE) return keysUnavailable();
+  if (!identity) return (token && request.method === "DELETE" && path.length === 2 && path[0] === "devices" ? await toldOfRevoke(token, env, path[1]!) : null) ?? errorResponse(401, "unauthorized");
   const caller: Caller = { owner: b64u(await sha256(utf8(`owner|${identity.account}`))), device: identity.device };
   const stub = await accountObject(env, identity.account);
   const route = `${request.method} ${path[0] ?? ""}${path.length > 1 ? "/:id" : ""}`;
@@ -85,7 +97,7 @@ async function authenticated(request: Request, env: Env, path: string[]): Promis
     if (!key) return errorResponse(403, "bad_claim");
     if (target.kind === "fcm" ? !fcmConfig(env) : !(env.APNS_PRIVATE_KEY && env.APNS_TEAM_ID && env.APNS_KEY_ID &&
         (target.app === "moss" ? env.APNS_TOPIC_MOSS : env.APNS_TOPIC_CODE))) return errorResponse(503, "not_configured");
-    const result = await stub.putTarget(caller, row, target, key);
+    const result = await stub.putTarget(caller, row, target, key, phone);
     return result.ok ? new Response(null, { status: 204 }) : errorResponse(result.status, result.error);
   }
   if (path.length > 2) return errorResponse(404, "not_found");
@@ -98,11 +110,22 @@ async function authenticated(request: Request, env: Env, path: string[]): Promis
       const sealed = body?.sealed === undefined ? undefined : parseSealed(body.sealed);
       if (sealed === null) return errorResponse(400, "bad_sealed");
       if (sealed && !environment) return errorResponse(403, "environment_required");
-      const badge = body?.badge;
-      if (typeof badge !== "number" || !Number.isInteger(badge) || badge < 0 || badge > 99_999) return errorResponse(400, "bad_request");
+      const badge = parseBadge(body?.badge);
+      if (badge === null) return errorResponse(400, "bad_request");
       const phones = parsePhones(body?.phones);
       if (phones === null) return errorResponse(400, "bad_request");
       const result = await stub.notify(caller, { badge, ...(sealed ? { sealed } : {}), urgent: body?.urgent === true, ...(phones ? { phones } : {}) });
+      if (!result.ok) return errorResponse(result.status, result.error);
+      return json({ sent: result.sent, removed: result.removed, failed: result.failed });
+    }
+    // What an engine's paired phones still have waiting changed: their number and, sealed, what a notification may still be about. Nothing is shown.
+    case "POST quiet": {
+      if (!(await env.API_RATE.limit({ key: identity.account })).success) return errorResponse(429, "rate_limited", {}, { "retry-after": "60" });
+      const body = await readJsonObject(request, 208_000), sealed = parseSealed(body?.sealed), badge = parseBadge(body?.badge);
+      if (sealed === null) return errorResponse(400, "bad_sealed");
+      if (!environment) return errorResponse(403, "environment_required");
+      if (badge === null) return errorResponse(400, "bad_request");
+      const result = await stub.notify(caller, { badge, sealed, urgent: false, quiet: true });
       if (!result.ok) return errorResponse(result.status, result.error);
       return json({ sent: result.sent, removed: result.removed, failed: result.failed });
     }
@@ -143,12 +166,27 @@ async function authenticated(request: Request, env: Env, path: string[]): Promis
 /** The account's deletion, on the account service's erase token alone. */
 async function eraseAccount(request: Request, env: Env): Promise<Response> {
   const token = bearerToken(request);
-  const identity = token ? await verifyEraseTokenFrom(token, env, env.PUSH_AUDIENCE) : null;
+  const identity = token ? await checkEraseTokenFrom(token, env, env.PUSH_AUDIENCE) : null;
+  if (identity === KEYS_UNAVAILABLE) return keysUnavailable();
   if (!identity) return errorResponse(401, "unauthorized");
   const stub = await accountObject(env, identity.account);
   const result = await stub.eraseAccount(b64u(await sha256(utf8(`owner|${identity.account}`))));
   return result.ok ? new Response(null, { status: 204 }) : errorResponse(result.status, result.error);
 }
+
+/** A device the person removed, told by the account service itself with a revoke token for that device (services/accounts PROTOCOL.md,
+ *  "Revocation"); null for any other token. */
+async function toldOfRevoke(token: string, env: Env, id: string): Promise<Response | null> {
+  if (!TARGET_ID_RE.test(id)) return null;
+  const identity = await checkRevokeTokenFrom(token, env, env.PUSH_AUDIENCE, id);
+  if (identity === KEYS_UNAVAILABLE) return keysUnavailable();
+  if (!identity) return null;
+  const stub = await accountObject(env, identity.account);
+  const result = await stub.revokeDevice({ owner: b64u(await sha256(utf8(`owner|${identity.account}`))) }, id);
+  return result.ok ? new Response(null, { status: 204 }) : errorResponse(result.status, result.error);
+}
+
+const parseBadge = (n: unknown): number | null => (typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 99_999 ? n : null);
 
 /** `phones` on a notify: absent (no preference), or a short list of device ids; null when it is anything else. */
 function parsePhones(value: unknown): string[] | undefined | null {

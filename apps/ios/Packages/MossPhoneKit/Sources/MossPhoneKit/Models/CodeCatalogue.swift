@@ -8,6 +8,8 @@ struct PluginInfo: Decodable, Sendable {
     var capabilities, networkHosts, helperPermissions: [String]?
     var computers: [String: [String]]?
     var okFrom: String?
+    /// From where its tools on a device are used: `attached` or `home`. None: it has no tools there.
+    var place: String?
 }
 struct PluginSources: Decodable, Sendable {
     struct Source: Identifiable, Decodable, Sendable {
@@ -74,6 +76,23 @@ extension HostRequest where Answer == ConnectorList {
     }
 }
 private struct PluginAnswer: Decodable { let plugin: PluginInfo }
+
+private struct LogAnswer: Decodable {
+    struct Plugin: Decodable { let id: String; let logTail: [String] }
+    let plugin: Plugin
+}
+
+extension HostRequest where Answer == [String] {
+    /// Ask explicitly only on the log page. A normal plugin.get returns an empty tail on a phone.
+    static func pluginLog(_ id: String) -> Self {
+        make("plugin.get", ["id": id, "logTail": true]) { data, visible in
+            let plugin = try JSONDecoder().decode(LogAnswer.self, from: data).plugin
+            guard plugin.id == id else { throw SessionPanelUnavailable() }
+            return plugin.logTail.map { visible($0) }
+        }
+    }
+}
+
 extension HostRequest where Answer == PluginInfo {
     static func pluginDetails(_ id: String) -> Self {
         make("plugin.get", ["id": id]) { data, _ in try JSONDecoder().decode(PluginAnswer.self, from: data).plugin }
@@ -106,6 +125,7 @@ extension HostRequest where Answer == HostOutcome {
     static func pluginScope(_ id: String, _ scope: String?) -> Self {
         change("plugin.setScope", ["id": id, "scope": scope.map { $0 as Any } ?? NSNull()])
     }
+    static func pluginPlace(_ id: String, _ place: String) -> Self { change("plugin.setPlace", ["id": id, "place": place]) }
     static func pluginTargets(_ id: String, target: String, names: [String]) -> Self {
         change("plugin.setComputers", ["id": id, "target": target, "computers": names])
     }

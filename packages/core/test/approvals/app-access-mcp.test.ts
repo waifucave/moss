@@ -9,6 +9,7 @@ import { join } from "node:path";
 import type { Caller, Level } from "@waifucave/moss-protocol";
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, phoneAccessLine } from "../../src/approvals/app-access";
 import { botApprovalCheck } from "../../src/approvals/bot-check";
+import { withCardWaits } from "../../src/approvals/card-waits";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import type { BotSessionContext } from "../../src/bots/service";
 import { Listeners } from "../../src/contracts/common";
@@ -26,13 +27,22 @@ const caller = (session: string, bot = session === "s_beta" ? "beta" : "alpha"):
 
 /** A server that says it asks (or not), and before it answers a `js` call asks whether the session in the call's input, or the
  *  call's own, may use TextEdit. Its own request ids start at 0 and so meet this side's. */
-function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean }) {
+function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean; apart?: boolean }) {
   const hellos: unknown[] = [], cancelled: unknown[] = [];
+  /** Calls that ask when the test says so (`later`). */
+  const later: (() => void)[] = [];
   /** Says something of its own accord, on the channel opened last. */
   let say: (m: Record<string, unknown>) => void = () => {};
+  /** Its process ends: the next thing asked of it starts another. */
+  let end = () => {};
   const open = async (): Promise<McpChannel> => {
+    let closed = false;
+    end = () => { closed = true; };
     const out = new Listeners<Record<string, unknown>>();
-    const reply = (m: Record<string, unknown>) => queueMicrotask(() => out.emit(m));
+    // (`apart`: its words come as another process's do, on a pipe read since it was opened, not as part of the call that asked.)
+    const pipe: Record<string, unknown>[] = [];
+    if (o.apart === true) (setInterval(() => { for (const m of pipe.splice(0)) out.emit(m); }, 2) as { unref?: () => void }).unref?.();
+    const reply = (m: Record<string, unknown>) => { if (o.apart === true) pipe.push(m); else queueMicrotask(() => out.emit(m)); };
     say = reply;
     let next = 0;
     const waiting = new Map<number, (m: Record<string, unknown>) => void>();
@@ -43,27 +53,30 @@ function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean }) 
           hellos.push(p!.capabilities);
           reply({ jsonrpc: "2.0", id: m.id, result: { capabilities: { tools: {}, ...(o.confirms ? { experimental: { [ACCESS_META]: { version: ACCESS_VERSION, modules: o.modules ?? true, ...(o.locked === undefined ? {} : { locked: o.locked }) } } } : {}) }, serverInfo: { name: "opensky", version: "1" } } });
         } else if (m.method === "tools/list") reply({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "js", description: "Runs a script.", inputSchema: { type: "object", properties: {} } }] } });
+        else if (m.method === "opensky/question") reply({ jsonrpc: "2.0", id: m.id, result: { heard: m.method, button: p!.button } });
         else if (m.method === "notifications/cancelled") cancelled.push(p!.requestId);
         else if (m.method === "tools/call") {
           // (A script that goes on until it is stopped.)
           if (p!.arguments.goesOn === true) return;
+          if (p!.arguments.quick === true) return reply({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: "quick" }] } });
           const id = next++;
           waiting.set(id, (a) => reply({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: `told ${(a.result as { action: string }).action}` }] } }));
           const session = p!.arguments.as ?? p!._meta?.["moss/session"] ?? null;
-          reply({ jsonrpc: "2.0", id, method: "elicitation/create", params: { mode: "form", message: "Allow?", _meta: { [ACCESS_META]: { version: 1, kind: "app", id: "com.apple.TextEdit", name: "TextEdit", system: "mac", action: "click", session } } } });
+          const ask = () => reply({ jsonrpc: "2.0", id, method: "elicitation/create", params: { mode: "form", message: "Allow?", _meta: { [ACCESS_META]: { version: 1, kind: "app", id: "com.apple.TextEdit", name: "TextEdit", system: "mac", action: "click", session } } } });
+          if (p!.arguments.later === true) later.push(ask); else ask();
         } else if (m.method === undefined && waiting.has(m.id as number)) { waiting.get(m.id as number)!(m); waiting.delete(m.id as number); }
       },
       onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn),
       close() {},
-      get closed() { return false; },
+      get closed() { return closed; },
     } as unknown as McpChannel;
   };
-  return { open, hellos, cancelled, say: (m: Record<string, unknown>) => say(m) };
+  return { open, hellos, cancelled, later, say: (m: Record<string, unknown>) => say(m), end: () => end() };
 }
 
 const PHONES = [{ device: "p".repeat(32), name: "Sam-s-iPhone" }];
 
-async function world(o: { confirms: boolean; modules?: boolean; locked?: boolean; source?: "bundled" | "user"; /** The home its last answers are kept in, over starts. */ home?: string; before?: (session: string, input: unknown) => string | undefined } = { confirms: true }) {
+async function world(o: { confirms: boolean; modules?: boolean; locked?: boolean; apart?: boolean; waits?: boolean; source?: "bundled" | "user"; /** The home its last answers are kept in, over starts. */ home?: string; before?: (session: string, input: unknown) => string | undefined } = { confirms: true }) {
   const folder = mkdtempSync(join(tmpdir(), "moss-sky-"));
   temps.push(folder);
   const plugin = o.source === "user" ? "acme/opensky" : "moss/opensky";
@@ -77,7 +90,7 @@ async function world(o: { confirms: boolean; modules?: boolean; locked?: boolean
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask" });
   const book = new AttachmentBook();
   const access = new AppAccess({ store: { load: () => [], save: () => {} }, broker: () => broker, computer: () => "Studio", now: () => 1 });
-  const noticed: unknown[] = [], over: string[] = [];
+  const noticed: unknown[] = [], over: string[] = [], asks: ((method: string, params: Record<string, unknown>) => Promise<unknown>)[] = [];
   const kept = o.home === undefined ? undefined : KeptListings.open({ home: o.home, macKey: new Uint8Array(32).fill(7) });
   const mcp = new PluginMcp({
     ...(o.home === undefined ? {} : { kept: async () => kept }),
@@ -86,9 +99,10 @@ async function world(o: { confirms: boolean; modules?: boolean; locked?: boolean
       meta: ACCESS_META, version: ACCESS_VERSION, takes: { blocked: true }, notice: (said) => noticed.push(said), over: (c) => over.push(c.session), before: async (c) => o.before?.(c.session, c.input),
       answer: async (q, c) => {
         const as = c.as as { bot?: string };
+        asks.push(c.request);
         const phone = attachedPhoneName(book, PHONES, c.session);
         if (phone !== undefined) return { refused: phoneAccessLine(phone) };
-        return access.ask(AccessQuestion.parse(q), { session: c.session, ...(as.bot === undefined ? {} : { bot: as.bot }), waits: false });
+        return access.ask(AccessQuestion.parse(q), { session: c.session, ...(as.bot === undefined ? {} : { bot: as.bot }), waits: o.waits === true });
       },
     },
   });
@@ -98,13 +112,54 @@ async function world(o: { confirms: boolean; modules?: boolean; locked?: boolean
     const r = await mcp.call({ server, tool: "js", input, as: caller(session), session });
     return r.content.map((c) => (c as { text: string }).text).join("\n");
   };
-  return { mcp, sky, broker, access, server, js, book, noticed, over };
+  return { mcp, sky, broker, access, server, js, book, noticed, over, asks };
 }
 
 /** What every server is told as its tools are listed: that a page of its could be shown (`mcp-apps/resource.ts`). */
 const PAGES = { extensions: showsPages() };
 
 describe("the question over MCP", () => {
+  test("while the person has its card, the call that asked is told so: a script's clock stands still, and goes on once they answered", async () => {
+    const w = await world({ confirms: true, apart: true, waits: true });
+    const heard: [string, boolean][] = [];
+    const { mcpServers } = withCardWaits({ mcpServers: { sky: { type: "sdk", name: "sky", instance: { listTools: () => [], callTool: () => w.js("s_alpha") } } } } as never, () => "exec_1__n1", (id, open) => { heard.push([id, open]); }) as unknown as { mcpServers: { sky: { instance: { callTool(): Promise<string> } } } };
+    const running = mcpServers.sky.instance.callTool();
+    for (let i = 0; i < 200 && heard.length === 0; i++) await Bun.sleep(5);
+    expect(heard).toEqual([["exec_1__n1", true]]);
+    const card = w.broker.cards()[0]!;
+    expect(await w.broker.answer(card.id, { optionId: "always", hash: card.hash, proof: { via: "sealed-frame", frame: w.broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" })).toBe("accepted");
+    expect(await running).toContain("told accept");
+    expect(heard).toEqual([["exec_1__n1", true], ["exec_1__n1", false]]);
+  });
+
+  test("two calls of one session at once: a card is for the one that still runs, whichever began last, and for both when it can't be told", async () => {
+    const w = await world({ confirms: true, apart: true, waits: true });
+    const heard: [string, boolean][] = [];
+    const { mcpServers } = withCardWaits({ mcpServers: { sky: { type: "sdk", name: "sky", instance: { listTools: () => [], callTool: (_tool: string, args: Record<string, unknown>) => w.js(args.of as string, args) } } } } as never, (extra) => extra?._meta?.id as string, (id, open) => { heard.push([id, open]); }) as unknown as { mcpServers: { sky: { instance: { callTool(tool: string, args: Record<string, unknown>, extra: unknown): Promise<string> } } } };
+    const call = (id: string, args: Record<string, unknown>) => mcpServers.sky.instance.callTool("js", args, { _meta: { id } });
+    const answered = async () => {
+      for (let i = 0; i < 200 && w.broker.cards().length === 0; i++) await Bun.sleep(5);
+      const card = w.broker.cards()[0]!;
+      await w.broker.answer(card.id, { optionId: "once", hash: card.hash, proof: { via: "sealed-frame", frame: w.broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" });
+    };
+    /** Once `n` calls run that ask later, the one that began as `which` asks. */
+    const asks = async (n: number, which: number) => { for (let i = 0; i < 200 && w.sky.later.length < n; i++) await Bun.sleep(5); w.sky.later[which]!(); };
+    const first = call("first", { of: "s_alpha", later: true });
+    expect(await call("second", { of: "s_alpha", quick: true })).toBe("quick");
+    await asks(1, 0);
+    await answered();
+    expect(await first).toContain("told");
+    expect(heard).toEqual([["first", true], ["first", false]]);
+    heard.length = 0;
+    // (Another session: what the first was allowed holds until its turn ends.)
+    const third = call("third", { of: "s_beta", later: true });
+    void call("fourth", { of: "s_beta", later: true }).catch(() => {});
+    await asks(3, 1);
+    await answered();
+    expect(await third).toContain("told");
+    expect(heard.sort()).toEqual([["fourth", false], ["fourth", true], ["third", false], ["third", true]]);
+  });
+
   test("a server of the build's own is told that this side answers; its question reaches the store with the calling session", async () => {
     const w = await world();
     expect(w.sky.hellos).toEqual([{ ...PAGES, experimental: { [ACCESS_META]: { version: 1, blocked: true } } }]);
@@ -157,6 +212,22 @@ describe("the question over MCP", () => {
     const card = w.broker.cards()[0]!;
     await w.broker.answer(card.id, { optionId: "session", hash: card.hash, proof: { via: "sealed-frame", frame: w.broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" });
     expect(await Promise.all([w.js("s_alpha"), w.js("s_beta"), w.js("s_alpha")])).toEqual(["told accept", "told cancel", "told accept"]);
+  });
+
+  test("a question can be answered later too: the same server is asked for something once the call is over", async () => {
+    const w = await world({ confirms: true }), asks = w.asks;
+    expect(await w.js("s_alpha")).toContain("told cancel");
+    expect(await asks[0]!("opensky/question", { button: "Open" })).toEqual({ heard: "opensky/question", button: "Open" });
+  });
+
+  test("the server ended meanwhile, and the session with it: what is asked later starts it anew, as the person's answer does once a routine's run is over", async () => {
+    const w = await world({ confirms: true });
+    await w.js("s_alpha");
+    w.mcp.sessionEnded("s_alpha");
+    w.sky.end();
+    const before = w.sky.hellos.length;
+    expect(await w.asks[0]!("opensky/question", { button: "Open" })).toEqual({ heard: "opensky/question", button: "Open" });
+    expect(w.sky.hellos.length).toBe(before + 1);
   });
 
   test("a question for a session with no call running there gets no answer and no card", async () => {
@@ -216,9 +287,9 @@ describe("resting, listed by what it last said", () => {
 });
 
 describe("attached to a phone", () => {
-  const LINE = "Nothing was done: you are attached to Sam-s-iPhone, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with a computer first.";
+  const LINE = "Nothing was done: you are attached to Sam-s-iPhone, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with an environment that can run apps first.";
 
-  test("an app is refused in one plain sentence, with no card and nothing kept; back on a computer the kept answer counts again", async () => {
+  test("an app is refused in one plain sentence, with no card and nothing kept; back on an environment the kept answer counts again", async () => {
     const w = await world();
     await w.js("s_alpha");
     const card = w.broker.cards()[0]!;

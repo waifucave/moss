@@ -12,6 +12,12 @@ name: release dry run
 
 on:
   workflow_dispatch:
+    inputs:
+      channel:
+        description: The update channel the release would go out on
+        type: choice
+        options: [beta, latest]
+        default: beta
   push:
     branches: ["release-dry-run/**"]
 
@@ -23,12 +29,15 @@ concurrency:
   group: release-dry-run-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  CHANNEL: ${{ inputs.channel || 'latest' }}
+
 jobs:
   build:
     name: dry run · build (the release workflow, every system)
     uses: ./.github/workflows/release.yml
     with:
-      channel: latest
+      channel: ${{ inputs.channel || 'latest' }}
       off_main: true
       scope: all
     permissions:
@@ -62,7 +71,7 @@ jobs:
       # Each build's artifact in a folder of its own (the files are on this runner only; nothing is downloaded anywhere else).
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: moss-*-latest
+          pattern: moss-*-${{ env.CHANNEL }}
           path: in
 
       - name: What the run made
@@ -71,20 +80,28 @@ jobs:
           for f in in/*/BUILD-COMMIT-*.txt; do echo "$f: $(head -1 "$f")"; done
           echo "this run's commit: $GITHUB_SHA"
 
+      # The builds above may take a plugin's program from a CI run (they are off main); a release from main refuses it, so a dry run says it here.
+      - name: No bundled plugin waits for a program only a CI run holds
+        run: |
+          if git grep -nE '"source": *"ci-artifact"' -- '*moss.build.json'; then
+            echo "::error::a release from main refuses these: release them in their own repository and pin the address (scripts/craft/pin-release.ts)"
+            exit 1
+          fi
+
       - name: publish.ts --dry-run on the real files
         run: |
           set -o pipefail
-          bun scripts/release/publish.ts --dry-run --channel latest \
-            --from in/moss-mac-latest,in/moss-win-latest,in/moss-linux-x64-latest,in/moss-linux-arm64-latest \
+          bun scripts/release/publish.ts --dry-run --channel "$CHANNEL" \
+            --from "in/moss-mac-$CHANNEL,in/moss-win-$CHANNEL,in/moss-linux-x64-$CHANNEL,in/moss-linux-arm64-$CHANNEL" \
             --render-to dry-run-out | tee dry-run.log
           grep -q "nothing signed, uploaded or created" dry-run.log
           ls dry-run-out/casks dry-run-out/winget
 
       - name: The update files signed with a throwaway key and checked
-        run: bun scripts/release/dry-run-feed-sign.ts --channel latest --from in/moss-mac-latest,in/moss-win-latest,in/moss-linux-x64-latest,in/moss-linux-arm64-latest
+        run: bun scripts/release/dry-run-feed-sign.ts --channel "$CHANNEL" --from "in/moss-mac-$CHANNEL,in/moss-win-$CHANNEL,in/moss-linux-x64-$CHANNEL,in/moss-linux-arm64-$CHANNEL"
 
       - name: The Linux repositories signed with a throwaway key and checked
-        run: bun scripts/release/dry-run-repo-sign.ts --repo in/moss-linux-repo-latest
+        run: bun scripts/release/dry-run-repo-sign.ts --repo "in/moss-linux-repo-$CHANNEL"
 
       # The macOS signing and notarizing commands as the owner's build would run them, printed with dummy inputs: nothing is signed.
       - name: build.ts --sign --dry-run (the commands only)
@@ -93,4 +110,37 @@ jobs:
           APPLE_KEYCHAIN_PROFILE: dry-run
         run: |
           team=$(bun -e 'import { MOSS_TEAM_ID } from "./packages/core/src/auth/app-token-acl"; console.log(MOSS_TEAM_ID)')
-          MOSS_MAC_IDENTITY="Developer ID Application: dry run ($team)" bun scripts/release/build.ts --os mac --channel latest --sign --dry-run | cut -c1-260
+          MOSS_MAC_IDENTITY="Developer ID Application: dry run ($team)" bun scripts/release/build.ts --os mac --channel "$CHANNEL" --sign --dry-run | cut -c1-260
+
+  # The arm64 packages installed and started (the installer smoke has x64's): the deb on Ubuntu, the rpm in a Fedora container.
+  arm64:
+    name: dry run · linux arm64 (${{ matrix.kind }}, start, socket, remove)
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [deb, rpm]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moss-linux-arm64-${{ env.CHANNEL }}
+          path: ${{ runner.temp }}/dist
+      - name: Install both, start each headless, read the version over the socket, quit, remove, list what is left
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          version=$(jq -r .version apps/desktop/package.json)
+          if [ "$KIND" = deb ]; then
+            bash scripts/release/installer-smoke-linux.sh deb "$RUNNER_TEMP/dist" "$version"
+          else
+            # As the installer smoke's rpm job: a container has no user namespaces for Chromium.
+            docker run --rm -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT -e SMOKE_NO_SANDBOX=1 \
+              -v "$RUNNER_TEMP/dist:/pkg:ro" -v "$PWD/scripts/release:/rel:ro" fedora:42 \
+              bash /rel/installer-smoke-linux.sh rpm /pkg "$version"
+          fi

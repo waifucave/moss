@@ -63,6 +63,7 @@ fun NoticesScreen(model: NoticesModel, onBack: () -> Unit) {
         Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
             if (model.notices.isEmpty()) EmptyState(MossIcon.Info.vector, phoneText(NoticeWords.title), modifier = Modifier.align(Alignment.Center))
             else LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding() + 12.dp, start = 22.dp, end = 22.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                model.dismissalError?.let { why -> item { Text(why, style = MossType.footnote, color = c.secondary) } }
                 if (large) item { dismissAll() }
                 items(model.notices, key = { it.id }) { n -> NoticeCard(n) { scope.launch { model.dismiss(n.id) } } }
             }

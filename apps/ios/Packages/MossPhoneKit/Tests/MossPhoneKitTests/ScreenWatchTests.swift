@@ -373,6 +373,57 @@ final class ScreenWatchTests: XCTestCase {
         m.stop()
     }
 
+    func testOneAppIsHeardAloneAndNeverEverythingInItsPlace() async {
+        let (m, w, ears) = await hearing(fake())
+        defer { m.stop() }
+        let music = SoundingApp(id: "com.example.music", name: "Music")
+        XCTAssertTrue(m.canChooseSound)
+        XCTAssertEqual(m.soundSource, .all)
+        m.choose(.app(music))
+        XCTAssertTrue(m.hears, "choosing it is the press")
+        XCTAssertEqual([w.heard, [m.soundWords]], [["com.example.music"], ["Music"]])
+        ears.all[0].changed(.held)
+        await until("held") { w.sound == [false] }
+        ears.all[0].changed(.back)
+        await until("back") { w.heard == ["com.example.music", "com.example.music"] }
+        m.rest(); m.resume()
+        XCTAssertEqual(w.heard.count, 3, "the app away and back: the same one")
+        // It ends there: it is silent, it is said, and it stays in the list.
+        w.say(.session(ScreenSession(sound: true, clip: true, soundFrom: ScreenSoundOffer(apps: [], gone: true))))
+        await until("gone") { m.soundGone }
+        XCTAssertEqual(m.soundWords, "Music isn't open")
+        XCTAssertEqual(m.soundApps, [music])
+        m.choose(.front)
+        XCTAssertFalse(m.soundGone)
+        XCTAssertEqual([w.heard.last, m.soundWords], ["front", "App in front"])
+        XCTAssertEqual(m.soundApps, [])
+        // A computer that stops offering it (an older MOSS there now) sends nothing, and the choice comes back with the offer.
+        w.say(.session(ScreenSession(sound: true, clip: true)))
+        await until("not offered") { !m.hears }
+        m.setSound(true)
+        XCTAssertFalse(m.hears)
+        w.say(.session(ScreenSession(sound: true, clip: true, soundFrom: ScreenSoundOffer(apps: [music]))))
+        await until("offered again") { m.hears }
+        XCTAssertEqual(w.heard.last, "front")
+        XCTAssertFalse(w.sound.contains(true), "everything was never asked for")
+        m.choose(nil)
+        XCTAssertFalse(m.hears)
+        m.choose(.all)
+        XCTAssertEqual(w.sound.last, true)
+        XCTAssertEqual(m.soundWords, "On")
+    }
+
+    func testAComputerThatSendsOnlyEverythingOffersNoChoice() async {
+        let (m, w, _) = await hearing(fake())
+        defer { m.stop() }
+        w.say(.session(ScreenSession(sound: true, clip: true)))
+        await until("an older one") { m.canHear && !m.canChooseSound }
+        m.choose(.front)
+        XCTAssertFalse(m.hears)
+        m.setSound(true)
+        XCTAssertEqual([w.sound.map(String.init), w.heard], [["true"], []])
+    }
+
     func testSoundIsLaidOneAfterTheOtherAndLateSoundIsLeftOut() {
         var h = SoundPlayhead()
         XCTAssertEqual(h.place(now: 1, seconds: 0.02) ?? 0, 1.08, accuracy: 0.0001)

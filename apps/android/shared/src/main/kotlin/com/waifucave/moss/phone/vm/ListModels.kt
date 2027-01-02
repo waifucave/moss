@@ -3,6 +3,7 @@ package com.waifucave.moss.phone.vm
 import android.content.Context
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
@@ -228,7 +229,7 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
 
     fun apply(event: EngineEvent) {
         when (event) {
-            is EngineEvent.Activity -> updateActivity(event.row)
+            is EngineEvent.Activity -> if (event.kind == "bots") updateActivity(event.row)
             is EngineEvent.BotChanged -> bots = if (bots.any { it.id == event.bot.id }) bots.map { if (it.id == event.bot.id) event.bot else it } else bots + event.bot
             is EngineEvent.BotSummaryChanged -> summaries[event.summary.id] = event.summary
             is EngineEvent.BotOrderChanged -> if (telling == 0 && store.owed != true) { store.owed = false; take(event.order) }
@@ -290,13 +291,15 @@ class SessionsListModel(internal val client: EngineClient) {
 
     fun offersDeletion(row: SessionRow): Boolean {
         val controls = client.code.controls.value
-        return connection == ConnectionState.Connected && row.canDeleteFromCode && row.id !in removedIDs &&
-            row.id !in controls.privateChats && "deleteSession" in controls.features
+        // A side chat: of a session that could be deleted itself, where the environment takes that from a phone.
+        val may = if (row.sideOf == null) row.canDeleteFromCode && "deleteSession" in controls.features
+            else row.kind == "coding" && "deleteSideChats" in controls.features && sessions.any { it.id == row.sideOf && it.canDeleteFromCode }
+        return connection == ConnectionState.Connected && may && row.id !in removedIDs && row.id !in controls.privateChats
     }
 
     suspend fun delete(row: SessionRow, confirmed: Boolean): List<String> {
-        if (!confirmed || !offersDeletion(row) || rows.none { it.id == row.id && it.title == row.title &&
-                it.computer == row.computer && it.canDeleteFromCode } || !deleting.add(row.id)) {
+        if (!confirmed || !offersDeletion(row) || (if (row.sideOf == null) rows else listed).none { it.id == row.id && it.title == row.title &&
+                it.computer == row.computer && offersDeletion(it) } || !deleting.add(row.id)) {
             throw com.waifucave.moss.phone.model.EnvironmentRefused("Check the session in your list and try again.")
         }
         try {
@@ -317,9 +320,51 @@ class SessionsListModel(internal val client: EngineClient) {
     /** The side chat to show once its session is on the screen: a notification or a card led to it. */
     var openingSideChat by mutableStateOf<String?>(null)
     /** A side chat's conversation, read and answered as any session's. */
-    fun conversation(chat: SessionRow) = ConversationModel(ConversationModel.Source.OfSession(chat), client).also { m -> unsent.remove(chat.id)?.let { m.draft = it } }
-    /** Words for a side chat that didn't go when it was begun: they wait in its box. */
-    val unsent = mutableMapOf<String, String>()
+    fun conversation(chat: SessionRow): ConversationModel {
+        // A send may have ended with the panel away: nothing from before its answer comes back.
+        sideDrafts.values.removeAll { !it.hasSideDraft }
+        sideDrafts.remove(chat.id)?.let { return it }
+        return ConversationModel(ConversationModel.Source.OfSession(chat), client).also { m -> firstQuestions.remove(chat.id)?.let(m::restoreQuestion) }
+    }
+    private val firstQuestions = mutableMapOf<String, SideAskModel.Pending>()
+    /** A side chat's first question that wasn't answered for when the chat was begun: it waits in its box, under its own id. */
+    fun keepQuestion(question: SideAskModel.Pending?, chat: String) { if (question != null && chat !in removedIDs) firstQuestions[chat] = question }
+    private val sideDrafts = mutableMapOf<String, ConversationModel>()
+    /** What is written or attached in a side chat waits for it: its panel may be left. */
+    fun keepSideDraft(model: ConversationModel) {
+        if (model.sessionID in removedIDs) return
+        if (model.hasSideDraft) sideDrafts[model.sessionID] = model else sideDrafts.remove(model.sessionID)
+    }
+    /** The question being written before a side chat exists, and the answer it quotes, by session. */
+    internal val askKept = mutableMapOf<String, Pair<String, String?>>()
+    private val broadcasts = mutableMapOf<String, ProjectMessage>()
+    /** The message to every session of a project: one for each project, wherever its page is. */
+    fun projectMessage(id: String) = broadcasts.getOrPut(id) { ProjectMessage() }
+
+    /** The private chats the environment holds for this phone, the newest last. No list has them: the start page offers them again. */
+    var privates by mutableStateOf<List<SessionRow>>(emptyList())
+        private set
+    /** One was deleted while the phone was away for longer than the environment keeps it. */
+    var privateGone by mutableStateOf(false)
+        private set
+    private var away = false
+    fun saidGone() { privateGone = false }
+    /** A session by its id, a private chat too. */
+    fun known(id: String): SessionRow? = sessions.firstOrNull { it.id == id } ?: privates.firstOrNull { it.id == id }
+
+    /**
+     * What the environment says of this phone's private chats, each time the phone is connected. Without a connection it says nothing: they are
+     * still there for a minute, and stay here until it has answered again. Returns the ones that are gone.
+     */
+    fun hold(controls: PhoneControls, computer: String): List<String> {
+        if (controls.features.isEmpty()) { away = privates.isNotEmpty(); return emptyList() }
+        val gone = privates.map { it.id } - controls.privateChats
+        if (gone.isNotEmpty() && away) privateGone = true
+        away = false
+        privates = controls.privateChats.map { id -> privates.firstOrNull { it.id == id } ?:
+            SessionRow(id, computer = computer, status = SessionStatus.ready, startedAt = 0, updatedAt = 0, backend = NewSessionModel.MOSS_CODE, chat = true, isPrivate = true) }
+        return gone
+    }
 
     var loaded by mutableStateOf(false)
         private set
@@ -416,7 +461,15 @@ class SessionsListModel(internal val client: EngineClient) {
     fun recentFiles(id: String) = recentFiles[id].orEmpty()
     fun viewed(id: String, path: String) { recentFiles[id] = (listOf(path) + recentFiles(id)).distinct().take(12) }
     suspend fun folder(id: String, path: String, offset: Long) = client.sessionFiles(id, path, offset)
-    suspend fun file(id: String, path: String) = client.readSessionFile(id, path)
+    suspend fun file(id: String, path: String) = client.readStampedFile(id, path)
+    /** The files that are being changed, each with what isn't saved yet: they stay while the panel is closed or drawn anew. */
+    private val edits = mutableStateMapOf<Pair<String, String>, FileEdit>()
+    fun edit(id: String, path: String): FileEdit? = edits[id to path]
+    fun beginEdit(id: String, path: String, file: SessionFile): Boolean {
+        edits[id to path] = edits[id to path] ?: FileEdit.of(client, id, path, file) ?: return false
+        return true
+    }
+    fun endEdit(id: String, path: String) { edits.remove(id to path) }
 
     val needsYouCount: Int get() = sessions.sumOf { it.needsYou?.total ?: 0 }
 
@@ -426,7 +479,10 @@ class SessionsListModel(internal val client: EngineClient) {
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
         loaded = true
     }
-    suspend fun run() = listener.run(client, ::load) { apply(it) }
+    private var home: kotlinx.coroutines.CoroutineScope? = null
+    suspend fun run() = coroutineScope { home = this; try { listener.run(client, ::load) { apply(it) } } finally { home = null } }
+    /** Something that is to end by itself where the page it was begun on is left: on [here] only while the list isn't followed. */
+    internal fun beyond(here: kotlinx.coroutines.CoroutineScope, work: suspend () -> Unit) { (home ?: here).launch { work() } }
 
     fun apply(event: EngineEvent) {
         when (event) {
@@ -436,7 +492,10 @@ class SessionsListModel(internal val client: EngineClient) {
                 removedIDs = removedIDs + event.id
                 listed = listed.filter { it.id != event.id }
                 if (shown == event.id) shown = null
-                unsent.remove(event.id)
+                firstQuestions.remove(event.id)
+                sideDrafts.remove(event.id)
+                askKept.remove(event.id)
+                broadcasts.remove(event.id)
             }
             is EngineEvent.Connection -> connection = event.state
             else -> {}
@@ -449,6 +508,8 @@ class SessionsListModel(internal val client: EngineClient) {
  * Seen and dismiss are the engine's one list, shared with the desktop; the phone marks its own screen at once and tells the engine.
  */
 class NoticesModel(private val client: EngineClient) {
+    var dismissalError by mutableStateOf<String?>(null)
+        private set
     var notices by mutableStateOf<List<EngineNotice>>(emptyList())
         private set
     var loaded by mutableStateOf(false)
@@ -478,13 +539,22 @@ class NoticesModel(private val client: EngineClient) {
         try { withContext(NonCancellable) { client.noticesSeen(null) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* the engine's list stays; the next read shows it */ }
     }
 
-    suspend fun dismiss(id: String) {
-        notices = notices.filter { it.id != id }
-        try { client.noticesDismiss(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { load() }
-    }
+    suspend fun dismiss(id: String) = dismissShown(id)
+    suspend fun dismissAll() = dismissShown(null)
 
-    suspend fun dismissAll() {
-        notices = emptyList()
-        try { client.noticesDismiss(null) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { load() }
+    private suspend fun dismissShown(id: String?) {
+        val shown = notices.filter { id == null || it.id == id }
+        dismissalError = null
+        withContext(NonCancellable) {
+            try {
+                client.noticesDismiss(id)
+                notices = notices.filterNot { it in shown }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                load()
+                if (notices.any { it in shown }) dismissalError = (e as? EnvironmentRefused)?.words
+                    ?: com.waifucave.moss.phone.ui.phoneText("That didn't work.")
+            }
+        }
     }
 }

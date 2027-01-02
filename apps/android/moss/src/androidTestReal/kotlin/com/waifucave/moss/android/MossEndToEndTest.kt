@@ -2,7 +2,7 @@ package com.waifucave.moss.android
 
 import android.provider.DocumentsContract
 import android.util.Log
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -21,6 +21,7 @@ import com.waifucave.moss.phone.engine.LocalInvitations
 import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.*
+import com.waifucave.moss.phone.screen.goesOnWhile
 import com.waifucave.moss.phonecore.RelayChoice
 import java.io.File
 import java.net.Socket
@@ -84,6 +85,9 @@ suspend fun eventually(what: String, ms: Long = 60_000, cond: suspend () -> Bool
  */
 @RunWith(AndroidJUnit4::class)
 class MossEndToEndTest {
+    // (The v2 rule: what a background task ends waits for the test's clock, which runs on the main thread. The older rule went on
+    //  at once on that task's own thread, and now and then a frame was applied there: "addObserver must be called on the main thread".
+    //  A new test class on an emulator takes the v2 rule too, and waits for the engine with goesOnWhile.)
     @get:Rule val compose = createEmptyComposeRule()
     private val TAG = "MossE2E"
 
@@ -175,6 +179,36 @@ class MossEndToEndTest {
         Log.i(TAG, "a made-up key was kept on Laptop and removed, by way of Studio")
     }
 
+    /** MOSS Code comes in by MOSS's word, and again when it is set up anew: the phone stays one. */
+    private suspend fun otherAppComesIn(ctx: android.content.Context, client: CoreEngineClient) {
+        // The two clients use private Keystore aliases and only the enrollment store in common.
+        val invitations = LocalInvitations(ctx)
+        fun sibling(alias: String) = CoreEngineClient(
+            ctx, PhoneApp.code, CoreEngineClient.Config("Phone", RelayChoice.Disabled, alias, "MOSS Code test"), invitations,
+        )
+        val beforeJoin = Runner.text("/phones")
+        val other = sibling("code-companion-test")
+        other.unpair()
+        val joined = PairingModel(other, PhoneApp.code).restore()
+        assertTrue("the sibling joined without another code or approval", joined != null)
+        eventually("both apps connected") { other.connectionState() == ConnectionState.Connected && runCatching { other.sessions() }.isSuccess }
+        assertEquals(beforeJoin, Runner.text("/phones"))
+        // MOSS Code set up anew on this phone, with nothing left of its pairing: it comes in again by MOSS's word, in the earlier one's place, and the phone
+        // stays one.
+        eventually("MOSS left a new introduction") { invitations.environments().isNotEmpty() }
+        // (One store stands for both apps' here, so the earlier copy takes along, as it goes, what only MOSS may take back: it is put there again.)
+        val left = invitations.environments().associateWith { requireNotNull(invitations.storage(it).load("phone-app-grant-v1")) }
+        other.unpair()
+        left.forEach { (id, grant) -> invitations.storage(id).save("phone-app-grant-v1", grant) }
+        val anew = sibling("code-anew-test")
+        anew.unpair()
+        eventually("the other app in again without another code or approval") { PairingModel(anew, PhoneApp.code).restore() != null }
+        eventually("it is connected") { anew.connectionState() == ConnectionState.Connected && runCatching { anew.sessions() }.isSuccess }
+        assertEquals(beforeJoin, Runner.text("/phones"))
+        assertTrue("MOSS's own pairing stays as it was", client.connectionState() == ConnectionState.Connected && runCatching { client.sessions() }.isSuccess)
+        anew.unpair()
+    }
+
     /** The MOSS folder of this very app: empty after a start, shown to the phone's Files app as one place; the engine puts a file in it and reads
      *  one the person put there. */
     private fun mossFolder(ctx: android.content.Context) {
@@ -197,13 +231,37 @@ class MossEndToEndTest {
 
     @Test
     fun pairsTalksAnswersSurvivesARestartAndUnpairs(): Unit = runBlocking {
-        withTimeout(900_000) {
+        // (The long chat, in a run of its own, reads the chat back some twenty times.)
+        withTimeout(if (InstrumentationRegistry.getArguments().getString("longChat") == "true") 1_800_000 else 900_000) {
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
             // With a bot listed, MOSS asks for the notification permission once (Android 13+, for keeping bots current); the test
             // grants it up front so no system dialog stands over the screen it drives (as MOSS Code's test does).
             runCatching { InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS") }
             val client = Engines.client(ctx, PhoneApp.moss, RelayChoice.Disabled, callTimeoutMs = CALL_TIMEOUT_MS)
             client.unpair()
+            // The code's link, as the phone's own Camera opens it: the phone asks nothing. Not confirmed there nothing is paired, and
+            // stopped on the phone it is over on both sides: the card there is withdrawn.
+            val phonesBefore = Runner.text("/phones")
+            val linked = PairingModel(client, PhoneApp.moss)
+            linked.opened("https://moss.waifucave.com/pair/moss#" + Runner.json("/pair?hold=1").getString("qr"))
+            assertEquals("Studio", (linked.step as? PairingModel.Step.Confirming)?.proposal?.computer)
+            val asking = launch { linked.confirm() }
+            // Its part is sent before anything is looked at (this test's one thread is given to it).
+            delay(1_000)
+            eventually("the environment asks its person") { Runner.json("/adds").getInt("waiting") == 1 }
+            assertTrue("waits: ${linked.step}", linked.step is PairingModel.Step.Confirming)
+            // Submitting the same proposal twice while the first answer waits is refused.
+            val alreadySent = (linked.step as PairingModel.Step.Confirming).proposal
+            val duplicateAnswer = runCatching { client.confirmPairing(alreadySent) }.exceptionOrNull()
+            assertTrue(duplicateAnswer is PairingException && duplicateAnswer.error == PairingError.expired)
+            assertEquals(1, Runner.json("/adds").getInt("waiting"))
+            linked.cancel()
+            asking.join()
+            assertEquals(PairingModel.Step.Scanning, linked.step)
+            eventually("its card is withdrawn") { Runner.json("/adds").getInt("waiting") == 0 }
+            assertEquals(phonesBefore, Runner.text("/phones"))
+            assertNull(client.pairedComputer())
+
             // Pairing, as the pairing screen drives it: the code the computer shows, the four words compared with the ones the
             // engine's person read on its add card, then confirmed.
             val offer = Runner.json("/pair")
@@ -220,29 +278,7 @@ class MossEndToEndTest {
 
             mossFolder(ctx)
 
-            // The two clients use private Keystore aliases and only the enrollment store in common.
-            val invitations = LocalInvitations(ctx)
-            fun sibling(alias: String) = CoreEngineClient(
-                ctx, PhoneApp.code, CoreEngineClient.Config("Phone", RelayChoice.Disabled, alias, "MOSS Code test"), invitations,
-            )
-            val beforeJoin = Runner.text("/phones")
-            val other = sibling("code-companion-test")
-            other.unpair()
-            val joined = PairingModel(other, PhoneApp.code).restore()
-            assertTrue("the sibling joined without another code or approval", joined != null)
-            eventually("both apps connected") { other.connectionState() == ConnectionState.Connected && runCatching { other.sessions() }.isSuccess }
-            assertEquals(beforeJoin, Runner.text("/phones"))
-            val duplicate = sibling("code-duplicate-test")
-            duplicate.unpair()
-            val missing = PairingModel(duplicate, PhoneApp.code)
-            assertNull(missing.restore())
-            assertEquals(PairingModel.Step.Scanning, missing.step)
-            client.shareActivePairing()
-            assertTrue(invitations.environments().isNotEmpty())
-            assertNull(PairingModel(duplicate, PhoneApp.code).restore())
-            assertEquals(beforeJoin, Runner.text("/phones"))
-            duplicate.unpair()
-            other.unpair()
+            otherAppComesIn(ctx, client)
 
             // The app says when it was built and from which commit.
             assertNotNull(com.waifucave.moss.phone.ui.appBuilt(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext))
@@ -419,6 +455,11 @@ class MossEndToEndTest {
                 putExtra("startNew", true); putExtra("screen", "conversation"); putExtra("open", "$botId"); putExtra("newBotName", INJECTED)
             }
             val scenario = ActivityScenario.launch<MainActivity>(hostile)
+            // Once on this phone, before anything can be sent; the opening lies over it for a moment and takes what is pressed.
+            val agree = hasTestTag("messages-go-agree")
+            compose.waitUntil(60_000) { compose.onAllNodes(agree).fetchSemanticsNodes().isNotEmpty() }
+            delay(4_000)
+            compose.onNode(agree).performClick()
             // MOSS restores a conversation on launch. Pick this bot from the side panel, even if it is already active.
             val panel = hasContentDescription("Open the side panel") and hasClickAction()
             compose.waitUntil(60_000) { compose.onAllNodes(panel).fetchSemanticsNodes().isNotEmpty() }
@@ -428,7 +469,7 @@ class MossEndToEndTest {
             val title = hasTestTag("bot-top-title") and hasContentDescription(bot.name)
             compose.waitUntil(60_000) { compose.onAllNodes(title).fetchSemanticsNodes().isNotEmpty() }
             // The person opened the requested conversation: nothing was sent, typed or staged.
-            delay(4_000)
+            compose.goesOnWhile { delay(4_000) }
             compose.waitForIdle()
             assertTrue("no injected draft", compose.onAllNodes(hasText(INJECTED, substring = true)).fetchSemanticsNodes().isEmpty())
             assertTrue("no sample file", compose.onAllNodes(hasText("Quarterly", substring = true)).fetchSemanticsNodes().isEmpty())
@@ -449,7 +490,7 @@ class MossEndToEndTest {
             val button = compose.onAllNodes(hasContentDescription(allow.label) and hasClickAction())[0]
             button.assertIsEnabled()
             button.performSemanticsAction(SemanticsActions.OnClick)
-            val drawnDecision = Runner.json("/decision?card=$drawnId").getJSONObject("decision")
+            val drawnDecision = compose.goesOnWhile { Runner.json("/decision?card=$drawnId") }.getJSONObject("decision")
             assertTrue("the drawn button approved: $drawnDecision", drawnDecision.getBoolean("allowed"))
             Log.i(TAG, "the drawn button answered the card")
 
@@ -461,13 +502,15 @@ class MossEndToEndTest {
             compose.waitUntil(60_000) { compose.onAllNodes(drawnButton).fetchSemanticsNodes().isNotEmpty() }
             val pressesBefore = Runner.json("/counts")
             compose.onAllNodes(drawnButton)[0].performSemanticsAction(SemanticsActions.OnClick)
-            eventually("the echo of the press") { conv.messages.count { it.text == "Echo: Tuesday" } == 1 }
-            delay(2_000)
+            compose.goesOnWhile { eventually("the echo of the press") { conv.messages.count { it.text == "Echo: Tuesday" } == 1 }; delay(2_000) }
             assertEquals("one echo of the press", 1, conv.messages.count { it.text == "Echo: Tuesday" })
             Log.i(TAG, "a drawn button sent its label once (before: $pressesBefore)")
             ConnectorPageOnEngine(compose).drawnAndUsed { conv.draft = "show me the page"; assertTrue("asked for the page: ${conv.errorText}", conv.send()) }
             scenario.close()
             Log.i(TAG, "the app's screen shows the bot, and no extra reached the engine")
+            CharacterOnEngine(compose).standsAtTheTop(ctx, bot.name, "$botId")
+            // (A run of its own has it: android-engine.yml, `only` long-chat.)
+            if (InstrumentationRegistry.getArguments().getString("longChat") == "true") CharacterOnEngine(compose).longChatIsReadBack(ctx)
 
             // The engine restarts: the link comes back by itself, and the conversation goes on.
             val sentBefore = Runner.json("/counts").getInt("botMessages")
@@ -489,8 +532,14 @@ class MossEndToEndTest {
 
             chatGoesFurther(client)
 
+            // An unpairing asked on another environment than the one in use takes nothing.
+            client.unpair("not-the-one-in-use")
+            assertNotNull(client.pairedComputer())
+
             // Unpairing leaves nothing of the pairing or of this phone's identity in the store.
             val settings = SettingsModel(client, "test")
+            // (As the screen does: it reads which one is in use before it can unpair it.)
+            settings.load()
             settings.unpair()
             assertNull(client.pairedComputer())
             assertEquals(0, client.store.itemCount())

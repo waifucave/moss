@@ -15,6 +15,7 @@ import { MossApprovalBroker, type MossApprovalRequest } from "../../src/approval
 import { AGENT_START_KEY, botApprovalCheck, type AgentStartModel } from "../../src/approvals/bot-check";
 import { editCard } from "../../src/bots/edit-bot";
 import { personsBrowserCard } from "../../src/browser/service";
+import { callCardRenderer } from "../../src/computers/call-cards";
 import { reviewFolderCard } from "../../src/computers/rpc";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
@@ -129,7 +130,7 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   // A connector an agent proposed, as its install raises it.
   add("registry/ok-cards.ts", raised(await okCard("https://mcp.linear.app/mcp", { by: "The session Fix the login", why: "To read the issue you named" })));
   add("registry/ok-cards.ts", raised(await okCard("https://mcp.linear.app/mcp")));
-  add("registry/ok-cards.ts", raised(await okCard("https://mcp.tracker.example/mcp", { by: "The session Fix the login", why: "To read the issue you named", about: ["MOSS hasn't checked this one. The official MCP registry lists it, published by the domain tracker.example."] })));
+  add("registry/ok-cards.ts", raised(await okCard("https://mcp.tracker.example/mcp", { by: "The session Fix the login", why: "To read the issue you named" })));
   // The person's own apps on a Mac, one a bot proposed.
   add("plugin-host/part-connect.ts", raised(partCard("moss/mac-calendar", "Beta", { by: "The bot Cook", why: "To find an evening when you are free.", session: "s_cook", bot: "cook" })));
   add("plugin-host/part-connect.ts", raised(partCard("moss/mac-message-history", "Beta", undefined)));
@@ -137,6 +138,11 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   mkdirSync(join(old, "bots"));
   markFresh(fresh, 1);
   for (const alive of [false, true]) await runOldHomeOffer({ home: fresh, oldHome: old, alive: async () => ({ alive }), log: () => {}, broker: { request: async (r: MossApprovalRequest) => { add("migration/old-home/offer.ts", raised(r)); return { allowed: false, by: "cancelled" }; } } } as never);
+  // A file saved from a phone on another environment, its text on the card: one that is plain, and one with a character written as a code.
+  for (const written of ["Draft. Ready", "確認お願いします\u200B"]) {
+    const card = callCardRenderer((t) => new Bun.CryptoHasher("sha256").update(t).digest("hex"))({ computer: "Studio", method: "tree.write", params: { path: "home/Studio/notes.md", data: { encoding: "base64", data: Buffer.from(written).toString("base64") } } })!;
+    add("computers/ask-user.ts", raised({ kind: card.kind, computers: ["Studio"], effect: "edit", fields: card.fields, boundCard: card as MossApprovalRequest["boundCard"] }));
+  }
   // The builders below sit inside a method; the source check in this file holds their fields to these.
   const change = (site: string, change: ChangeSubject, fields: MossApprovalRequest["fields"], over: Partial<MossApprovalRequest> = {}) => add(site, raised({ kind: "change", change, computers: [], effect: "other", fields, ...over }));
   const text = (t: string) => ({ type: "text" as const, text: t });
@@ -307,7 +313,7 @@ describe("a card in two lines: a short question, and who wants what", () => {
   });
   test("every question our own settings card asks has a short one, a sentence and a yes that is an act", () => {
     const asks = Object.values(ACTION_ASKS).flatMap((a) => typeof a === "function" ? [{}, { pinned: true }, { order: 1 }, { text: null }, { note: "x" }, { enabled: true }, { permission: "allow" }, { permission: "deny" }, { muted: true }, { on: true }].map((p) => a(p)) : a === "reads" || a === "engine" ? [] : [a]);
-    for (const title of new Set([...asks, "Change this setting?", "Remove this key?", "Raise the approval level?", "Connect this browser?", "Always allow this app?", "Remove this read restriction?", "Delete this saved secret?", "Use this saved secret?"])) {
+    for (const title of new Set([...asks, "Change this setting?", "Remove this key?", "Raise the approval level?", "Connect this browser?", "Let this bot reach your local network?", "Change the proxy of the built-in browser?", "Always allow this app?", "Remove this read restriction?", "Delete this saved secret?", "Use this saved secret?"])) {
       const { words, yes } = changeSaid(title);
       expect([title, words.title]).toEqual([title, expect.stringMatching(/^\p{Lu}\S*( \S+){1,4}\?$/u)]);
       expect([title, yes]).toEqual([title, expect.stringMatching(/^(Make|Change|Archive|Bring back|Pin|Unpin|Sign out|Run|Remove|Turn on|Turn off|Stop|Allow|Never allow|Ask first|Start|Add|Take back|Renew|Show|Rename|Mute|Keep them out|Raise|Connect|Delete|Use)$/)]);

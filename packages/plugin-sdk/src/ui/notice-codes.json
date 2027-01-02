@@ -1,0 +1,40 @@
+{
+  "waiting_for_internet": [
+    "internet",
+    "internetTitle",
+    "internetSaid"
+  ],
+  "local_model": [
+    "local",
+    "localTitle",
+    "localSaid"
+  ],
+  "waiting_for_allowance": [
+    "allowanceDayLocal",
+    "allowanceDay",
+    "allowanceMonthLocal",
+    "allowanceMonth",
+    "allowanceDayTitle",
+    "allowanceMonthTitle",
+    "allowanceSaidLocal",
+    "allowanceSaid"
+  ],
+  "plan": [
+    "plan",
+    "planUntil",
+    "planTitle",
+    "planSaid",
+    "planSaidUntil"
+  ],
+  "model_ended": [
+    "endedChosen",
+    "ended",
+    "endedCantUseBot",
+    "endedCantUseSession",
+    "endedPickBot",
+    "endedPickSession",
+    "endedTitle",
+    "endedChosenSaid",
+    "endedSaid"
+  ]
+}

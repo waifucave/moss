@@ -2,7 +2,7 @@
 // spots, unique entry ids and namespaces, private points, the catalog's declarations, and the order changes come in.
 // The fake and the real registry (`packages/core/src/registry/`) both compute their snapshots here, so the rules the
 // conformance suite pins are written once; what differs is where plugins come from (folders, OKs, the synced list).
-import { BUNDLED_ROOT_PLUGIN, NOT_AVAILABLE_YET, grantReadsBots, grantReadsSessions, type PluginClass, type PluginProvenance, type PluginSource, type PluginState, type ValidationIssue } from "@waifucave/moss-protocol";
+import { BUNDLED_ROOT_PLUGIN, NOT_AVAILABLE_YET, grantReadsBots, grantReadsSessions, type PluginClass, type PluginPlace, type PluginProvenance, type PluginSource, type PluginState, type ValidationIssue } from "@waifucave/moss-protocol";
 import { CORE_SPOTS, UNIQUE_ENTRY_FIELD, type Contribution, type PluginRecord, type RegisteredPoint, type RegistryChange } from "./plugin-registry";
 import type { CoreEntries, Manifest, PointDecl } from "./sdk-types";
 
@@ -38,6 +38,8 @@ export interface RegistryPlugin {
   dev?: boolean;
   /** Its parts beside its bot are switched on (§5.5); default true. */
   appParts?: boolean;
+  /** The person's choice of where its servers are used from (`plugin.setPlace`). */
+  place?: PluginPlace;
   /** For a plugin with a bot: its parts beside the bot (§5.5), as the plugin SDK's `pluginParts` reads its manifest (the
    *  caller's: the contracts read no SDK), by their entries' `ref` and what they are; absent or empty, none. */
   beside?: { refs: readonly string[]; kinds: readonly string[] };
@@ -45,7 +47,7 @@ export interface RegistryPlugin {
 
 export interface RegistryRuleOptions {
   /** The catalog's declaration of a well-known name (the plugin SDK's `catalogPointDecl`). */
-  catalog: (name: string) => (PointDecl & { platform?: boolean }) | undefined;
+  catalog: (name: string) => (PointDecl & { platform?: boolean; unshown?: boolean }) | undefined;
   /** The user confirmed they are 18 or older (§5.7). */
   adultConfirmed: boolean;
   /** This computer's platform (`darwin-arm64`, …): a plugin whose `platforms` leaves it out is off here, with why.
@@ -55,7 +57,7 @@ export interface RegistryRuleOptions {
   tryServices?: boolean;
   /** What a plugin brings, for the Plugins page's small labels (the plugin SDK's `contributionLabels`, over the plugin's
    *  manifest and its children's). Absent: the records carry none (a test's rules). */
-  labels?: (manifests: readonly (Manifest | undefined)[]) => string[];
+  labels?: (manifests: readonly (Manifest | undefined)[], declarations: ReadonlyMap<string, PointDecl>) => string[];
 }
 
 /** Why a plugin is off on this computer by its `platforms` (its own, else its top plugin's), or undefined when it runs
@@ -64,7 +66,7 @@ export function platformsOff(held: Pick<RegistryPlugin, "manifest">, top: Pick<R
   if (platform === undefined) return undefined;
   const listed = (held.manifest as { platforms?: unknown }).platforms ?? (top?.manifest as { platforms?: unknown } | undefined)?.platforms;
   if (!Array.isArray(listed) || listed.length === 0 || listed.includes(platform)) return undefined;
-  return `Not for this computer: it supports ${listed.join(", ")}`;
+  return `Not for this environment: it supports ${listed.join(", ")}`;
 }
 
 export interface RegistrySnapshot {
@@ -77,7 +79,7 @@ export const EMPTY_SNAPSHOT: RegistrySnapshot = { records: new Map(), entries: n
 
 const ARRAY_POINTS = new Set([
   "models", "skills", "agents", "agentBackends", "hooks", "commands", "triggers", "computerProviders",
-  "relays", "notifiers", "companions", "themes", "locales", "ui",
+  "relays", "notifiers", "companions", "figures", "themes", "locales", "ui",
 ]);
 const SINGLE_POINTS = new Set(["bot", "computer"]);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -92,7 +94,7 @@ export function registryChanges(before: RegistrySnapshot, after: RegistrySnapsho
   let anyStopped = false;
   for (const [id, rec] of after.records) {
     const was = before.records.get(id);
-    if (!was || was.state !== rec.state || was.reason !== rec.reason || JSON.stringify(was.waitingFor) !== JSON.stringify(rec.waitingFor)) {
+    if (!was || was.state !== rec.state || was.reason !== rec.reason || JSON.stringify(was.waitingFor) !== JSON.stringify(rec.waitingFor) || was.placeChoice !== rec.placeChoice || was.scope !== rec.scope) {
       pluginChanges.push({ type: "plugin", id, state: rec.state });
       if (was && (was.state === "running" || was.state === "waiting") && rec.state !== "running" && rec.state !== "waiting") anyStopped = true;
     }
@@ -244,16 +246,26 @@ export function computeRegistry(plugins: ReadonlyMap<string, RegistryPlugin>, op
     }
     if (!grew) break;
   }
-  for (const c of all) if (c.state === "waiting") c.reason = `waiting for \`${needsPoint(c)}\``;
+  for (const c of all) {
+    if (c.state !== "waiting") continue;
+    // Nothing shows it any more, so there is nothing to wait for: the rest of its plugin runs as if it weren't there.
+    if (opts.catalog(needsPoint(c)!)?.unshown === true) { c.state = "off"; c.reason = "nothing shows it any more"; } else c.reason = `waiting for \`${needsPoint(c)}\``;
+  }
 
   const points: RegisteredPoint[] = [];
   const firstDeclarer = new Map<string, string>();
+  // The catalog controls the shape of well-known points. Their owner's
+  // presentation words are independent of that shape.
+  const labelPoints = new Map<string, PointDecl>();
   for (const d of declarations(all.filter((c) => c.state === "active"))) {
     // A well-known name is recorded with the catalog's declaration, whatever the declarer wrote (review S2).
     const decl = opts.catalog(d.name) ?? d.decl;
     const spot = decl.props !== undefined;
     const prior = firstDeclarer.get(d.name);
-    if (prior === undefined) firstDeclarer.set(d.name, d.pluginId);
+    if (prior === undefined) {
+      firstDeclarer.set(d.name, d.pluginId);
+      labelPoints.set(d.name, d.decl);
+    }
     points.push({
       name: d.name, shape: decl.shape, declaredBy: { pluginId: d.pluginId, ref: d.ref }, spot,
       // A point other than a UI spot has one active declarer; a second one waits until the user picks (§5.4).
@@ -269,6 +281,17 @@ export function computeRegistry(plugins: ReadonlyMap<string, RegistryPlugin>, op
     entries.set(c.point, list);
   }
 
+  // Keep labels on switched-off parts too. An active declaration always
+  // wins, and an unapproved or invalid tree cannot label another plugin.
+  for (const id of ids) {
+    const held = plugins.get(id)!;
+    if (!held.approved || held.invalid || held.refused) continue;
+    const remember = (declares?: Record<string, PointDecl>) => {
+      for (const [name, decl] of Object.entries(declares ?? {})) if (!labelPoints.has(name)) labelPoints.set(name, decl);
+    };
+    remember(held.manifest.host?.declares);
+    for (const part of held.manifest.contributes?.ui ?? []) remember(part.declares);
+  }
   const records = new Map<string, PluginRecord>();
   for (const id of ids) {
     const held = plugins.get(id)!;
@@ -306,10 +329,11 @@ export function computeRegistry(plugins: ReadonlyMap<string, RegistryPlugin>, op
       ...(top.cardHeld ? { cardStylingHeld: true } : {}),
       namespace: top.manifest.namespace ?? (parentOf(id) ?? id),
       scope: m.scope ?? "both",
+      ...(held.place === undefined ? {} : { placeChoice: held.place }),
       adult: top.manifest.adult === true,
       children: ids.filter((c) => parentOf(c) === id),
       // What it brings, for the Plugins page's small labels: a top plugin's include its children's.
-      labels: (opts.labels ?? (() => []))([held.invalid === undefined ? held.manifest : undefined, ...ids.filter((c) => parentOf(c) === id).map((c) => (plugins.get(c)?.invalid === undefined ? plugins.get(c)?.manifest : undefined))]),
+      labels: (opts.labels ?? (() => []))([held.invalid === undefined ? held.manifest : undefined, ...ids.filter((c) => parentOf(c) === id).map((c) => (plugins.get(c)?.invalid === undefined ? plugins.get(c)?.manifest : undefined))], labelPoints),
       dev: held.dev ?? false,
       ...(parts === undefined ? {} : { parts }),
       folder: held.folder ?? `/plugins/${id.replace("/", "/plugins/")}`,

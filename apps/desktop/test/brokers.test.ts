@@ -1,13 +1,23 @@
 // The host's brokers (S9 §3): menus as data placed by the core, drags as grants between parts, and where a surface
 // window sits and takes clicks.
 import { describe, expect, test } from "bun:test";
+import { STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
 import { HANG_COMPOSITOR_MS, HANG_RESTART_MS, HangWatch, hangVerdict } from "../src/main/hang";
-import { ClickThrough, frameGesture, MENU_INPUT_WINDOW_MS, MenuGate, SEND_INPUT_WINDOW_MS, SEND_HOLD_MAX_MS, SEND_RELEASE_WINDOW_MS, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, VIEW_USE_WINDOW_MS, THIRD_PARTY_SURFACE_MAX, ViewFrames, mayOpen, openRefusal, PRESS_REPORT_MS, mayPlaceView, openTarget, surfaceBounds, viewRect, checkDragOffer, checkMenu, checkRegions, inRegions, mayClaim, menuPoint, surfacePlacement, surfaceSize, MENU_LIMITS } from "../src/main/ui/brokers";
+import { ClickThrough, fitsOneCall, frameGesture, MENU_INPUT_WINDOW_MS, MenuGate, SEND_INPUT_WINDOW_MS, SEND_HOLD_MAX_MS, SEND_RELEASE_WINDOW_MS, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, VIEW_USE_WINDOW_MS, THIRD_PARTY_SURFACE_MAX, ViewFrames, mayOpen, openRefusal, PRESS_REPORT_MS, mayPlaceView, openTarget, surfaceBounds, viewRect, checkDragOffer, checkMenu, checkRegions, inRegions, mayClaim, menuOpens, menuPoint, surfacePlacement, surfaceSize, MENU_LIMITS } from "../src/main/ui/brokers";
 
 describe("the menu broker", () => {
   test("a menu is data: items with ids and plain labels, separators, checkboxes and submenus", () => {
     const r = checkMenu({ items: [{ id: "a", label: "Copy" }, { type: "separator" }, { id: "b", label: "Wrap", type: "checkbox", checked: true }, { label: "More", submenu: [{ id: "c", label: "Line\nbreak" }] }] });
     expect(r).toEqual({ items: [{ id: "a", label: "Copy", enabled: true }, { type: "separator" }, { id: "b", label: "Wrap", enabled: true, type: "checkbox", checked: true }, { label: "More", enabled: true, submenu: [{ id: "c", label: "Line break", enabled: true }] }] });
+  });
+
+  test("an item may name a place in the app that the person's pick of it opens; anything else as a place is refused", () => {
+    const r = checkMenu({ items: [{ id: "chat", label: "Open the chat", opens: { kind: "bot", bot: "juniper" } }, { label: "More", submenu: [{ id: "a", label: "A" }] }] });
+    if ("error" in r) throw new Error(r.error);
+    expect(menuOpens(r.items, "chat")).toEqual({ kind: "bot", bot: "juniper" });
+    expect(menuOpens(r.items, "a")).toBeUndefined();
+    expect(menuOpens(r.items, null)).toBeUndefined();
+    expect(checkMenu({ items: [{ id: "x", label: "X", opens: { kind: "url", url: "https://example.com" } }] })).toHaveProperty("error");
   });
 
   test("refused: no items, no label, no id, a repeated id, too many, too deep", () => {
@@ -256,6 +266,24 @@ describe("sends counted as the user's (§5.5)", () => {
     expect(many(9)).toEqual({ error: "at most eight pictures" });
     expect(sendImages(undefined)).toEqual([]);
   });
+
+  test("a picture is what its bytes say, and holds to what the engine takes", () => {
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    // A PNG saved as .jpg is named image/jpeg by the page; the engine would refuse it under that name.
+    expect(sendImages([{ mediaType: "image/jpeg", data: png }])).toEqual([{ mediaType: "image/png", data: Buffer.from(png).toString("base64") }]);
+    expect(sendImages([{ mediaType: "image/png", data: new Uint8Array(STAGE_IMAGE_MAX_BYTES) }])).toHaveLength(1);
+    expect(sendImages([{ mediaType: "image/png", data: new Uint8Array(STAGE_IMAGE_MAX_BYTES + 1) }])).toEqual({ error: "a picture is a PNG, JPEG or WebP of at most 5.8 MB" });
+  });
+
+  test("pictures go in the one call only while they fit it", () => {
+    const of = (count: number, mb: number) => Array.from({ length: count }, () => ({ data: "A".repeat(mb * 1024 * 1024) }));
+    expect(fitsOneCall(of(4, 1))).toBe(true);
+    expect(fitsOneCall(of(5, 1))).toBe(false);
+    // Three ordinary photos: each fits a call, together they don't.
+    expect(fitsOneCall(of(3, 3))).toBe(false);
+    // The words travel in the same request.
+    expect([fitsOneCall(of(1, 7), "x".repeat(1024)), fitsOneCall(of(1, 7), "あ".repeat(400_000))]).toEqual([true, false]);
+  });
 });
 
 describe("a surface's click-through follows the cursor, with no timer where the OS forwards its moves", () => {
@@ -277,6 +305,15 @@ describe("a surface's click-through follows the cursor, with no timer where the 
     c.set([], true, { x: 200, y: 10 });
     expect(applied.at(-1)).toBe(false);
     expect(c.active).toBe(false);
+    // A shape of another kind, and the person moving it: it keeps the mouse until they let go.
+    c.follow((p) => p.x < 10, true, { x: 50, y: 5 });
+    expect(applied.at(-1)).toBe(true);
+    c.hold(true, undefined);
+    expect(applied.at(-1)).toBe(false);
+    c.move({ x: 50, y: 5 });
+    expect(applied.at(-1)).toBe(false);
+    c.hold(false, { x: 50, y: 5 });
+    expect(applied.at(-1)).toBe(true);
   });
 });
 

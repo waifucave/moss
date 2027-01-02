@@ -3,14 +3,15 @@
 // caller's (pieces in order, one sink for the output). Ordinary rows on the fake link; the commands are `cat` and `sh`,
 // so POSIX only (the Windows spawn is the same `runCommand`, which the fenced-executor rows cover with a recording spawner).
 import { afterEach, describe, expect, test } from "bun:test";
-import { realpathSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { TOOL_INPUT_MAX_BYTES } from "@waifucave/moss-protocol";
+import { join } from "node:path";
+import { LINK_FEATURE_KEPT_COMMANDS, TOOL_INPUT_MAX_BYTES } from "@waifucave/moss-protocol";
 import { ContractError } from "../../src/contracts/common";
 import { RUN_AS_USER } from "../../src/fence/spawn";
 import type { ToolExecutor } from "../../src/tree/service";
 import { TOOL_INPUT_CLOSED, ToolInput } from "../../src/tree/tool-input";
-import { Cluster, until } from "./cluster-support";
+import { Cluster, type ClusterOptions, until } from "./cluster-support";
 
 const posix = process.platform !== "win32";
 const test_ = posix ? test : test.skip;
@@ -87,11 +88,12 @@ function stdinExecutor(seen: { stdin: boolean[]; background: boolean[]; aborted:
 let cluster: Cluster;
 afterEach(() => cluster?.close());
 
-async function two() {
+async function two(o: { features?: readonly string[]; keptTimes?: ClusterOptions["keptTimes"] } = {}) {
   const seen = { stdin: [] as boolean[], background: [] as boolean[], aborted: [] as string[] };
-  cluster = new Cluster();
-  const studio = await cluster.add("Studio");
-  const laptop = await cluster.add("Laptop1", { executor: () => stdinExecutor(seen) });
+  cluster = new Cluster(o.features === undefined ? {} : { features: o.features });
+  const times = o.keptTimes === undefined ? {} : { keptTimes: o.keptTimes };
+  const studio = await cluster.add("Studio", times);
+  const laptop = await cluster.add("Laptop1", { ...times, executor: () => stdinExecutor(seen) });
   for (const n of ["Studio", "Laptop1"]) await cluster.get(n).node.registry.setLevel(n, "automatic", { via: "terminal" });
   await cluster.join();
   return { studio, laptop, seen };
@@ -219,5 +221,114 @@ describe("a link that is lost", () => {
     cluster.net.partition(laptop.device);
     const r = await run;
     expect((r.output as { message: string }).message).toBe("the link to Laptop1 was lost; its command was stopped there");
+  });
+
+  // Both on a MOSS that keeps a background command (`tree/kept-commands.ts`).
+  const kept = (keptTimes?: ClusterOptions["keptTimes"]) => two({ features: [LINK_FEATURE_KEPT_COMMANDS], ...(keptTimes === undefined ? {} : { keptTimes }) });
+  const cut = "[MOSS: the link to Laptop1 was lost; the command goes on there]";
+  const printed = (sink: string[]) => lines(sink).replace(`\n${cut}\n`, "");
+
+  test_("a background command goes on while the link is down; what it printed and its end arrive once when it is back", async () => {
+    const { studio, laptop, seen } = await kept();
+    const sink: string[] = [];
+    let ends = 0;
+    const run = studio.node.tools.run("Bash", { command: "cd home/Laptop1 && echo one; while [ ! -f go ]; do sleep 0.05; done; echo two; exit 3" }, ctxOf("k1", { background: true, onOutput: (c: string) => sink.push(c) }));
+    void run.then(() => { ends++; });
+    await until(() => lines(sink).includes("one"), 5000, "the first line");
+    cluster.net.partition(laptop.device);
+    await until(() => lines(sink).includes(cut), 5000, "the word that the link was lost");
+    writeFileSync(join(laptop.home, "go"), "");
+    await until(() => laptop.node.service.counts.running === 0, 5000, "the command to end there");
+    expect(ends).toBe(0);
+    cluster.net.heal(laptop.device);
+    expect((await run).output).toMatchObject({ code: 3, stdout: "one\ntwo\n" });
+    expect(printed(sink)).toBe("one\ntwo\n");
+    expect([ends, seen.aborted]).toEqual([1, []]);
+  });
+
+  test_("one that still runs when the link is back takes input and goes on to its end", async () => {
+    const { studio, laptop } = await kept();
+    const sink: string[] = [];
+    const run = studio.node.tools.run("Bash", { command: 'cd home/Laptop1 && echo ready; read n; echo "hi $n"' }, ctxOf("k2", { stdin: true, background: true, onOutput: (c: string) => sink.push(c) }));
+    await until(() => lines(sink).includes("ready"), 5000, "the command to start");
+    cluster.net.partition(laptop.device);
+    await until(() => lines(sink).includes(cut), 5000, "the word that the link was lost");
+    cluster.net.heal(laptop.device);
+    await studio.node.tools.input("s_alpha", "k2", "ada\n");
+    expect((await run).output).toMatchObject({ code: 0 });
+    expect(printed(sink)).toBe("ready\nhi ada\n");
+  });
+
+  test_("a stop while the link is down answers at once, and ends the command when it is back", async () => {
+    const { studio, laptop, seen } = await kept();
+    const stop = new AbortController();
+    const run = studio.node.tools.run("Bash", { command: "cd home/Laptop1 && sleep 30" }, ctxOf("k3", { background: true, signal: stop.signal }));
+    await until(() => laptop.node.service.counts.running === 1, 5000, "the command to start");
+    cluster.net.partition(laptop.device);
+    await Bun.sleep(50);
+    stop.abort();
+    expect((await run).output).toMatchObject({ aborted: true, note: "Laptop1 is out of reach now: the command is stopped there as soon as it is back" });
+    expect(laptop.node.service.counts.running).toBe(1);
+    cluster.net.heal(laptop.device);
+    await until(() => laptop.node.service.counts.running === 0, 5000, "the command to be stopped");
+    expect(seen.aborted).toEqual(["k3"]);
+  });
+
+  test_("a stop after the link came back ends it there, and the call says it was stopped", async () => {
+    const { studio, laptop, seen } = await kept();
+    const stop = new AbortController();
+    const sink: string[] = [];
+    const run = studio.node.tools.run("Bash", { command: "cd home/Laptop1 && echo up; sleep 30" }, ctxOf("k4", { background: true, signal: stop.signal, onOutput: (c: string) => sink.push(c) }));
+    await until(() => lines(sink).includes("up"), 5000, "the command to start");
+    cluster.net.partition(laptop.device);
+    await Bun.sleep(50);
+    cluster.net.heal(laptop.device);
+    await Bun.sleep(100);
+    stop.abort();
+    expect((await run).output).toMatchObject({ aborted: true });
+    expect(seen.aborted).toEqual(["k4"]);
+  });
+
+  test_("an environment that never comes back is said so, once the wait for it is over", async () => {
+    const { studio, laptop } = await kept({ followAwayMs: 300 });
+    const run = studio.node.tools.run("Bash", { command: "cd home/Laptop1 && sleep 30" }, ctxOf("k5", { background: true }));
+    await until(() => laptop.node.service.counts.running === 1, 5000, "the command to start");
+    cluster.net.partition(laptop.device);
+    const r = await run;
+    expect(r).toMatchObject({ isError: true });
+    expect((r.output as { message: string }).message).toBe("Laptop1 has been out of reach for 1 hour. The command may still run there; how it ended can't be said");
+  });
+
+  test_("a command whose caller never reads on is ended, whether that is away or back", async () => {
+    const { studio, laptop, seen } = await kept({ awayMs: 200, backMs: 200, followAwayMs: 1 });
+    const run = (id: string) => studio.node.tools.run("Bash", { command: "cd home/Laptop1 && sleep 30" }, ctxOf(id, { background: true }));
+    const first = run("k6");
+    await until(() => laptop.node.service.counts.running === 1, 5000, "the command to start");
+    cluster.net.partition(laptop.device);
+    await first;
+    await until(() => laptop.node.service.counts.running === 0, 5000, "the command to be ended");
+    // (Ended is when it is stopped; its own answer comes once its shell is gone.)
+    await until(() => seen.aborted.length > 0, 5000, "the command's shell to be gone");
+    expect(seen.aborted).toEqual(["k6"]);
+  });
+
+  test_("a command that was asked with no background still ends with the link", async () => {
+    const { studio, laptop, seen } = await kept();
+    const run = studio.node.tools.run("Bash", { command: "cd home/Laptop1 && sleep 30" }, ctxOf("k7"));
+    await until(() => laptop.node.service.counts.running === 1, 5000, "the command to start");
+    cluster.net.partition(laptop.device);
+    await run;
+    await until(() => laptop.node.service.counts.running === 0, 5000, "the command to be ended");
+    expect(seen.aborted).toEqual(["k7"]);
+  });
+
+  test_("only the environment and the session that started it read on in it", async () => {
+    const { studio, laptop } = await kept();
+    const run = studio.node.tools.run("Bash", { command: "cd home/Laptop1 && cat" }, ctxOf("k8", { stdin: true, background: true }));
+    await until(() => laptop.node.service.counts.running === 1, 5000, "the command to start");
+    const link = await cluster.net.endpoint(studio.device).connect(laptop.device);
+    expect(await link.request("tool.follow", { session: "s_beta", callId: "k8", next: 0 })).toEqual({ known: false });
+    await studio.node.tools.input("s_alpha", "k8", "", true);
+    await run;
   });
 });

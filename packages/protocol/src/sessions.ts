@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { LIBRARY_METHODS } from "./library";
 import { utf16 } from "./strings";
+import { Told } from "./told";
 import {
   AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeletionResult, DeviceId, Empty, KeptFileId, Level, Ok, SessionId, SessionKind, Text,
   Timestamp, TreePath,
@@ -18,6 +19,7 @@ import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, STAGE_IMAGE_MEDIA_TY
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { TabView } from "./browser";
+import { PingResult } from "./ping";
 import { TALK_EVENTS, TALK_METHODS } from "./talks";
 import { MESSAGE_CHANGED_SHAPE, MESSAGE_GONE_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId, MessageReply, MessageReplyOn } from "./messages";
 import { SEND_SUMMARY_MAX, SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
@@ -99,7 +101,7 @@ export const STAGE_FILE_PARTIAL_TTL_MS = 15 * 60 * 1000;
 /** A finished file no message named is removed after this long. */
 export const STAGE_FILE_KEEP_MS = 24 * 60 * 60 * 1000;
 
-const StageFileChunk = z.string().min(1).max(STAGE_FILE_CHUNK_B64_MAX_LENGTH);
+const StageFileChunk = utf16(STAGE_FILE_CHUNK_B64_MAX_LENGTH, 1);
 
 // -------------------------------------------------------------------------------------------------
 // Sessions
@@ -258,6 +260,23 @@ export const PLAN_KEEP = "Keep planning";
 export const SessionPlanning = z.object({ then: utf16(32, 1), follows: z.literal(true).optional() });
 export type SessionPlanning = z.infer<typeof SessionPlanning>;
 
+/** The card an agent leaves as it ends its turn (its `WrapUp`): the most of its words, and of the answers it offers. */
+export const CLOSING_RECAP_MAX = 600;
+export const CLOSING_ASK_MAX = 240;
+export const CLOSING_ANSWER_MAX = 40;
+export const CLOSING_ANSWERS_MAX = 4;
+export const ClosingCard = z.object({
+  /** What `session.putAway` names. */
+  id: utf16(64, 1),
+  /** Where things stand, in the agent's words. */
+  recap: utf16(CLOSING_RECAP_MAX, 1),
+  /** The one question the person has to decide. Absent: there is none, and nothing waits for them. */
+  ask: utf16(CLOSING_ASK_MAX, 1).optional(),
+  /** Short answers to it, the recommended one first: a press sends its words as the person's own message. Only beside `ask`. */
+  actions: z.array(utf16(CLOSING_ANSWER_MAX, 1)).min(1).max(CLOSING_ANSWERS_MAX).optional(),
+});
+export type ClosingCard = z.infer<typeof ClosingCard>;
+
 export const SessionView = z.object({
   /** A coding project's id is its lead session's id. Members are independent coding sessions. */
   project: z.object({ id: SessionId, name: utf16(120, 1) }).optional(),
@@ -319,6 +338,9 @@ export const SessionView = z.object({
   /** A question in the agent's own words. Half-open UTF-16 range of the exact sentence in assistant_message at seq.
    *  No reply text in the session list, and no card, notification or change to the agent's running state. */
   inputQuestion: z.object({ seq: z.number().int().nonnegative(), start: z.number().int().nonnegative(), end: z.number().int().positive() }).optional(),
+  /** The card a coding session's agent left as it ended its last turn: gone once the person writes or puts it away (`session.putAway`), or a new
+   *  turn begins. With its question it is one of `needsYou.questions`; `session.openQuestions` doesn't have it, since nobody waits on it. */
+  closing: ClosingCard.optional(),
   /** When this computer's copy last forked from the computer running the session and was cut back to follow it: what
    *  this computer held from there was kept aside and went to that computer, which shows it after its own, marked late
    *  ("Earlier on <computer>"). A client reads the history again when it changes. */
@@ -460,12 +482,15 @@ export const RoutineView = z.object({
   once: z.literal(true).optional(),
   /** Where it runs (`ROUTINE_THREADS`). A plain string, so that a later one still reads here. Absent on an environment from before 2026-12-27: `chat` says it. */
   thread: utf16(32).optional(),
-  /** The time zone its schedule is read in, where that isn't the person's (a file from before 2026-12-27 can have its own). */
+  /** The effective time zone for this schedule. Older engines only named a routine’s own override. */
   zone: utf16(64, 1).optional(),
   /** `thread` is `fork`, for an app from before `thread`. */
   chat: z.literal(true).optional(),
   /** Its runs of the last 30 days that ended well, and how many of them brought something. */
   lately: z.object({ runs: z.number().int().nonnegative(), brought: z.number().int().nonnegative() }).optional(),
+  /** Who made it, as far as that is known: its bot on its own time (`itself`: no message of the person's was in the turn) or in its conversation while they
+   *  talked (`conversation`), and when. Absent for one the person made in a window. */
+  made: z.object({ by: z.enum(["itself", "conversation"]), at: Timestamp.optional() }).optional(),
   /** Why MOSS paused it, while it stays paused (a plugin's trigger started it too often, §7); the user's resume (the
    *  file's `paused` taken out) clears it. */
   pausedWhy: utf16(300).optional(),
@@ -830,6 +855,10 @@ export type OpenQuestion = z.infer<typeof OpenQuestion>;
  *  own line. */
 const LevelNotes = z.object({ "read-only": utf16(200, 1), ask: utf16(200, 1), "ask-risky": utf16(200, 1), "accept-edits": utf16(200, 1), automatic: utf16(200, 1) }).partial();
 
+/** The largest file a phone saves in one call (`session.saveFile`): what `session.files` reads in one piece. */
+export const SESSION_SAVE_FILE_MAX_BYTES = 512 * 1024;
+export const SESSION_SAVE_FILE_B64_MAX_LENGTH = Math.ceil(SESSION_SAVE_FILE_MAX_BYTES / 3) * 4;
+
 export const SESSIONS_METHODS = {
   ...MESSAGES_METHODS,
   ...TALK_METHODS,
@@ -1008,6 +1037,19 @@ export const SESSIONS_METHODS = {
     result: z.object({ tab: TabView }),
     doc: "The person opens an address in a coding session's browser, on the computer that runs it: in a new tab of the session's, or in the one named. Only http and https. The session is told, so its agent reads the page again; the person sees it as a live picture.",
   }),
+  sessionPluginPanels: defineMethod({
+    name: "session.pluginPanels", owner: "L", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId }),
+    /** `id`: `<plugin id>#<key>`, as the window's own row of panels names it. */
+    result: z.object({ panels: z.array(z.object({ id: utf16(256, 3), title: Text, plugin: utf16(200, 1) })).max(64) }),
+    doc: "The panels plugins add beside a coding session, for a phone to open one (`session.openPluginPanel`). Those with a view of their own on a phone (a device's preview) aren't among them.",
+  }),
+  sessionOpenPluginPanel: defineMethod({
+    name: "session.openPluginPanel", owner: "L", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId, panel: utf16(256, 3), /** The panel's size, in points. */ width: z.number().int().min(280).max(2048), height: z.number().int().min(280).max(2048) }),
+    result: z.object({ tab: TabView }),
+    doc: "Draws one of those panels on the environment that runs the session, out of sight, for the phone to watch and use as it does a browser tab (`browser.picture`, `browser.stream`, `browser.take`). Opened again, it is the same one. No agent sees it.",
+  }),
   sessionUnlinkPr: defineMethod({
     name: "session.unlinkPr", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
@@ -1102,6 +1144,23 @@ export const SESSIONS_METHODS = {
       modified: z.number().int().nonnegative().optional(),
     }),
     doc: "Lists one folder or reads one bounded part of a file under a coding session root for a paired phone. Paths are relative to the session. No links are followed.",
+  }),
+  sessionSaveFile: defineMethod({
+    name: "session.saveFile", owner: "D", roles: ["remote"], userOnly: true,
+    chat: { not: "The person's own edit of a file, not a setting." },
+    params: z.strictObject({
+      id: SessionId, path: utf16(4096, 1),
+      /** The whole file, base64: at most `SESSION_SAVE_FILE_MAX_BYTES`. */
+      data: utf16(SESSION_SAVE_FILE_B64_MAX_LENGTH),
+      /** The file as `session.files` gave it when it was opened. Left out: what is there now is replaced (the person was told that it changed, and chose so). */
+      was: z.strictObject({ size: z.number().int().nonnegative(), modified: z.number().int().nonnegative() }).optional(),
+    }),
+    /** `changed`: the file isn't as it was opened any more, and nothing was written; `gone`: it isn't there. After a save, its size and time now. */
+    result: z.union([
+      z.object({ saved: z.literal(true), size: z.number().int().nonnegative(), modified: z.number().int().nonnegative() }),
+      z.object({ saved: z.literal(false), why: z.enum(["changed", "gone"]) }),
+    ]),
+    doc: "Writes a file under a coding session's folder that the person changed on a paired phone, with the same access as session.files. A file that changed since it was opened is not written over unless the person chose it.",
   }),
   sessionOutputs: defineMethod({
     name: "session.outputs", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
@@ -1295,6 +1354,21 @@ export const SESSIONS_METHODS = {
     result: z.object({ seq: z.number().int().nonnegative() }),
     doc: "The user's message: it interrupts a bot's main conversation at once; it needs a live connection to the computer running the bot (`BOT_ASLEEP`).",
   }),
+  sessionPing: defineMethod({
+    name: "session.ping", owner: "D", roles: ["cli"],
+    chat: NOT_A_SETTING.talk,
+    params: z.object({
+      /** A bot's or a session's id or name. */
+      to: utf16(200, 1),
+      text: utf16(100_000, 1),
+      /** Joins a running turn instead of waiting for its end. */
+      now: z.boolean().optional(),
+      /** The caller's id for this ping, the same when it asks again: it arrives once. */
+      id: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/),
+    }),
+    result: PingResult,
+    doc: "`moss ping`: a notice from a script or a command on this computer to a bot or a session, wherever in the group it lives. It wakes it as a finished background command does, and is never the person's message. For a computer that is off it waits, and arrives once.",
+  }),
   sessionResend: defineMethod({
     name: "session.resend", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.talk,
@@ -1406,6 +1480,12 @@ export const SESSIONS_METHODS = {
     result: z.object({ pins: z.array(z.object({ seq: z.number().int().nonnegative(), at: z.number(), text: utf16(200) })).max(50) }),
     doc: "A coding session's pinned answers, the oldest pin first, each with its first line and when it was said.",
   }),
+  sessionPutAway: defineMethod({
+    name: "session.putAway", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, card: utf16(64, 1) }), result: Ok,
+    doc: "Puts away the card a coding session's agent left as it ended its turn (`SessionView.closing`), by its id. Nothing is sent, and one that is gone already stays gone.",
+  }),
   sessionSetIcon: defineMethod({
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.noControl,
@@ -1427,7 +1507,7 @@ export const SESSIONS_METHODS = {
       id: SessionId,
       mediaType: z.enum(STAGE_IMAGE_MEDIA_TYPES),
       /** Strict base64, at most `STAGE_IMAGE_B64_MAX_LENGTH` (the app's cap: one request line's worth). */
-      dataBase64: z.string().min(1).max(STAGE_IMAGE_B64_MAX_LENGTH),
+      dataBase64: utf16(STAGE_IMAGE_B64_MAX_LENGTH, 1),
     }),
     result: z.object({ path: utf16(4096, 1) }),
     doc: "Stages an image for a session's next message, on the computer that holds it, with the app's caps (§6.6 \"attachments\"): the media types the bytes must sniff as, and the size. `session.send` names it by the path given back; a client off this computer (a phone, lane I) names only images staged so, never a file of its own.",
@@ -1488,9 +1568,9 @@ export const SESSIONS_METHODS = {
     name: "session.putFile", owner: "K", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.union([
-      z.strictObject({ id: SessionId, name: utf16(1024, 1), dataBase64: z.string().max(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
+      z.strictObject({ id: SessionId, name: utf16(1024, 1), dataBase64: utf16(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
       /** The next piece of a file, after the ones sent. */
-      z.strictObject({ id: SessionId, upload: utf16(64, 1), dataBase64: z.string().max(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
+      z.strictObject({ id: SessionId, upload: utf16(64, 1), dataBase64: utf16(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
     ]),
     /** `path` once the last piece is in: what `session.send`'s `files` names it by. */
     result: z.object({ upload: utf16(64, 1), path: TreePath.optional() }),
@@ -1559,7 +1639,7 @@ export const SESSIONS_METHODS = {
       /** The file's size in bytes. */
       size: z.number().int().min(0).max(KEPT_FILE_MAX),
       /** This chunk's bytes, at most `STAGE_FILE_CHUNK_BYTES` of them; empty once done. */
-      dataBase64: z.string().max(STAGE_FILE_CHUNK_B64_MAX_LENGTH),
+      dataBase64: utf16(STAGE_FILE_CHUNK_B64_MAX_LENGTH),
       /** Where the next chunk starts; equal to `size` once done. */
       offset: z.number().int().nonnegative().max(KEPT_FILE_MAX),
       done: z.boolean(),
@@ -1852,13 +1932,13 @@ export const SESSIONS_METHODS = {
     /** The person only (the deletion lane, item 3; the standing rule: sessions are deleted only by the person): from an
      *  app the engine raises its sealed card naming what goes, and deletes on its yes alone; in their own terminal
      *  `confirm: true` is the CLI's typed confirmation. A paired phone asks first and may delete only a listed coding
-     *  session. The desktop's separate rule for deleting a bot's conversation is unchanged. */
+     *  session or a side chat of one. The desktop's separate rule for deleting a bot's conversation is unchanged. */
     name: "session.delete", owner: "D", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     chat: { action: "session.delete" },
     params: z.object({ id: SessionId, confirm: z.literal(true).optional() }),
     roleParams: { remote: z.strictObject({ id: SessionId, confirm: z.literal(true) }) },
     result: DeletionResult,
-    doc: "Deletes a session with its transcript, side chats, versions, staged and received files, outputs, agent transcripts, runtime state and logs. The person confirms on the paired phone before deleting one listed coding session. A bot's conversation requires the desktop or CLI. Each deletion emits session_removed.",
+    doc: "Deletes a session with its transcript, side chats, versions, staged and received files, outputs, agent transcripts, runtime state and logs. The person confirms on the paired phone before deleting one listed coding session or a side chat of one. A bot's conversation requires the desktop or CLI. Each deletion emits session_removed.",
   }),
 } as const;
 
@@ -1900,8 +1980,9 @@ export const MESSAGE_DELIVERY_MAX = 1_000;
 const MessageSeq = z.number().int().nonnegative();
 
 /** A change to how messages already shown stand (lead L10, M6), naming each by the seq of the event it was first shown as (a
- *  message put back in line keeps that seq). `taken`: the model has them now (a turn that was running took them after its
- *  end was recorded); `waiting`: put back in line (the turn they were handed to ended before the model read them), they wait
+ *  message put back in line keeps that seq). `taken`: the model has them now (the request that
+ *  holds them has gone out to its provider, or to the model on that computer, in a turn whose start said `tellsSent`; or a turn that was running took them
+ *  after its end was recorded); `waiting`: put back in line (the turn they were handed to ended before the model read them), they wait
  *  for the next turn; `not_delivered`: dropped from the line (the session's turn failed, or it was stopped, or it was a note
  *  for an agent that takes no notes while it works: one sent during a turn, or held for a turn that then started without it), and `why`
  *  says why; the sender of each, when another session sent it, is told so in its own conversation ("Not delivered"). A message
@@ -1921,8 +2002,9 @@ export const MessageDeliveryEvent = sessionEvent("message_delivery", {
 export const STOPPED_BEFORE_RUN_WHY = "you pressed Stop before this ran";
 /** The field `turn_started` gains (lead L10, M6): the messages the turn starts with, by the seq of the event each was first
  *  shown as: the one that started it, then the notes that waited for it. Absent on a log written before it was (the turn then
- *  started with the oldest message waiting). */
-export const TurnStartedStamp = z.object({ messages: z.array(MessageSeq).min(1).max(MESSAGE_DELIVERY_MAX).optional() });
+ *  started with the oldest message waiting). `tellsSent`: the start says only that they no longer wait; a `message_delivery` `taken` says when the model has
+ *  them, and none comes for a request that never went out. Without it (an older log or environment, an agent that can't tell) the start means both. */
+export const TurnStartedStamp = z.object({ messages: z.array(MessageSeq).min(1).max(MESSAGE_DELIVERY_MAX).optional(), tellsSent: z.literal(true).optional() });
 
 /** A coding agent a bot started, in the bot's conversation at the moment it is up: its session, which agent and where. A client draws the
  *  session's card from it, whether or not the bot points to it; how the session stands now is its own (`session.list`). A start that
@@ -1977,7 +2059,7 @@ export const PicturePreviewEvent = sessionEvent("picture_preview", {
   callId: utf16(256, 1).optional(),
   n: z.number().int().positive(),
   name: utf16(255, 1),
-  preview: z.string().min(1).max(PICTURE_PREVIEW_B64_MAX_LENGTH),
+  preview: utf16(PICTURE_PREVIEW_B64_MAX_LENGTH, 1),
 });
 
 /** What a message between sessions is about, in its sender's few words: the one line its row shows, never the receiver's model's. */
@@ -2053,6 +2135,8 @@ export const NoteEvent = sessionEvent("note", {
   ]),
   label: utf16(120),
   text: utf16(100_000),
+  /** The words by their key, where they are MOSS's own to the person. */
+  told: Told.optional(),
   /** The core's "Command approval" note only: how the command stands. */
   approval: CommandApprovalNote.optional(),
   /** A Code background task's final report, shown inside the corresponding exit row. */
@@ -2063,7 +2147,8 @@ export const NoteEvent = sessionEvent("note", {
  *  `ui/message`, which is never the user's, whatever key press or click came with it (§5.5). The turn it starts is the
  *  plugin's; shown with the plugin's name (`from.kind: "plugin"`). */
 export const PluginMessageEvent = sessionEvent("plugin_message", {
-  from: z.object({ kind: z.literal("plugin"), pluginId: AnyPluginId }),
+  /** `sender`: who wrote it, where the plugin hands over a message from outside. The plugin's own word. */
+  from: z.object({ kind: z.literal("plugin"), pluginId: AnyPluginId, sender: utf16(120, 1).optional() }),
   text: utf16(1_000_000),
   /** An MCP Apps page's message: the tool call whose page sent it. */
   app: z.object({ callId: utf16(128, 1) }).optional(),
@@ -2073,8 +2158,9 @@ export const PluginMessageEvent = sessionEvent("plugin_message", {
  *  the answer comes. `null`: the bot has answered, and there is no line until the next step. Live only: never in a log or a
  *  page of one, sent to the person's own app and devices that follow a bot's conversation, with the current step when they
  *  start to. `text` is a file's name or a site's host at most, never a path, a command or a query (`status-line.ts`). A
- *  client that hears none (an older engine) shows its own words. */
-export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).nullable() });
+ *  client that hears none (an older engine) shows its own words. For a code session only that the model MOSS runs itself is
+ *  being loaded, and `null` when it is there. */
+export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).nullable(), /** The same words by their key; a title the model gave its own work has none. */ told: Told.optional() });
 /** The next whole bubbles of the answer a bot is writing: it comes like messages from a person, each when it is whole. `text` is
  *  the answer's own Markdown and follows what came before it; with `first` it begins the answer (again, with all there is, to a
  *  client that starts to follow in the middle). Live only, sent as `turn_step` is; the answer itself (`assistant_message`)
@@ -2250,9 +2336,9 @@ export const SESSIONS_EVENTS = {
     doc: "In a page of a bot's conversation, where a message stood that the bot took back.",
   }),
   turnStep: defineEvent({
-    type: "turn_step", owner: "D", roles: ["app", "remote", "web"], capability: "conversation.read", scope: "session", schema: TurnStepEvent, transient: true,
+    type: "turn_step", owner: "D", roles: ["app", "layer", "remote", "web"], capability: "conversation.read", scope: "session", schema: TurnStepEvent, transient: true,
     fixture: { type: "turn_step", seq: 22, sessionId: "s_alpha", ts: 1781270010000, text: "Listing OpenCode's models" },
-    doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered.",
+    doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered. For a code session, only that the local model is being loaded.",
   }),
   replyBubble: defineEvent({
     type: "reply_bubble", owner: "D", roles: ["app", "layer", "remote", "web"], capability: "conversation.read", scope: "session", schema: ReplyBubbleEvent, transient: true,

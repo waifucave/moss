@@ -1,8 +1,22 @@
 // cdp.ts against a stand-in DevTools endpoint (no browser): a target attached before its page loaded is named by its
-// first address (about:blank), and `Target.targetInfoChanged` gives it its own address, as a surface window (the island)
-// gets once it loads. The 14e gate's row 42 found no island target without it.
+// first address (about:blank), and `Target.targetInfoChanged` gives it its own address, as a surface window (the pill)
+// gets once it loads. The 14e gate's row 42 found no such target without it.
 import { afterEach, expect, test } from "bun:test";
-import { Cdp, FRAME_GONE, hostOf } from "./cdp";
+import { Cdp, CLIPPED_AWAY_JS, FRAME_GONE, hostOf } from "./cdp";
+
+test("a menu in the top layer can receive the press outside its pane only when it is on top", () => {
+  const clipped = new Function("window", "document", "getComputedStyle", "el", CLIPPED_AWAY_JS + " return clippedAway(el, 80, 80);");
+  const pane = { parentElement: null, matches: () => false, getBoundingClientRect: () => ({ left: 0, top: 0, right: 50, bottom: 50 }) };
+  let shown = false, onTop = true;
+  const layer = { parentElement: pane, matches: (s: string) => shown && s === ":popover-open", getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 100 }) };
+  const button = { parentElement: layer, contains: (el: unknown): boolean => el === button };
+  const check = () => clipped({ innerWidth: 100, innerHeight: 100 }, { elementFromPoint: () => onTop ? button : pane }, () => ({ overflowX: "hidden", overflowY: "hidden" }), button);
+  expect(check()).toBe(true);
+  shown = true;
+  expect(check()).toBe(false);
+  onTop = false;
+  expect(check()).toBe(true);
+});
 
 let server: ReturnType<typeof Bun.serve> | undefined;
 afterEach(() => { server?.stop(true); server = undefined; });
@@ -29,18 +43,18 @@ test("a target's address follows Target.targetInfoChanged after it attached as a
   send({ method: "Target.attachedToTarget", params: { sessionId: "S2", targetInfo: { targetId: "T2", type: "page", url: "moss-core://app/" } } });
   await Bun.sleep(50);
   expect(cdp.frames.get("S1")?.url).toBe("about:blank");
-  send({ method: "Target.targetInfoChanged", params: { targetInfo: { targetId: "T1", type: "page", url: "moss-core://app/?surface=island" } } });
+  send({ method: "Target.targetInfoChanged", params: { targetInfo: { targetId: "T1", type: "page", url: "moss-core://app/?surface=pill" } } });
   await Bun.sleep(50);
-  expect(cdp.frames.get("S1")?.url).toBe("moss-core://app/?surface=island");
+  expect(cdp.frames.get("S1")?.url).toBe("moss-core://app/?surface=pill");
   // Another target's change touches only its own.
   expect(cdp.frames.get("S2")?.url).toBe("moss-core://app/");
-  expect([...cdp.frames.values()].find((f) => f.type === "page" && f.url.startsWith("moss-core://app/?surface=island"))?.session).toBe("S1");
+  expect([...cdp.frames.values()].find((f) => f.type === "page" && f.url.startsWith("moss-core://app/?surface=pill"))?.session).toBe("S1");
   cdp.close();
 });
 
 test("the window's picture is taken of the page that says it is the window, whatever address it attached with; with none, the attached are named", async () => {
   let socket: { send(data: string): void } | undefined;
-  const here: Record<string, string> = { S1: "moss-core://app/?surface=island", S2: "moss-core://app/" }, taken: string[] = [];
+  const here: Record<string, string> = { S1: "moss-core://app/?surface=pill", S2: "moss-core://app/" }, taken: string[] = [];
   server = Bun.serve({
     port: 0,
     fetch(req, srv) {
@@ -62,10 +76,17 @@ test("the window's picture is taken of the page that says it is the window, what
   const cdp = await Cdp.connect(server.port!);
   for (const [sessionId, targetId] of [["S1", "T1"], ["S2", "T2"]]) socket!.send(JSON.stringify({ method: "Target.attachedToTarget", params: { sessionId, targetInfo: { targetId, type: "page", url: "about:blank" } } }));
   await Bun.sleep(50);
+  // The Notices check runs before any screenshot and may have missed the first navigation.
+  expect(cdp.mainPage()).toBeUndefined();
+  expect(await cdp.mainPageNow()).toBe("S2");
+  expect(cdp.mainPage()).toBe("S2");
+  expect(taken).toEqual([]);
+  cdp.frames.get("S2")!.url = "about:blank";
   expect(String(await cdp.screenshot())).toBe("png");
   expect(new Set(taken)).toEqual(new Set(["S2"]));
   expect(cdp.mainPage()).toBe("S2");
-  cdp.frames.get("S2")!.url = "about:blank"; here.S2 = "moss-core://app/?surface=pill";
+  cdp.frames.get("S2")!.url = "about:blank"; here.S2 = "moss-core://app/?surface=other";
+  expect(await cdp.mainPageNow()).toBeUndefined();
   await expect(cdp.screenshot()).rejects.toThrow("no main window target; attached: page");
   cdp.close();
 });
@@ -97,7 +118,7 @@ test("one page that never answers does not hold the listing of the others", asyn
   const cdp = await Cdp.connect(server.port!);
   cdp.frameAnswerMs = 150;
   const send = (m: object) => socket!.send(JSON.stringify(m));
-  send({ method: "Target.attachedToTarget", params: { sessionId: "S1", targetInfo: { targetId: "T1", type: "page", url: "moss-core://app/?surface=pill" } } });
+  send({ method: "Target.attachedToTarget", params: { sessionId: "S1", targetInfo: { targetId: "T1", type: "page", url: "moss-core://app/?surface=other" } } });
   send({ method: "Target.attachedToTarget", params: { sessionId: "S2", targetInfo: { targetId: "T2", type: "page", url: "moss-sealed://card/c/own" } } });
   await Bun.sleep(50);
   const lines: string[] = [];

@@ -16,6 +16,8 @@ import com.google.firebase.messaging.RemoteMessage
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.AlertDestination
 import com.waifucave.moss.phone.ui.ReplyNotification
+import com.waifucave.moss.phone.ui.alertBody
+import com.waifucave.moss.phone.ui.alertTitle
 import com.waifucave.moss.phonecore.Connection
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -107,15 +109,47 @@ internal object PhonePush {
         val id = data.getValue("nonce").hashCode()
         val tap = PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = ReplyNotification.builder(ctx, channel)
-            .setContentTitle(alert.text.getString("title"))
-            .setContentText(alert.text.getString("body")).setContentIntent(tap)
+            .setContentTitle(alertTitle(ctx, alert.text.getString("title"),
+                alert.text.has("card") && !alert.text.has("bot") && !alert.text.has("session")))
+            .setContentText(alertBody(ctx, alert.text.optJSONObject("told")?.optString("key"), alert.text.getString("body"))).setContentIntent(tap)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build()
-        manager.notify(id, notification)
+        val about = about(alert.text.optString("bot"), alert.text.optString("session"), alert.text.optString("card"))
+        manager.notify(tag(alert.host, about), place(about, id), notification)
+    }
+
+    /** A bot or a session has one notification in the tray, its newest: the next takes its place. One about neither has its own. */
+    fun place(about: String, own: Int): Int = if (about.isEmpty()) own else 0
+
+    /** What a notification is about, as the engine names what still waits: a bot's id, else a session's, else a card's that is neither's. */
+    fun about(bot: String, session: String, card: String): String = bot.ifEmpty { session }.ifEmpty { if (card.isEmpty()) "" else "card:$card" }
+
+    private fun tag(host: String, about: String) = "moss-alert\n$host\n$about"
+
+    /** Of the notifications in the tray, by their tag: those of this environment about nothing that still waits. (The icon's number is theirs: Android counts
+     *  what is in the tray.) */
+    fun over(tags: List<String?>, host: String, waits: Collection<String>): List<String> {
+        val still = waits.mapTo(HashSet()) { tag(host, it) }
+        return tags.filterNotNull().filter { it.startsWith(tag(host, "")) && it !in still }.distinct()
+    }
+
+    /** Something is over: it was answered or read, here or on another device, or it was deleted. What the tray says of it goes. */
+    fun takeAway(ctx: Context, host: String, waits: Collection<String>) {
+        val manager = ctx.getSystemService(NotificationManager::class.java) ?: return
+        val shown = manager.activeNotifications
+        val gone = over(shown.map { it.tag }, host, waits)
+        for (one in shown) if (one.tag in gone) manager.cancel(one.tag, one.id)
+    }
+
+    /** A quiet push says what still waits, and nothing is shown. */
+    fun quiet(ctx: Context, data: Map<String, String>) {
+        val said = open(ctx, data) ?: return
+        val waits = said.text.optJSONArray("waits") ?: return
+        takeAway(ctx, said.host, (0 until waits.length()).map { waits.getString(it) })
     }
 }
 
 class PhoneMessaging : FirebaseMessagingService() {
-    override fun onMessageReceived(message: RemoteMessage) { runCatching { PhonePush.post(this, message.data) } }
+    override fun onMessageReceived(message: RemoteMessage) { runCatching { if (message.data["quiet"] == "1") PhonePush.quiet(this, message.data) else PhonePush.post(this, message.data) } }
     override fun onNewToken(token: String) {
         val app = if (packageName.endsWith(".code.android")) PhoneApp.code else PhoneApp.moss
         Engines.client(this, app).refreshPush(token)
@@ -128,7 +162,7 @@ class OpenAlert : Activity() {
         super.onCreate(savedInstanceState)
         val data = listOf("kid", "nonce", "ciphertext").associateWith { intent.getStringExtra(it).orEmpty() }
         PhonePush.open(this, data)?.let {
-            AlertDestination.route = AlertDestination.Route(it.host, it.text.optString("bot"), it.text.optString("session"))
+            AlertDestination.route = AlertDestination.Route(it.host, it.text.optString("bot"), it.text.optString("session"), it.text.optString("card").ifEmpty { null })
             packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
                 startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }

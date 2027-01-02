@@ -6,9 +6,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
-import com.waifucave.moss.phone.client.IconsNotKept
 import com.waifucave.moss.phone.model.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -71,7 +69,21 @@ class PrefsBarStore(context: Context, private val hostID: String = "default") : 
 }
 
 /** One item of the bar: a session, the icon it shows and whether it needs the person. */
-data class BarItem(val row: SessionRow, val icon: String) {
+internal enum class TabStatus(val text: String) {
+    running("Running"), needsYou("Needs you"), waiting("Waiting"), done("Done"), failed("Failed"), stopped("Stopped")
+}
+
+data class BarItem(val row: SessionRow, val activity: BotMood? = null) {
+    // Only external backends replace the shared shard. Old session picks stay on the wire.
+    internal val tabAgent: String? get() = row.backend?.takeUnless { it.isEmpty() || it == "moss" || it == "moss-code" }
+    internal val tabStatus: TabStatus? get() = when (row.badge) {
+        SessionBadge.running -> TabStatus.running
+        SessionBadge.needsYou -> TabStatus.needsYou
+        SessionBadge.waiting -> TabStatus.waiting
+        SessionBadge.failed -> TabStatus.failed
+        SessionBadge.stopped -> TabStatus.stopped
+        SessionBadge.none -> if (activity == BotMood.done) TabStatus.done else null
+    }
     val id: String get() = row.id
     val needsYou: Boolean get() = (row.needsYou?.total ?: 0) > 0
     /** What TalkBack says: the session's title and where it runs. */
@@ -95,7 +107,6 @@ class TabBarModel(
         const val MAX_ITEMS = 4
         /** Four slots share the width; more scroll. */
         const val VISIBLE_SLOTS = 4
-        const val ICON_FAILED = "The icon wasn't changed."
         const val FULL_LINE = "The bar holds 4 sessions. Remove one to add another."
 
         /** The width of one item: a quarter of the bar, and past four a 4.5th, so the fifth peeks and the bar scrolls. */
@@ -118,9 +129,6 @@ class TabBarModel(
     var computer: String = computer
         set(value) { if (field != value) { field = value; reloadStored(); reconcile() } }
 
-    /** A short line under a change that didn't go (the icon). */
-    var errorLine by mutableStateOf<String?>(null)
-        private set
     /** The person made the bar his own (it no longer follows the running sessions). */
     var edited by mutableStateOf(false)
         private set
@@ -129,15 +137,10 @@ class TabBarModel(
     /** The session on screen (its conversation is kept even when it is not on the bar). */
     var shownID by mutableStateOf<String?>(null)
         private set
-    /** An icon chosen here and not yet confirmed by a `SessionChanged`: "" is none (the default pick). */
-    private val iconOverride = mutableStateMapOf<String, String>()
-
     private class Kept(val model: ConversationModel, val events: Channel<EngineEvent>, val job: Job)
     private val kept = LinkedHashMap<String, Kept>()
     private var requested: String? = null
     private var lastKept: List<String> = emptyList()
-    /** Icons the computer accepted whose `SessionChanged` has not come yet. */
-    private val iconConfirmed = HashSet<String>()
     private var loop: Job? = null
 
     init { reloadStored() }
@@ -162,16 +165,21 @@ class TabBarModel(
             return eligible.sortedWith(compareByDescending<SessionRow> { it.updatedAt }.thenByDescending { it.id }).take(MAX_ITEMS)
         }
 
-    fun shownIcon(row: SessionRow): String {
-        iconOverride[row.id]?.let { o -> return SessionIcons.shown(o.ifEmpty { null }, row.id) }
-        // The list's row is the current one (a row held by a screen may be older).
-        val latest = sessions.sessions.firstOrNull { it.id == row.id } ?: row
-        return SessionIcons.shown(latest.icon, row.id)
+    private val activity = mutableStateMapOf<String, BotActivity>()
+    private fun receive(item: BotActivity) {
+        if ((activity[item.id]?.since ?: Long.MIN_VALUE) <= item.since) activity[item.id] = item
     }
-
-    val items: List<BarItem> get() = barRows.map { BarItem(it, shownIcon(it)) }
+    val items: List<BarItem> get() = barRows.map { BarItem(it, activity[it.id]?.mood) }
     fun isOnBar(id: String): Boolean = barRows.any { it.id == id }
     val isFull: Boolean get() = barRows.size >= MAX_ITEMS
+
+    /** The tab before (-1) or after (1) the one on the screen, round the bar. */
+    fun besideShown(step: Int): SessionRow? {
+        val rows = barRows
+        if (rows.isEmpty()) return null
+        val at = rows.indexOfFirst { it.id == shownID }
+        return if (at < 0) (if (step > 0) rows.first() else rows.last()) else rows[(at + step + rows.size) % rows.size]
+    }
 
     // Editing (the first edit makes the bar the person's own)
 
@@ -243,26 +251,6 @@ class TabBarModel(
             compareByDescending<BarPickerSection> { s -> s.rows.any { running(it) } }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.computer })
     }
 
-    // Icons
-
-    /**
-     * The person picked an icon (`null`: none, the default pick returns). It shows at once; a change that didn't go is put back
-     * with a short line, and one that did is confirmed by the session's own `SessionChanged`.
-     */
-    suspend fun setIcon(id: String, icon: String?) {
-        iconOverride[id] = icon ?: ""
-        try {
-            client.setSessionIcon(id, icon)
-            if (iconOverride[id] != null) iconConfirmed.add(id)
-        } catch (e: CancellationException) {
-            iconOverride.remove(id); iconConfirmed.remove(id); throw e
-        } catch (e: Exception) {
-            iconOverride.remove(id); iconConfirmed.remove(id)
-            errorLine = if (e is IconsNotKept) e.message else ICON_FAILED
-        }
-    }
-    fun dismissError(line: String) { if (errorLine == line) errorLine = null }
-
     // Conversations, kept followed
 
     /**
@@ -284,7 +272,8 @@ class TabBarModel(
             client,
             autoSend = autoSend,
             hostID = hostID,
-            draftStore = draftStore,
+            // Nothing of a private chat is kept on the phone.
+            draftStore = draftStore.takeUnless { row.isPrivate },
         )
         m.ownerDriven = true
         m.link = link
@@ -308,13 +297,15 @@ class TabBarModel(
         reconcile()
     }
 
-    /** Every bar session has its conversation; one that is neither on the bar nor on screen is let go. */
+    /** Every bar session has its conversation; one that is neither on the bar nor on screen is let go, but for a private chat that is still there. */
     private fun reconcile() {
         pruneDeleted()
         val bar = barRows
         val keep = bar.map { it.id }.toMutableSet()
         shownID?.let { keep.add(it) }
         requested?.let { keep.add(it) }
+        // A private chat's unsent words are in no draft store: its conversation is held for as long as the chat is.
+        sessions.privates.forEach { keep.add(it.id) }
         val dropped = kept.keys.filter { it !in keep }
         for (id in dropped) kept.remove(id)?.let { it.events.close(); it.job.cancel(); it.model.blocks.close() }
         for (row in bar) if (row.id !in kept) makeModel(row)
@@ -345,7 +336,10 @@ class TabBarModel(
         if (loop != null) return
         loop = scope.launch {
             val stream = client.events().produceIn(this)
+            launch { client.code.controls.collect { c -> for (id in sessions.hold(c, computer)) this@TabBarModel.apply(EngineEvent.SessionRemoved(id)) } }
             if (!sessions.loaded) sessions.load()
+            activity.clear()
+            client.sessionActivity().forEach(::receive)
             reconcile()
             for (event in stream) this@TabBarModel.apply(event)
         }
@@ -353,6 +347,10 @@ class TabBarModel(
     fun stop() { loop?.cancel(); loop = null }
 
     fun apply(event: EngineEvent) {
+        if (event is EngineEvent.Activity) {
+            if (event.kind == "sessions") receive(event.row)
+            return
+        }
         val reconnecting = sessions.connection != ConnectionState.Connected
         sessions.apply(event)
         if (event is EngineEvent.EventsMissed ||
@@ -366,14 +364,9 @@ class TabBarModel(
                 }
             }
         }
-        if (event is EngineEvent.SessionChanged) {
-            val row = event.session
-            // The person's icon stays until the session says it (or says anything once the computer accepted it).
-            iconOverride[row.id]?.let { o -> if ((row.icon ?: "") == o || row.id in iconConfirmed) { iconOverride.remove(row.id); iconConfirmed.remove(row.id) } }
-        } else if (event is EngineEvent.SessionRemoved) {
-            draftStore?.setDraft("", hostID, event.id)
-            iconOverride.remove(event.id)
-            iconConfirmed.remove(event.id)
+        if (event is EngineEvent.SessionRemoved) {
+            activity.remove(event.id)
+            draftStore?.forget(hostID, event.id)
             if (edited && event.id in storedIDs) {
                 storedIDs = storedIDs.filter { it != event.id }
                 persist()

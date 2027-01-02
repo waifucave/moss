@@ -25,6 +25,13 @@ import org.robolectric.annotation.GraphicsMode
 class SideChatsTest {
     private suspend fun listed() = SessionsListModel(FakeEngineClient(FakeEngineClient.Scenario.sideChats)).also { it.load() }
 
+    @Test fun aNewNameReachesTheSideChat() = runTest {
+        val sessions = SessionsListModel(FakeEngineClient(FakeEngineClient.Scenario.sideChats))
+        sessions.load()
+        sessions.organize("side2", SessionEdit.Title("The wait"))
+        assertEquals("The wait", sessions.beside.of("c1").first { it.id == "side2" }.sideTitle)
+    }
+
     @Test fun aSideChatIsItsSessionsAndNeverOneOfTheList() = runTest {
         val sessions = listed()
         assertTrue(sessions.sessions.none { it.sideOf != null })
@@ -117,6 +124,36 @@ class SideChatScreensTest {
         compose.onNodeWithTag("side-chat-side1").assertIsDisplayed()
         // And has the box to begin another one.
         compose.onNodeWithTag("side-ask-field").assertIsDisplayed()
+    }
+
+    private fun app() {
+        val launch = FakeLaunch.of(AppLaunch.Screen.session, FakeEngineClient.Scenario.sideChats, openID = "c1").still()
+        val client = launch.client()
+        compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossCodeApp(client, launch.launch, false) } }
+        compose.waitForIdle()
+    }
+
+    /** A side chat's name can be changed, as at the computer: its menu has it. (The question itself is every session's: a text field in a dialog never comes to rest here.) */
+    @Test fun aSideChatsMenuRenamesIt() {
+        app()
+        compose.onNodeWithTag("side-chat-waits").performClick()
+        shows(hasText("Which runs do you mean?"))
+        compose.onAllNodesWithContentDescription("Session actions").onLast().performClick()
+        compose.onNodeWithTag("side-chat-rename").assertIsDisplayed()
+    }
+
+    /** Its menu deletes it too, after the question every session has; the list with the other one is there again. */
+    @Test fun aSideChatIsDeletedAfterTheQuestion() {
+        app()
+        compose.onNodeWithTag("side-chat-waits").performClick()
+        shows(hasText("Which runs do you mean?"))
+        compose.onAllNodesWithContentDescription("Session actions").onLast().performClick()
+        compose.onNodeWithTag("side-chat-delete").performClick()
+        shows(hasText("Delete?"))
+        compose.onNodeWithTag("delete-session-confirm").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("delete-session-question").fetchSemanticsNodes().isEmpty() }
+        shows(hasTestTag("side-chat-side2"))
+        compose.onNodeWithTag("side-chat-side1").assertDoesNotExist()
     }
 
     private fun open(session: String) {

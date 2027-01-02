@@ -10,7 +10,7 @@
 // Electron-free: the Electron glue (ipc.ts) hands frames in as `FrameRef`s and delivers what `send` produces, so the
 // tests drive the whole runtime under Bun.
 import { randomBytes } from "node:crypto";
-import { accessCardOf, AccessIcons, isUnlockCard, shortAccessCardOf, type CardSay, dataKindOfSession, isSecondaryApprove, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
+import { accessCardOf, AccessIcons, isQuestionButton, isQuestionCard, isUnlockCard, shortAccessCardOf, type CardSay, dataKindOfSession, isSecondaryApprove, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
 import type { LayerMessage, LocaleValue, MountContext, MountInfo, PendingQuestion, SpotEntryView, SpotItem, SpotView, StringTable, ThemeSheet } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { Appearance, TokenValue } from "@waifucave/moss-plugin-sdk";
 import { STOCK_KEYS, spotInfo } from "@waifucave/moss-plugin-sdk";
@@ -24,6 +24,7 @@ import { builtClientUrl } from "./files";
 import { StringStore, stringTable } from "./strings";
 import { CORE_STRINGS } from "./core-strings";
 import { isSealedLookAllowed, SEALED_LOOKS, type SealedLook } from "@waifucave/moss-plugin-sdk";
+import { cardSentence } from "../../../../../packages/app-release/src/card-language";
 import { accessFieldPage, fieldPage, pairFieldPage, buttonPage, ownCardPage, placeholderPage, questionFieldPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
 import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
 import type { NextLevel } from "../card-extras";
@@ -69,9 +70,10 @@ export const MAX_PART_CHILDREN = 4096;
 const INSTANCE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 export const isInstanceId = (v: unknown): v is string => typeof v === "string" && INSTANCE_ID.test(v);
 
-/** A field's words: plain, or by language (the English ones). */
-const wordsOf = (v: unknown): string | undefined => {
-  const said = typeof v === "string" ? v : typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>).en : undefined;
+/** A field's words: plain, or by language (that language's, else its base's, else the English ones). */
+export const wordsOf = (v: unknown, lang = "en"): string | undefined => {
+  const by = typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  const said = typeof v === "string" ? v : by[lang] ?? by[lang.split("-")[0]!] ?? by.en;
   return typeof said === "string" && said.trim() !== "" ? displayText(said, 64) : undefined;
 };
 
@@ -90,6 +92,43 @@ const BOT_FROM_SHELL = new Set(["sidebar", "bar", "bot.side", "panel"]);
 
 /** How long a window keeps showing the old document while the new one draws. */
 export const DRAWN_WITHIN_MS = 5_000;
+
+/** Why a part has no page any more, in the log's own words. What ended a process Electron says of a window's own page alone (`exit`); of a frame inside
+ *  it, it says nothing (S9), so that line has what the app saw: that the process is not there any more, and how much memory it had a moment before. */
+export type PartEnd =
+  | { why: "ended"; memoryMb?: number; exit?: { reason: string; code: number } }
+  /** The app ended its process: the page in it answered nothing. */
+  | { why: "stopped" }
+  /** It never answered since it was loaded. */
+  | { why: "silent" }
+  /** The process is there, the page isn't: its frame was taken out, or shows another page. */
+  | { why: "left" };
+
+function endWords(end: PartEnd): string {
+  if (end.why === "stopped") return "it answered nothing, so its process was ended";
+  if (end.why === "silent") return "it never answered after its start";
+  if (end.why === "left") return "its page went, its process runs";
+  const exit = end.exit === undefined ? [] : [`${end.exit.reason}, exit code ${end.exit.code}`];
+  return ["its process ended", ...exit, ...(end.memoryMb === undefined ? [] : [`${end.memoryMb} MB a moment before`])].join("; ");
+}
+
+/** How often one of MOSS's own parts that stops is loaded again by itself; after that its place says so, with a button. */
+export const COMES_BACK = 3;
+/** A part that stayed up this long starts at the first try again. */
+export const STAYED_UP_MS = 10 * 60_000;
+/** How many looks in a row a page that was just loaded has to answer: then its start is over. */
+const STARTED_LOOKS = 3;
+
+/** One page that is still starting (`starting`): `load` is this load of it alone. */
+export interface Starting {
+  mount: string;
+  load: string;
+  layer: string;
+  windowId: number;
+  frame?: { processId: number; routingId: number; osPid?: number };
+  /** The process its last page ran in, for one that hasn't said a word yet. */
+  before?: number;
+}
 
 interface Mount {
   id: string;
@@ -129,11 +168,23 @@ interface Mount {
   drawing?: object;
   /** The engine its document was drawn with is gone, and another one answers. */
   outlived?: true;
+  /** How often it stopped without staying up in between, and when last. */
+  stops?: { n: number; at: number };
+  /** Its newest address went to its parent, whose frame loads it at once (a first one may wait until the part is drawn). */
+  sent?: true;
+  /** The looks at its start (`looked`): how many it answered, and how many it left unanswered since the last one it did. */
+  looks?: { answered: number; quiet: number };
+  /** The process its last document ran in. */
+  before?: number;
+  /** A window's page: how often it was loaded anew. */
+  loads?: number;
   /** Its hold is one whose work comes back by itself (`useHoldAwake(held, { survivesQuit: true })`): it keeps the frame awake
    *  but is nothing to ask about before a quit, a restart or a close. */
   heldSurvivesQuit?: true;
+  /** A copy of what it holds is on this environment (`kept`): it is asked about, but it isn't lost with the page. `older`: the copy is behind it, and what was done since is. */
+  heldKept?: true | "older";
   /** What its parent document was last told about that (`child-hold`): none, a hold to ask about, or only holds that survive a quit. */
-  heldTold?: "none" | "asks" | "survives";
+  heldTold?: "none" | "asks" | "older" | "kept" | "survives";
   /** Children by place (`placeOf`: the `<Spot>` instance, the spot, its key, the entry ref). */
   children: Map<string, string>;
   /** Placed by the moss layer with a session kind (`when.session`). */
@@ -164,6 +215,9 @@ export interface WindowInfo {
   render?: true;
   /** A session window (session-windows.ts): the session it is given to, handed to its `app.root` part as the `session` prop. */
   session?: string;
+  /** With `session`: one panel of it (`<plugin id>#<key>`) and nothing else, drawn out of sight for another of the person's devices
+   *  (`app.panel.open`); handed to the same part as `onlyPanel`. */
+  onlyPanel?: string;
 }
 
 export interface RuntimeOptions {
@@ -189,6 +243,10 @@ export interface RuntimeOptions {
   /** Which frames hold unsaved work changed (a frame held or let go, or one that held went away): the app's main process
    *  tells the engine the new count (`unsaved-report.ts`). Called after the change, with no argument: read `heldTitles()`. */
   onHoldChange?: () => void;
+  /** Work that was not saved went with a page that stopped: what each part that held it is called. */
+  onWorkLost?: (titles: string[]) => void;
+  /** One of MOSS's own surfaces or background parts keeps stopping: it has no place that could say so. */
+  onSurfaceStopped?: (windowId: number) => void;
   /** The system's language, until the user picks one in Settings. */
   systemLanguage?: string;
   /** The sealed frames' store (E-M3): the cards' own book, its mint and its serves. */
@@ -205,15 +263,16 @@ export const TRAY_LINES_PER_PLUGIN = 3;
 export const TRAY_LINES_MAX = 12;
 
 /** A surface to open (see `surfaceEntries`). */
-export interface SurfaceEntry { id: string; ref: string; pluginId: string; window: NonNullable<UiEntry["window"]>; floats: boolean; cards: boolean; stepsAside: boolean; tap: boolean; /** Its `when.setting`: the surface is opened only while its plugin's settings hold these values. */ setting?: Readonly<Record<string, unknown>> }
+export interface SurfaceEntry { id: string; ref: string; pluginId: string; /** What it is called, in the app's language. */ title: string; window: NonNullable<UiEntry["window"]>; floats: boolean; stepsAside: boolean; /** The person moves it (`window.moves`). */ moves: boolean; /** It shows only while MOSS or MOSS Code runs (`window.with`). */ withApps: boolean; tap: boolean; /** Its `when.setting`: the surface is opened only while its plugin's settings hold these values. */ setting?: Readonly<Record<string, unknown>>; /** Its `when.anySetting`: opened only while one of these is on. */ anySetting?: readonly string[] }
 /** A line a plugin adds to the tray menu (see `trayEntries`): `surface` is the ref of the surface it hides and shows. */
 export interface TrayEntry { ref: string; pluginId: string; /** Its plugin's name (a command's line says whose it is). */ pluginName: string; title: string; surface?: string; command?: string }
 
 /** Whether a surface's `when.setting` holds now (undefined: not known yet). */
-export function surfaceSettingHolds(want: Readonly<Record<string, unknown>> | undefined, have: ReadonlyMap<string, unknown> | undefined): boolean | undefined {
-  if (want === undefined) return true;
+export function surfaceSettingHolds(want: Readonly<Record<string, unknown>> | undefined, have: ReadonlyMap<string, unknown> | undefined, any?: readonly string[]): boolean | undefined {
+  if (want === undefined && any === undefined) return true;
   if (have === undefined) return undefined;
-  return Object.entries(want).every(([k, v]) => JSON.stringify(have.get(k) ?? null) === JSON.stringify(v ?? null));
+  if (any !== undefined && !any.some((k) => have.get(k) === true)) return false;
+  return Object.entries(want ?? {}).every(([k, v]) => JSON.stringify(have.get(k) ?? null) === JSON.stringify(v ?? null));
 }
 
 export class LayerError extends Error {
@@ -575,8 +634,8 @@ export class UiRuntime {
   // ----------------------------------------------------------------------------------------------
 
   /** A window's core root: `app.root` for the main window, one `app.surface` entry for a surface window. */
-  openWindow(windowId: number, input: { material: Material; surface?: { id: string; ref: string; spot?: "app.surface" | "app.background" }; render?: boolean; session?: string }): string {
-    this.windows.set(windowId, { material: input.material, frame: defaultFrameMetrics(this.opts.platform ?? "darwin"), narrow: false, ...(input.render === true ? { render: true as const } : {}), ...(input.session !== undefined && input.surface === undefined ? { session: input.session } : {}) });
+  openWindow(windowId: number, input: { material: Material; surface?: { id: string; ref: string; spot?: "app.surface" | "app.background" }; render?: boolean; session?: string; onlyPanel?: string }): string {
+    this.windows.set(windowId, { material: input.material, frame: defaultFrameMetrics(this.opts.platform ?? "darwin"), narrow: false, ...(input.render === true ? { render: true as const } : {}), ...(input.session !== undefined && input.surface === undefined ? { session: input.session, ...(input.onlyPanel !== undefined ? { onlyPanel: input.onlyPanel } : {}) } : {}) });
     const id = this.mountId();
     const m: Mount = {
       id,
@@ -603,8 +662,8 @@ export class UiRuntime {
   /** The props the core gives the part it mounts in a window's `app.root`: the session of a session window; none otherwise. */
   private rootProps(parent: Mount, spot: string): Record<string, unknown> {
     if (parent.kind !== "root" || spot !== "app.root") return {};
-    const session = this.windows.get(parent.windowId)?.session;
-    return session === undefined ? {} : { session };
+    const { session, onlyPanel } = this.windows.get(parent.windowId) ?? {};
+    return session === undefined ? {} : { session, ...(onlyPanel !== undefined ? { onlyPanel } : {}) };
   }
 
   /** The session a session window is given to (`openWindow`'s `session`); none for any other window. */
@@ -630,10 +689,64 @@ export class UiRuntime {
     if (!frame.url.startsWith("moss-core://app/") || (frame.parent !== undefined && frame.parent !== null)) throw new LayerError("not the core's root document");
     const root = [...this.mounts.values()].find((m) => m.kind === "root" && m.windowId === windowId);
     if (root === undefined) throw new LayerError("this window has no root");
-    if (root.frame !== undefined && root.frame.key !== frameKey(frame)) this.byFrame.delete(root.frame.key);
+    // It asks once for each load of it: a second time is a new page in the same window, and the parts the old one placed went with that. Each gets an
+    // address that can still be loaded before the new page asks what to show, so that nothing has to find them gone.
+    if (root.frame !== undefined) {
+      this.byFrame.delete(root.frame.key);
+      this.log(`layers: window ${windowId}'s page was loaded anew`);
+      this.workLost(root);
+      this.placedAnew(root);
+    }
     root.frame = { key: frameKey(frame), processId: frame.processId, routingId: frame.routingId, ...(frame.osPid !== undefined ? { osPid: frame.osPid } : {}) };
     this.byFrame.set(root.frame.key, root.id);
     return root;
+  }
+
+  /** A window's page is another one now, or is about to be: what the last one placed has no frame any more. */
+  private placedAnew(root: Mount): void {
+    delete root.looks;
+    root.loads = (root.loads ?? 0) + 1;
+    for (const id of root.children.values()) {
+      const m = this.mounts.get(id);
+      if (m?.kind === "frame" && m.tokenState !== "issued" && m.tokenState !== "asleep") this.reissue(m);
+    }
+  }
+
+  /** The process of a window's own page ended. True when the page is to be loaded again; false when it did that too often, and the person is asked. */
+  pageEnded(windowId: number, end: PartEnd): boolean {
+    const root = [...this.mounts.values()].find((m) => m.kind === "root" && m.windowId === windowId);
+    if (root === undefined) return false;
+    if (root.frame !== undefined) this.byFrame.delete(root.frame.key);
+    delete root.frame;
+    this.workLost(root);
+    this.placedAnew(root);
+    return this.comesBack(root, end);
+  }
+
+  /** A page is gone, and every page under it: what they held and had not saved is lost, but for a hold whose work comes back by itself (`survivesQuit`)
+   *  or has its copy (`kept`). Called before anything of them is let go. */
+  private workLost(m: Mount): void {
+    const held: Mount[] = [];
+    const under = (x: Mount): void => {
+      if (this.holdsUnsaved(x) && x.heldKept !== true) held.push(x);
+      for (const id of x.children.values()) { const child = this.mounts.get(id); if (child !== undefined) under(child); }
+    };
+    under(m);
+    if (held.length === 0) return;
+    this.log(`layers: unsaved work went with ${m.id} (${m.plugin?.id ?? "core"}): ${held.length} part(s)`);
+    this.opts.onWorkLost?.(held.map((x) => this.heldTitle(x)));
+  }
+
+  /** Counts a stop and says it in the log: which part, why, and what comes of it. */
+  private comesBack(m: Mount, end: PartEnd): boolean {
+    const at = this.now();
+    const n = m.stops !== undefined && at - m.stops.at < STAYED_UP_MS ? m.stops.n + 1 : 1;
+    m.stops = { n, at };
+    // A part MOSS doesn't ship says that it stopped, and waits: what it does at its start is its own.
+    const own = m.kind === "root" || m.plugin?.source === "bundled";
+    const again = own && n <= COMES_BACK;
+    this.log(`layers: ${m.id} (${m.plugin?.id ?? "core"}) in window ${m.windowId} stopped (${endWords(end)}): ${again ? `it is loaded again, ${n} of ${COMES_BACK}` : own ? `it stopped ${n} times, its place says so` : "its place says so"}`);
+    return again;
   }
 
   // ----------------------------------------------------------------------------------------------
@@ -766,6 +879,7 @@ export class UiRuntime {
     this.log(`layers: ${m.id} loads again (${why})`);
     this.opts.windowChanged?.(m.windowId, false, m.frame);
     if (parentDoc.kind === "root") this.post(m.id, { type: "leaving" });
+    m.sent = true;
     this.post(parentDoc.id, { type: "child-reload", child: m.id, url: this.frameUrl(m), ...this.frameFlags(m) });
     this.awaitDrawn(m, parentDoc);
   }
@@ -799,13 +913,14 @@ export class UiRuntime {
 
   /** A document served before a layer it now has to frame was installed: Chromium holds the frame's navigation to the
    *  document's own allowlist, so the document is loaded again (a fresh single-use token), and its parent swaps it in. */
-  private refreshDocument(doc: Mount, why = "to frame a layer installed after it was served", first = false): void {
+  private refreshDocument(doc: Mount, why = "to frame a layer installed after it was served", first = false, gone = false): void {
     if (doc.kind !== "frame" || doc.parent === undefined) return;
     const parent = this.mounts.get(doc.parent);
     const parentDoc = parent === undefined ? undefined : this.docOf(parent);
     if (parentDoc === undefined) return;
     if (parentDoc.kind === "root") this.post(doc.id, { type: "leaving" });
     const url = this.reissue(doc);
+    doc.sent = true;
     // The address is on its way: a load of the one it replaced that lands in the next second (the old document, still loading) must not
     // send it a second time, or the parent loads the same spent address twice and the second document can't bind (a window that "stopped
     // drawing" once the shell's frame did this: acceptance window-3 and plugin-app).
@@ -813,8 +928,8 @@ export class UiRuntime {
     this.log(`layers: ${doc.id} loads again ${why === "to frame a layer installed after it was served" ? why : `(${why})`}`);
     this.opts.windowChanged?.(doc.windowId, false, doc.frame);
     // The frame's flags go with it: a parent that builds the frame again (the core root) gives the new one the same `allow`.
-    this.post(parentDoc.id, { type: "child-reload", child: doc.id, url, ...this.frameFlags(doc), ...(first ? { first: true as const } : {}) });
-    this.awaitDrawn(doc, parentDoc);
+    this.post(parentDoc.id, { type: "child-reload", child: doc.id, url, ...this.frameFlags(doc), ...(first ? { first: true as const } : {}), ...(gone ? { gone: true as const } : {}) });
+    if (!gone) this.awaitDrawn(doc, parentDoc);
   }
 
   /** A window's root keeps the old document on the screen until the new one says it has drawn (`reportDrawn`), or until DRAWN_WITHIN_MS is over: then
@@ -985,13 +1100,13 @@ export class UiRuntime {
     const cell = resolveCell({ plugins: this.plugins, choices: this.choices, ctx: { os: this.opts.os, safeMode: this.safeModeValue }, tree: this.tree }, "sidebar.app");
     return cell.shown.flatMap((c) => {
       const f = this.entryFields(c.entry);
-      const title = wordsOf(f.title);
+      const title = wordsOf(f.title, this.language);
       return typeof f.opens === "string" && title !== undefined ? [{ id: f.opens, title, ...(typeof f.icon === "string" && f.icon.length <= 512 ? { icon: f.icon } : {}) }] : [];
     });
   }
 
   /** A spot the part declares, as its entries (lane B's `useSpotEntries`, lane G's ask): for a part that draws them
-   *  one at a time with `<Spot entry>` (the island's tabs, the pill's targets). In the spot's order; only the
+   *  one at a time with `<Spot entry>` (the pill's targets). In the spot's order; only the
    *  declaring part lists it. */
   entries(frame: FrameRef, mountId: string, spot: string, key?: string, bot?: string, session?: string): SpotEntryView[] {
     const doc = this.requireDoc(frame);
@@ -1169,7 +1284,7 @@ export class UiRuntime {
   private nameOf(m: Mount): string {
     if (m.spot === "app.root") return "MOSS Code";
     const entry = this.entryOf(m);
-    return (entry && wordsOf(this.entryFields(entry).title)) ?? wordsOf(m.plugin?.name) ?? "Plugin";
+    return (entry && wordsOf(this.entryFields(entry).title, this.language)) ?? wordsOf(m.plugin?.name, this.language) ?? "Plugin";
   }
 
   private item(m: Mount, parent: Mount): SpotItem {
@@ -1287,10 +1402,16 @@ export class UiRuntime {
     if (m.held === true) {
       delete m.held;
       delete m.heldSurvivesQuit;
+      delete m.heldKept;
       this.refreshHolds(m);
       this.opts.onHoldChange?.();
     }
-    if (m.frame !== undefined) this.byFrame.delete(m.frame.key);
+    delete m.sent;
+    delete m.looks;
+    if (m.frame !== undefined) {
+      this.byFrame.delete(m.frame.key);
+      if (m.frame.osPid !== undefined) m.before = m.frame.osPid;
+    }
     delete m.frame;
     if (m.token !== undefined) { this.byToken.delete(m.token); this.spend(m.token, m.id); }
     delete m.allowedLayers;
@@ -1330,14 +1451,19 @@ export class UiRuntime {
     return false;
   }
 
-  /** Whether a frame, or any frame placed under it, holds work to ask about before it goes (a hold without `survivesQuit`). */
-  private asksDeep(m: Mount): boolean {
-    if (m.held === true && m.heldSurvivesQuit !== true) return true;
+  /** Whether a frame, or any frame placed under it, holds work to ask about before it goes (a hold without `survivesQuit`). `unkept`: work with no copy only. */
+  private asksDeep(m: Mount, unkept = false): boolean {
+    if (m.held === true && m.heldSurvivesQuit !== true && !(unkept && m.heldKept === true)) return true;
     for (const id of m.children.values()) {
       const child = this.mounts.get(id);
-      if (child !== undefined && this.asksDeep(child)) return true;
+      if (child !== undefined && this.asksDeep(child, unkept)) return true;
     }
     return false;
+  }
+
+  /** Whether a frame, or any placed under it, has a copy of what it holds, however old. */
+  private copyDeep(m: Mount): boolean {
+    return m.heldKept !== undefined || [...m.children.values()].some((id) => { const child = this.mounts.get(id); return child !== undefined && this.copyDeep(child); });
   }
 
   /** Whether somebody is typing in a frame's document, or in one under it: those go with it. */
@@ -1376,12 +1502,12 @@ export class UiRuntime {
         this.post(doc.id, { type: "respot" });
       }
       const held = this.heldDeep(doc);
-      const now = !held ? "none" : this.asksDeep(doc) ? "asks" : "survives";
+      const now = !held ? "none" : this.asksDeep(doc, true) ? (this.copyDeep(doc) ? "older" : "asks") : this.asksDeep(doc) ? "kept" : "survives";
       if ((doc.heldTold ?? "none") !== now) {
         doc.heldTold = now;
         const parent = this.mounts.get(doc.parent);
         const parentDoc = parent === undefined ? undefined : this.docOf(parent);
-        if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-hold", child: doc.id, held, ...(now === "survives" ? { survivesQuit: true as const } : {}) });
+        if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-hold", child: doc.id, held, ...(now === "survives" ? { survivesQuit: true as const } : now === "kept" ? { kept: true as const } : now === "older" ? { kept: "older" as const } : {}) });
       }
       at = this.mounts.get(doc.parent);
     }
@@ -1391,28 +1517,48 @@ export class UiRuntime {
    *  what Quit says it would lose. One per frame, in no set order. A hold whose work comes back by itself (`survivesQuit`) is
    *  not in it: nothing is lost. */
   heldTitles(): string[] {
-    const out: string[] = [];
-    for (const m of this.mounts.values()) {
-      if (m.kind !== "frame" || m.held !== true || m.heldSurvivesQuit === true) continue;
-      const entry = this.plugins.find((p) => p.id === m.plugin?.id)?.entries.find((e) => e.id === m.entryId);
-      out.push(String((entry && this.entryFields(entry).title) ?? m.plugin?.name ?? ""));
-    }
-    return out;
+    return [...this.mounts.values()].filter((m) => this.holdsUnsaved(m)).map((m) => this.heldTitle(m));
+  }
+
+  /** Whether a part in this window holds unsaved work now. */
+  windowHolds(windowId: number): boolean {
+    return [...this.mounts.values()].some((m) => m.windowId === windowId && this.holdsUnsaved(m));
+  }
+
+  /** Which panels those are: two of one title are two. */
+  heldPanelIds(): string[] {
+    return [...this.mounts.entries()].filter(([, m]) => this.holdsUnsaved(m)).map(([id]) => id);
+  }
+
+  /** Those of them whose work has its copy: it comes back when the part is opened again. */
+  keptTitles(): string[] {
+    return [...this.mounts.values()].filter((m) => this.holdsUnsaved(m) && m.heldKept === true).map((m) => this.heldTitle(m));
+  }
+
+  private holdsUnsaved(m: Mount): boolean {
+    return m.kind === "frame" && m.held === true && m.heldSurvivesQuit !== true;
+  }
+
+  private heldTitle(m: Mount): string {
+    const entry = this.plugins.find((p) => p.id === m.plugin?.id)?.entries.find((e) => e.id === m.entryId);
+    return String((entry && this.entryFields(entry).title) ?? m.plugin?.name ?? "");
   }
 
   /** A frame holds itself awake (it has unsaved work) or lets go: its parent is told, and it isn't put to sleep meanwhile.
    *  `survivesQuit`: the work comes back by itself, so the hold keeps the frame awake but is nothing to ask about before a
    *  quit, a restart or a close. The frame is the caller's own document, never a child it names: no frame holds another's. */
-  holdAwake(frame: FrameRef, held: boolean, survivesQuit = false): void {
+  holdAwake(frame: FrameRef, held: boolean, survivesQuit = false, kept: boolean | "older" = false): void {
     const doc = this.requireDoc(frame);
     if (doc.kind !== "frame" || doc.parent === undefined) return;
-    const survives = held && survivesQuit;
-    if ((doc.held === true) === held && (doc.heldSurvivesQuit === true) === survives) return;
+    const survives = held && survivesQuit, copied = held && !survives && kept !== false ? kept : undefined;
+    if ((doc.held === true) === held && (doc.heldSurvivesQuit === true) === survives && doc.heldKept === copied) return;
     const wasHeld = doc.held === true;
     if (held) doc.held = true;
     else delete doc.held;
     if (survives) doc.heldSurvivesQuit = true;
     else delete doc.heldSurvivesQuit;
+    if (copied !== undefined) doc.heldKept = copied;
+    else delete doc.heldKept;
     this.refreshHolds(doc);
     this.opts.onHoldChange?.();
     // A change that came while it held (a plugin's new client) is taken now.
@@ -1443,12 +1589,11 @@ export class UiRuntime {
   }
 
   // ----------------------------------------------------------------------------------------------
-  // Surfaces (the island, the pill: `app.surface` entries with a `window`)
+  // Surfaces (the pill: `app.surface` entries with a `window`)
   // ----------------------------------------------------------------------------------------------
 
   /** The surfaces to open: every `app.surface` entry with a `window` that may run now. Its id is the surface's. What it may do is
-   *  what its plugin's capabilities say, never its id: `floats` (`overlay`: above everything, on every Space, any size) and
-   *  `cards` (`window.cards` with `approvals` and `approvals.all`: it draws the pending cards while the main window is not in front). */
+   *  what its plugin's capabilities say, never its id: `floats` (`overlay`: above everything, on every Space, any size). */
   surfaceEntries(): SurfaceEntry[] {
     const out: SurfaceEntry[] = [];
     for (const p of this.plugins) {
@@ -1459,12 +1604,14 @@ export class UiRuntime {
         if (os !== undefined && !os.includes(this.opts.os)) continue;
         const caps = p.capabilities;
         out.push({
-          id: e.id, ref: entryRef(e), pluginId: p.id, window: e.window,
+          id: e.id, ref: entryRef(e), pluginId: p.id, title: String(this.entryFields(e).title ?? p.name ?? p.id), window: e.window,
           floats: caps.has("overlay"),
-          cards: e.window.cards === true && caps.has("approvals") && caps.has("approvals.all"),
           stepsAside: e.window.front === "steps-aside",
           tap: e.window.summon?.includes("tap") === true,
+          moves: e.window.moves === true,
+          withApps: e.window.with === "apps",
           ...(e.when?.setting !== undefined ? { setting: e.when.setting } : {}),
+          ...(e.when?.anySetting !== undefined ? { anySetting: e.when.anySetting } : {}),
         });
       }
     }
@@ -1691,6 +1838,14 @@ export class UiRuntime {
     }
   }
 
+  /** Whether a card is the person's own (what they started): MOSS's own part may place its whole page (`own`) in the window, so it needs no window. */
+  personsOwn?: (cardId: string) => boolean;
+
+  /** The whole page of a card (every field, its boxes, its Review and its buttons) goes to MOSS's own part alone, and only for what the person started. */
+  #wholePageFor(part: Mount, cardId: string): void {
+    if (!isOwn(part.plugin) || this.personsOwn?.(cardId) !== true) throw new LayerError("a card's whole page is MOSS's own to place, for what the person started");
+  }
+
   /** Opens the app's own page for a card (index.ts's fallback window), for a part's Review control. */
   onCardPage?: (cardId: string) => Promise<boolean>;
 
@@ -1705,10 +1860,6 @@ export class UiRuntime {
     if (!reviewable(card)) return false;
     return (await this.onCardPage?.(cardId)) ?? false;
   }
-
-  /** Whether a surface that draws the cards (`window.cards`) may be given this card's frames now: only for a card the engine's
-   *  router placed on the island (lane RT, §3.5). */
-  cardSurfaceMayDraw?: (cardId: string) => boolean;
 
   /** Whether a plugin may place a card's sealed frames: any card with `approvals.all`, else a card the core says is its own
    *  (`ownedBy`, by top-level id: the card a call to its own tool raised, or its moved bot's), as the core tells it of them. */
@@ -1753,6 +1904,7 @@ export class UiRuntime {
     const card = this.sealed.get(cardId);
     if (card === undefined) return undefined;
     if (!this.#mayPlace(part.plugin, card)) throw new LayerError("placing a sealed frame takes a card of this plugin's own tools, or the approvals.all capability");
+    if (element === "own") this.#wholePageFor(part, cardId);
     if (element.startsWith("field:") && !this.hasField(card, element.slice("field:".length), part)) return "";
     const tokens: Record<string, TokenValue> = {};
     for (const [name, value] of Object.entries(part.tokens)) if (name.startsWith("card.")) tokens[name] = value;
@@ -1781,6 +1933,9 @@ export class UiRuntime {
    *  the row says what its press does. */
   readonly nextLevels = new Map<string, NextLevel>();
 
+  /** What an "always" would keep, in the window's language. */
+  private alwaysIn(card: Parameters<typeof this.alwaysOf>[0]): string | undefined { const always = this.alwaysOf(card); return always === undefined ? undefined : cardSentence(always, this.language); }
+
   /** What the agent said a card's step is for, in its own words, by card (read from its call just before the line's frame is asked for). */
   readonly steps = new Map<string, string>();
 
@@ -1789,14 +1944,15 @@ export class UiRuntime {
     if (this.sealed === undefined) throw new LayerError("the sealed frames aren't there");
     const card = this.sealed.get(cardId);
     if (card === undefined) return undefined;
+    if (element === "own") this.#wholePageFor(part, cardId);
     // A card is its own plugin's to place (the core sends a plugin only those, and this holds the rule where the frame is made): a
     // plugin with `approvals.all` places any card, every other plugin the cards its `ownedBy` names (a call to its own tool, in any
     // session or bot's turn; its moved bot's). Any other card (a core tool's, a plugin's OK, a change from Settings) is
     // `approvals.all`'s alone.
     if (!this.#mayPlace(part.plugin, card)) throw new LayerError("placing a sealed frame takes a card of this plugin's own tools, or the approvals.all capability");
-    // One place at a time: a surface that declares `window.cards` is given no frame of a card the router placed elsewhere ("not
-    // yet": it asks again when it shows the card).
-    if (part.plugin.capabilities.has("approvals.all") && this.#surfaceEntryOf(part)?.window?.cards === true && this.cardSurfaceMayDraw?.(cardId) === false) return undefined;
+    // A surface that declares `window.cards` (it stood in for the windows while none was in front) is given none: a card shows in the
+    // apps' windows (the owner, 2026-12-30). The field stays accepted, so its plugin runs on.
+    if (this.#surfaceEntryOf(part)?.window?.cards === true) return undefined;
     // A field the card lacks draws nothing: the part's holder stays empty and takes no room.
     if (element.startsWith("field:") && !this.hasField(card, element.slice("field:".length), part)) return "";
     // A glyph only on the button it fits (✓ approves, ✕ denies, ↗ opens a link); any other pairing is the label.
@@ -1809,7 +1965,7 @@ export class UiRuntime {
     // The card tokens go in alone (§5.5): the part's resolved ones, clipped to `card.*` names.
     const tokens: Record<string, TokenValue> = {};
     for (const [name, value] of Object.entries(part.tokens)) if (name.startsWith("card.")) tokens[name] = value;
-    // What the part resolved for this card itself (the island's own tokens, say) goes over the part's: style in, nothing out.
+    // What the part resolved for this card itself (the pill's own tokens, say) goes over the part's: style in, nothing out.
     // Only from a plugin with `approvals.all` (it shows every card, and its OK card says so): the sealed page keeps its own text
     // from going clear (`readable()`), and the sealed words are what the user decides by.
     if (given !== undefined && part.plugin?.capabilities.has("approvals.all")) for (const [name, value] of Object.entries(given)) if (name.startsWith("card.")) tokens[name] = value;
@@ -1884,9 +2040,9 @@ export class UiRuntime {
       return always === undefined ? undefined : summaryFieldPage({ language: this.language, cardId: card.id, token, field: "always", always, tokens });
     }
     // Whether an app may be used: the icon, the question and its note in the one frame a part places for what a card says.
-    const access = element === "field:summary" || element === "own" ? (isUnlockCard(card) ? shortAccessCardOf(card) : accessCardOf(card)) : undefined;
+    const access = element === "field:summary" || element === "own" ? (isUnlockCard(card) || isQuestionCard(card) ? shortAccessCardOf(card) : accessCardOf(card)) : undefined;
     const icon = access === undefined ? undefined : this.appIcons.of(card);
-    if (access !== undefined && element === "field:summary") return accessFieldPage({ cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
+    if (access !== undefined && element === "field:summary") return accessFieldPage({ language: this.language, cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
     if (element === "field:step") {
       const summary = this.summaryOf(card);
       return summary?.step === undefined ? undefined : summaryFieldPage({ language: this.language, cardId: card.id, token, field: "step", summary, tokens });
@@ -1894,32 +2050,33 @@ export class UiRuntime {
     if (element === "field:summary" || element === "field:preview") {
       const summary = this.summaryOf(card);
       const sentence = summary === undefined && element === "field:summary" ? this.sentenceOf(card) : undefined;
-      if (sentence !== undefined) return questionFieldPage({ cardId: card.id, token, ask: sentence, who: card.bot !== undefined ? this.botName?.(card.bot) ?? card.bot : "", tokens });
+      if (sentence !== undefined) return questionFieldPage({ language: this.language, cardId: card.id, token, ask: sentence, who: card.bot !== undefined ? this.botName?.(card.bot) ?? card.bot : "", tokens });
       if (summary === undefined || (element === "field:preview" && summary.preview === undefined)) return undefined;
       return summaryFieldPage({ language: this.language, cardId: card.id, token, field: element === "field:summary" ? "summary" : "preview", summary, tokens });
     }
     if (element === "field:what") {
       // A device's add card: the words block with the device's name and kind, in the one frame a part places for what the card says.
-      const pair = pairFieldPage({ cardId: card.id, token, fields: card.fields, tokens });
+      const pair = pairFieldPage({ language: this.language, cardId: card.id, token, fields: card.fields, tokens });
       if (pair !== undefined) return pair;
     }
     if (element.startsWith("field:")) {
       const value = card.fields[element.slice("field:".length)];
       if (value === undefined || typeof value !== "object") return undefined;
-      return fieldPage({ cardId: card.id, token, field: element.slice("field:".length), tokens, value: value as { type: "text"; text: string }, // Every card but a tool's asks with its title (a tool's asks in `summary`, and its title only names it).
+      return fieldPage({ language: this.language, kind: card.kind, cardId: card.id, token, field: element.slice("field:".length), tokens, value: value as { type: "text"; text: string }, // Every card but a tool's asks with its title (a tool's asks in `summary`, and its title only names it).
         ...(card.kind !== "tool" && card.kind !== "agent-permission" ? { titled: true } : {}) });
     }
     if (element.startsWith("button:")) {
       const option = card.options.find((o) => o.id === element.slice("button:".length));
       if (option === undefined) return undefined;
+      const asIs = isQuestionButton(card, option.id);
       const review = option.kind === "approve" && ((card.children?.length ?? 0) > 0 || this.sealed?.unlocks.fieldOf(card.id) !== undefined);
-      return buttonPage({ language: this.language, cardId: card.id, token, option: option.id, label: review ? REVIEW_IN_MOSS_TEXT : look === "next" ? this.nextLevels.get(card.id)?.label ?? labelOf(option.label) : onceOf(labelOf(option.label), look, option), kind: option.kind,
-        ...(look === "row" ? { says: this.alwaysOf(card)?.replace(/^Always: *(.)/, (_, c: string) => c.toUpperCase()) } : look === "next" ? { says: this.nextLevels.get(card.id)?.says } : {}), ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) ? { secondary: true } : {}), tokens });
+      return buttonPage({ language: this.language, cardId: card.id, token, option: option.id, ...(asIs ? { asIs } : {}), label: asIs ? labelOf(option.label) : review ? REVIEW_IN_MOSS_TEXT : look === "next" ? this.nextLevels.get(card.id)?.label ?? labelOf(option.label) : onceOf(labelOf(option.label), look, option), kind: option.kind,
+        ...(look === "row" ? { says: this.alwaysIn(card)?.replace(/^Always: *(.)/, (_, c: string) => c.toUpperCase()) } : look === "next" ? { says: this.nextLevels.get(card.id)?.says } : {}), ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) || (isQuestionCard(card) && option.kind === "approve") ? { secondary: true } : {}), tokens });
     }
     if (element === "own") {
       const summary = this.summaryOf(card);
       const always = this.alwaysOf(card), unlock = this.sealed?.unlocks.fieldOf(card.id);
-      return ownCardPage({ language: this.language, cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: this.sealed?.childrenOf(card) ?? card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(unlock !== undefined ? { unlock } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
+      return ownCardPage({ language: this.language, kind: card.kind, cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: this.sealed?.childrenOf(card) ?? card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(unlock !== undefined ? { unlock } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
     }
     return undefined;
   }
@@ -1928,30 +2085,77 @@ export class UiRuntime {
   // Crashes (S9: Electron 45 raises nothing when a subframe's renderer is killed; the census finds it)
   // ----------------------------------------------------------------------------------------------
 
-  /** Marks every frame whose process is gone, and tells the document that placed it. Returns the mounts found. */
-  census(alive: (frame: { processId: number; routingId: number; osPid?: number }) => boolean): string[] {
+  /** Finds every frame whose page is gone (`alive` says false, or why), and has it loaded again or its place say so (`lost`). Returns the mounts found. */
+  census(alive: (frame: { processId: number; routingId: number; osPid?: number }) => boolean | PartEnd): string[] {
     const gone: string[] = [];
     for (const m of this.mounts.values()) {
       if (m.kind !== "frame" || m.frame === undefined || m.tokenState !== "bound") continue;
-      if (alive(m.frame)) continue;
+      const look = alive(m.frame);
+      if (look === true) continue;
       gone.push(m.id);
-      this.opts.onGone?.(m.id);
-      m.tokenState = "gone";
-      delete m.typing;
-      this.byFrame.delete(m.frame.key);
-      for (const id of [...m.children.values()]) this.drop(id);
-      m.children.clear();
-      if (m.held === true) {
-        delete m.held;
-        delete m.heldSurvivesQuit;
-        this.refreshHolds(m);
-        this.opts.onHoldChange?.();
-      }
-      const parentDoc = m.parent === undefined ? undefined : this.docOf(this.mounts.get(m.parent)!);
-      if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-gone", child: m.id, reason: "its layer stopped" });
+      this.lost(m, look === false ? { why: "ended" } : look);
     }
-    if (gone.length > 0) this.log(`layers: ${gone.length} frame(s) lost their process: ${gone.join(", ")}`);
     return gone;
+  }
+
+  /** A part has no page any more. One of MOSS's own gets a fresh address, sent to the document that placed it as any load again is; what the person
+   *  wrote in it is with the window (`useKept`) and the app. One that keeps stopping, and any other plugin's, is told to that document as gone:
+   *  its place says so, with a button that loads it. */
+  private lost(m: Mount, end: PartEnd): void {
+    this.workLost(m);
+    if (this.comesBack(m, end)) return this.refreshDocument(m, "its page is gone", false, true);
+    this.opts.onGone?.(m.id);
+    m.tokenState = "gone";
+    delete m.typing;
+    if (m.frame !== undefined) this.byFrame.delete(m.frame.key);
+    delete m.frame;
+    for (const id of [...m.children.values()]) this.drop(id);
+    m.children.clear();
+    if (m.held === true) {
+      delete m.held;
+      delete m.heldSurvivesQuit;
+      delete m.heldKept;
+      this.refreshHolds(m);
+      this.opts.onHoldChange?.();
+    }
+    const parentDoc = m.parent === undefined ? undefined : this.docOf(this.mounts.get(m.parent)!);
+    if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-gone", child: m.id, reason: "its layer stopped" });
+    if (parentDoc?.kind === "root" && parentDoc.surfaceRef !== undefined && m.plugin?.source === "bundled") this.opts.onSurfaceStopped?.(m.windowId);
+  }
+
+  /** This load of a page, and no other of the same place. */
+  private loadOf(m: Mount): string {
+    return m.token ?? String(m.loads ?? 0);
+  }
+
+  /** The windows' own pages and those of MOSS's own parts that were loaded and whose start isn't over: each is asked at every look whether it answers. One
+   *  that holds work to ask about, or a page under it, is left alone. */
+  starting(): Starting[] {
+    const out: Starting[] = [];
+    for (const m of this.mounts.values()) {
+      if ((m.looks?.answered ?? 0) >= STARTED_LOOKS || this.isRenderWindow(m.windowId) || this.asksDeep(m)) continue;
+      if (m.kind !== "root") {
+        if (m.kind !== "frame" || m.plugin?.source !== "bundled") continue;
+        if (m.tokenState !== "served" && m.tokenState !== "bound" && !(m.tokenState === "issued" && m.sent === true)) continue;
+      }
+      out.push({ mount: m.id, load: this.loadOf(m), layer: m.layer, windowId: m.windowId, ...(m.frame !== undefined ? { frame: m.frame } : {}), ...(m.before !== undefined ? { before: m.before } : {}) });
+    }
+    return out;
+  }
+
+  /** What a look at a starting page found. True when it has now left `quiet` looks in a row unanswered. */
+  looked(p: Pick<Starting, "mount" | "load">, answered: boolean, quiet: number): boolean {
+    const m = this.mounts.get(p.mount);
+    if (m === undefined || this.loadOf(m) !== p.load) return false;
+    const had = m.looks ?? { answered: 0, quiet: 0 };
+    m.looks = answered ? { answered: had.answered + 1, quiet: 0 } : { answered: 0, quiet: had.quiet + 1 };
+    return m.looks.quiet >= quiet;
+  }
+
+  /** A page that never answered after its start: loaded again, or its place says so, as one whose process is gone. */
+  silent(p: Pick<Starting, "mount" | "load">): void {
+    const m = this.mounts.get(p.mount);
+    if (m?.kind === "frame" && m.token === p.load) this.lost(m, { why: "silent" });
   }
 
   /** Every bound document: for the census and for messages to all of them. */

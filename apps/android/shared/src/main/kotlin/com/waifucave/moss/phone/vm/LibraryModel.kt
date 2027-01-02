@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.model.EnvironmentRefused
 import com.waifucave.moss.phone.model.FileAt
 import com.waifucave.moss.phone.model.LibraryAsk
 import com.waifucave.moss.phone.model.LibraryItem
@@ -31,7 +32,10 @@ class LibraryModel(private val client: EngineClient) {
     /** The one the person is asked about before it is deleted. */
     var deleting by mutableStateOf<LibraryItem?>(null)
     private var next: String? = null
-    private var paging = false
+    /** The list whose next page is on its way: another list's doesn't wait for it. */
+    private var paging: LibraryAsk? = null
+    /** The next page was asked for and didn't come. Nothing on the page asks for it again, so the next reading of the list does. */
+    private var missed = false
 
     /** What the list shown was asked for. */
     private var of: LibraryAsk? = null
@@ -39,43 +43,66 @@ class LibraryModel(private val client: EngineClient) {
     private val gone = mutableSetOf<String>()
 
     /** Reads the list, and again as long as the page is open: soon while the environment is still looking, else for what is made meanwhile. */
-    suspend fun follow() { while (true) delay(if (load()) AGAIN_ASKING_MS else AGAIN_OPEN_MS) }
+    suspend fun follow() {
+        if (client is com.waifucave.moss.phone.demo.DemoEngineClient) { load(); return }
+        while (true) delay(if (load()) AGAIN_ASKING_MS else AGAIN_OPEN_MS)
+    }
     /** Whether the environment is still looking. */
     suspend fun load(): Boolean {
         val asked = ask
         val page = try { client.library(asked.copy(words = asked.words.trim()), null) } catch (e: CancellationException) { throw e } catch (_: Exception) {
             if (asked != ask) return false
-            if (of != asked) { items = emptyList(); next = null; of = asked }
+            if (of != asked) { items = emptyList(); next = null; of = asked; missed = false }
             failed = true; loaded = true
             return false
         }
         if (asked != ask) return false
-        val first = page.items.filter { it.id !in gone }
-        if (of != asked || items.size <= PAGE) { items = first; next = page.next } else {
-            // What was scrolled to stays under them, after the last one both know.
-            val known = items.withIndex().associate { (n, i) -> i.id to n }; val new = first.map { it.id }.toSet()
-            items = first + items.drop(first.lastOrNull { it.id in known }?.let { known.getValue(it.id) + 1 } ?: PAGE).filter { it.id !in new }
+        // A later failure leaves the fresh prefix and its cursor together. A concurrent search or scroll wins.
+        val before = items
+        val depth = if (of == asked) (before.size + PAGE - 1) / PAGE else 1
+        val fresh = page.items.toMutableList()
+        var last = page
+        var partial = false
+        if (depth > 1 && last.asking) return true
+        for (index in 1 until depth) {
+            val cursor = last.next ?: break
+            val later = try { client.library(asked.copy(words = asked.words.trim()), cursor) }
+                catch (e: CancellationException) { throw e } catch (_: Exception) {
+                    if (ask != asked || items !== before) return false
+                    partial = true
+                    break
+                }
+            last = later
+            if (ask != asked || items !== before) return false
+            if (last.asking || last.next == cursor) return true
+            fresh.addAll(last.items)
         }
-        of = asked; failed = false; loaded = !(items.isEmpty() && page.asking)
+        if (of != asked || last.next == null) missed = false
+        if (partial) missed = true
+        items = fresh.filter { it.id !in gone }.distinctBy { it.id }
+        next = last.next
+        of = asked; failed = partial; loaded = !(items.isEmpty() && page.asking)
         readSpace()
         val unknown = items.mapNotNull { it.kept.firstOrNull() }.filter { it !in kept.states }
         if (unknown.isNotEmpty()) kept.ask(unknown)
+        if (!partial && missed && ask == asked) items.lastOrNull()?.let { more(it) }
         return page.asking
     }
     private suspend fun readSpace() { try { space = client.librarySpace() } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
 
     /** The last one shown came into view. */
     suspend fun more(after: LibraryItem) {
-        val from = next
-        if (after.id != items.lastOrNull()?.id || from == null || paging || of != ask) return
-        paging = true
+        val from = next; val asked = ask
+        if (after.id != items.lastOrNull()?.id || from == null || paging == asked || of != asked) return
+        paging = asked; missed = false
         try {
-            val asked = ask; val page = client.library(asked.copy(words = asked.words.trim()), from)
-            if (asked != ask || next != from || of != asked) return
+            val page = client.library(asked.copy(words = asked.words.trim()), from)
+            if (asked != ask || of != asked) return
+            if (next != from) { missed = true; return }
             val have = gone + items.map { it.id }; val new = page.items.filter { it.id !in have }
-            items = items + new; next = page.next
+            items = items + new; next = page.next; failed = false
             kept.ask(new.mapNotNull { it.kept.firstOrNull() })
-        } catch (e: CancellationException) { throw e } catch (_: Exception) {} finally { paging = false }
+        } catch (e: CancellationException) { if (asked == ask) missed = true; throw e } catch (_: Exception) { if (asked == ask && of == asked && next == from) { missed = true; failed = true } } finally { if (paging == asked) paging = null }
     }
     suspend fun open(item: LibraryItem): File? = kept.fetch(key(item), item.kept.isNotEmpty(), item.name, FileAt.Library(item.id))
     /** The small pictures of its files, asked for once each as their row comes into view. */
@@ -90,7 +117,9 @@ class LibraryModel(private val client: EngineClient) {
     fun key(item: LibraryItem) = item.kept.firstOrNull() ?: item.id
     suspend fun delete(item: LibraryItem) {
         error = null
-        try { client.removeFromLibrary(item.kept) } catch (e: CancellationException) { throw e } catch (_: Exception) { error = "It wasn't deleted. Try again."; return }
+        try { withContext(kotlinx.coroutines.NonCancellable) { client.removeFromLibrary(item.kept) } }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { error = (e as? EnvironmentRefused)?.words ?: "It wasn't deleted. Try again."; return }
         item.kept.forEach(kept::stop)
         withContext(kept.io) { item.kept.forEach { kept.fetched?.drop(it) } }
         gone += item.id

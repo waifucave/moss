@@ -10,7 +10,7 @@ export const marks = (item: string | undefined, id: string) =>
   ({ "data-item": id, ...(item === id ? { "data-marked": true, "aria-current": true } : {}) }) as const;
 
 /** `stacked`: the control goes on its own line under the label and detail, the row's full width (a list of options too long to sit beside them). */
-export function Row({ label, detail, detailMark, help, mark, stacked, wraps, icon, children }: { label: string; /** A picture before the words (an app's icon). */ icon?: ReactNode; detail?: string; detailMark?: { [k: `data-${string}`]: true }; /** What is useful but not needed to choose: behind the question mark beside the label. */ help?: string; mark?: ReturnType<typeof marks>; stacked?: boolean; /** A choice too long for a narrow window: a list under its label there. */ wraps?: boolean; children: ReactNode }) {
+export function Row({ label, detail, detailMark, help, mark, stacked, wraps, icon, failed, children }: { label: string; /** Why a change wasn't kept, under the name. */ failed?: ReactNode; /** A picture before the words (an app's icon). */ icon?: ReactNode; detail?: string; detailMark?: { [k: `data-${string}`]: true } | { role: "status" }; /** What is useful but not needed to choose: behind the question mark beside the label. */ help?: string; mark?: ReturnType<typeof marks>; stacked?: boolean; /** A choice too long for a narrow window: a list under its label there. */ wraps?: boolean; children: ReactNode }) {
   const id = useId();
   return (
     <div className={stacked ? "cl-settings__row cl-settings__row--stacked" : wraps ? "cl-settings__row cl-settings__row--wraps" : "cl-settings__row"} role="group" aria-labelledby={id} {...mark}>
@@ -21,6 +21,7 @@ export function Row({ label, detail, detailMark, help, mark, stacked, wraps, ico
           {help && <HelpMark text={help} />}
         </span>
         {detail && <span className="cl-settings__detail" {...detailMark}>{detail}</span>}
+        {failed}
       </div>
       <div className="cl-settings__control">{children}</div>
     </div>
@@ -81,7 +82,7 @@ export function moveAmong(e: KeyboardEvent<HTMLElement>): void {
 
 /** A choice drawn in the page as buttons (never a native menu: a gated setting goes on the press of the option itself, not on the
  *  pick in a popup, which is not a press in this page). `wrap` lets a long list (the theme plugins) wrap and scroll in the page. */
-export function Choice<T extends string>({ label, value, options, labels, onChange, path, wrap, list, disabled, requested }: { label: string; value: T; options: readonly T[]; labels: Record<T, string>; onChange: (value: T) => void; path?: string; wrap?: boolean; /** One option a line: for long labels, which never wrap mid-choice. */ list?: boolean; disabled?: boolean; requested?: string | undefined }) {
+export function Choice<T extends string>({ label, value, options, labels, onChange, path, wrap, list, disabled, requested }: { label: string; value: T; options: readonly T[]; labels: Record<T, ReactNode>; onChange: (value: T) => void; path?: string; wrap?: boolean; /** One option a line: for long labels, which never wrap mid-choice. */ list?: boolean; disabled?: boolean; requested?: string | undefined }) {
   const save = useSave(path);
   return (
     <span className="cl-settings__control">

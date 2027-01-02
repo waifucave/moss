@@ -177,7 +177,7 @@ export function sameOpencodeStats(a: OpencodeStats, b: OpencodeStats): boolean {
   return true;
 }
 
-export type OpencodeFailure = "no-json" | "exited" | "timeout" | "spawn-failed" | "too-large" | "not-installed";
+export type OpencodeFailure = "no-json" | "exited" | "timeout" | "spawn-failed" | "too-large" | "not-opened" | "not-installed";
 
 /** One `opencode stats` run through the program the manifest names (`api.outside.run`). The days are the process's local
  *  days (`TZ` is not set by the door), the same zone every day here is counted in. */

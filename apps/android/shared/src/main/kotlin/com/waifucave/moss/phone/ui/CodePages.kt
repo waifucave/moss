@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -45,7 +46,7 @@ private enum class StartSheet { Place, Browse, Model, Environment, Level, Confir
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, client: EngineClient, open: () -> Unit, start: () -> Unit, openUnsent: () -> Unit,
-                      pending: Boolean, starting: Boolean, newProject: () -> Unit, noted: () -> Unit = {}) {
+                      pending: Boolean, starting: Boolean, newProject: () -> Unit, noted: () -> Unit = {}, resume: (SessionRow) -> Unit = {}) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf(false) }
@@ -68,7 +69,7 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
             title = {},
             navigationIcon = { PanelButton(open) },
-            actions = { RoundButton(MossIcon.PeopleAdd.vector, phoneText("New project"), onClick = newProject) })
+            actions = { if (LocalDemoExamples.current == null) RoundButton(MossIcon.PeopleAdd.vector, phoneText("New project"), onClick = newProject) })
     }, bottomBar = {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = LocalTabSpace.current)
             .dismissOnDown { focusManager.clearFocus() }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -85,7 +86,14 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
                         textAlign = if (editing) TextAlign.Start else TextAlign.Center)
                     BasicTextField(box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, enabled = !starting && !model.starting,
                         textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(codeAccent()), maxLines = 5,
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { editing = it.isFocused }.testTag("new-prompt"))
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { editing = it.isFocused }.onPreviewKeyEvent { event ->
+                            val k = event.nativeKeyEvent
+                            val does = BoxKey.of(k, PhoneKeys.attached(k), box.value.composition != null, working = false) ?: return@onPreviewKeyEvent false
+                            if (k.action != android.view.KeyEvent.ACTION_DOWN || k.repeatCount != 0) return@onPreviewKeyEvent true
+                            if (does == BoxKey.line) { dictation.off(); box.value = box.value.let { v -> androidx.compose.ui.text.input.TextFieldValue(v.text.replaceRange(v.selection.min, v.selection.max, "\n"), androidx.compose.ui.text.TextRange(v.selection.min + 1)) } }
+                            else if (model.prompt.isNotBlank() && !starting && !pending && model.canStart) { dictation.off(); start() }
+                            true
+                        }.testTag("new-prompt"))
                 }
             // As much room at the start as the microphone has at the end: the resting words stay in the middle.
             }, plus = { Spacer(Modifier.width(if (editing || model.prompt.isNotEmpty()) 10.dp else 44.dp)) }, trailing = {
@@ -107,6 +115,13 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
                     PersonalShard(null, 64.dp, working = starting || (editing && model.prompt.isNotEmpty()))
                     Text(if (model.chat) chatGreeting(LocalNow.current?.let { 19 } ?: java.time.LocalTime.now().hour) else phoneText("What shall we work on?"),
                         style = MossType.name, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("start-words"))
+                    sessions.privates.lastOrNull()?.let { chat ->
+                        OutlinedButton({ resume(chat) }, Modifier.heightIn(min = 48.dp).testTag("resume-private")) { Text(phoneText("Resume private chat"), color = c.text) }
+                    }
+                    if (sessions.privateGone) {
+                        Text(phoneText("Your private chat was deleted: this phone was disconnected for more than a minute."), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("private-gone"))
+                        TextButton({ sessions.saidGone() }) { Text(phoneText("OK")) }
+                    }
                 }
             }
         }
@@ -168,7 +183,7 @@ private fun StartSheets(model: NewSessionModel, sessions: SessionsListModel, cli
                 }
             }
             SheetSection(phoneText("Folders")) {
-                SheetRow(if (model.cloning != null) phoneText("Clone progress") else phoneText("Browse folders and repositories"),
+                if (LocalDemoExamples.current == null) SheetRow(if (model.cloning != null) phoneText("Clone progress") else phoneText("Browse folders and repositories"),
                     model.worktree?.let { phoneText("New worktree from ") + (it.base ?: phoneText("current commit")) }, false, "start-browse", MossIcon.FolderOpen.vector) { show(StartSheet.Browse) }
                 model.folders.forEach { path ->
                     SheetRow(path, null, !model.chat && model.folder == path, "start-folder", MossIcon.Folder.vector) {
@@ -469,7 +484,7 @@ private fun SessionCanvas(graph: CanvasGraph, browser: CodeBrowserState, directo
                     Row(Modifier.fillMaxSize().then(if (row != null) Modifier.clickable { pick(row) } else Modifier)
                         .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (row == null) {
-                            BotFace(block.title, block.bot?.face, block.bot?.state?.faceMood ?: FaceMood.idle, 34.dp)
+                            block.bot?.let { BotPicture(it, it.state?.faceMood ?: FaceMood.idle, 34.dp) } ?: BotFace(block.title, null, FaceMood.idle, 34.dp)
                             Spacer(Modifier.width(10.dp))
                         }
                         Column(Modifier.weight(1f)) {

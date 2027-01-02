@@ -1,44 +1,5 @@
-/* The usage plugin's styles: the island's Usage tab (on the island's tokens, `--moss-island-*`) and the Usage section
-   of Settings (on the app's, `--moss-color-*`). Every colour is a token with the base theme's value as its fallback;
+/* The usage plugin's styles: the Usage section of Settings (on the app's tokens, `--moss-color-*`). Every colour is a token with the base theme's value as its fallback;
    status colours always come with words. */
-
-/* ---- The island's Usage tab ---------------------------------------------------------------------------------- */
-
-.clv-usage-bar {
-  position: relative;
-  height: 4px;
-  margin: 3px 0 1px;
-  border-radius: 2px;
-  background: var(--moss-island-option, #FFFFFF1F);
-  overflow: hidden;
-}
-
-.clv-usage-bar > span {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 2px;
-  background: var(--moss-island-working, #F2F2F2);
-}
-
-.clv-usage-bar[data-level="near"] > span {
-  background: var(--moss-island-attention, #FFC747);
-}
-
-.clv-usage-bar[data-level="high"] > span,
-.clv-usage-bar[data-level="out"] > span {
-  background: var(--moss-island-danger, #FF6B70);
-}
-
-/* A stale reading's bar is muted, whatever its level: its words say how old it is. */
-.clv-row[data-quiet="true"] .clv-usage-bar > span {
-  background: var(--moss-island-muted, #8B8B8B);
-}
-
-.clv-usage-plan {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
 
 /* ---- The Usage section of Settings --------------------------------------------------------------------------- */
 
@@ -205,8 +166,12 @@
 
 .cl-usage__table td:first-child {
   max-width: 220px;
+}
+
+.cl-usage__table td:first-child > span {
+  display: block;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
 }
 
 .cl-usage__table tr[data-own] td {
@@ -214,6 +179,24 @@
 }
 .cl-usage__table tr[data-own] td:first-child {
   padding-left: 16px;
+}
+/* Whose figure an amount is, where the column holds both kinds. */
+.cl-usage__basis {
+  display: block;
+  color: var(--moss-color-text-muted, #6B6B6B);
+  font-size: var(--moss-font-size-label, 13px);
+}
+/* How fast a model answers, over the whole width under its own row. */
+.cl-usage__table tr[data-speed] td {
+  max-width: none;
+  padding-top: 0;
+  border-top: 0;
+  color: var(--moss-color-text-muted, #6B6B6B);
+  font-size: var(--moss-font-size-label, 13px);
+  white-space: normal;
+}
+.cl-usage__table tr:has(+ tr[data-speed]) td {
+  padding-bottom: 2px;
 }
 .cl-usage__table th + th,
 .cl-usage__table td + td {
@@ -373,6 +356,16 @@
 
 [data-code-settings] .cl-usage__table td {
   height: 40px;
+}
+
+[data-code-settings] .cl-usage__table tr:has(+ tr[data-speed]) td {
+  height: auto;
+  padding-top: 10px;
+}
+
+[data-code-settings] .cl-usage__table tr[data-speed] td {
+  height: auto;
+  padding-bottom: var(--moss-space-m, 12px);
 }
 
 [data-code-settings] section > .cl-usage__subhead:first-child:not(.cl-usage__chart > *) {

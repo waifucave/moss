@@ -50,9 +50,9 @@ function world(phones: PairedPhone[] = PHONES) {
     grants: () => ["devices.read"],
   });
   const host = new DurableSessionHost({ home, clock, approvals, warn: () => {} });
-  const previews: { kind: string; text?: string; title?: string }[] = [];
+  const previews: { kind: string; text?: string; title?: string; failed?: true }[] = [];
   const phone: { standing: PhoneStanding } = { standing: "ready" };
-  const notices = new CoreNotices({ host, sink: service, phone: (update, text, title) => previews.push({ kind: update.kind, text, ...(title === undefined ? {} : { title }) }), standing: () => phone.standing, now: () => clock.now() });
+  const notices = new CoreNotices({ host, sink: service, phone: (update, text, { title }) => previews.push({ kind: update.kind, text, ...(title === undefined ? {} : { title }), ...(update.failed === true ? { failed: true } : {}) }), standing: () => phone.standing, now: () => clock.now() });
   cleanups.push(() => { notices.close(); service.close(); rmSync(home, { recursive: true, force: true }); });
   const open = (spec: SessionSpec) => { const driver = new FakeSessionDriver(); host.open(spec, driver); return driver; };
   const user = (id: string, text = "go") => host.sendUser(id, { text, device: "phone0000000000000", sentAt: clock.now(), clientMessageId: `m-${text}-${clock.now()}` });
@@ -75,6 +75,36 @@ const CODING: SessionSpec = { id: "s_code", kind: "coding", computer: "Studio", 
 const QUESTION = { type: "question_asked", callId: "q1", questions: [{ question: "Which folder?", header: "Folder", options: [{ label: "a" }, { label: "b" }], multiSelect: false }] };
 
 describe("a coding session's pushes go to the MOSS Code phones", () => {
+  test("cards of two bots and a session keep their order and separate counts when stopped or answered", async () => {
+    const w = world();
+    w.open(CODING);
+    for (const bot of ["luna", "nova"]) w.open({ id: `b_${bot}`, kind: "bot", bot, computer: "Studio" });
+    const ids = ["b_luna", "s_code", "b_nova", "b_luna", "s_code", "b_nova"];
+    const results = ids.map((session) => w.approvals.request({
+      session, kind: "tool", origin: "user", computers: ["Studio"], effect: "delete", fields: {},
+      ...(session.startsWith("b_") ? { bot: session.slice(2) } : {}),
+    }));
+    await w.settle();
+    const counts = () => ids.slice(0, 3).map((id) => w.host.get(id)?.needsYou?.cards);
+    const cards = w.approvals.cards();
+    expect(cards.map((c) => c.session)).toEqual(ids);
+    expect(counts()).toEqual([2, 2, 2]);
+    const card = cards[3]!;
+    const answer = { optionId: card.options.find((o) => o.kind === "deny")!.id, hash: card.hash,
+      proof: { via: "sealed-frame" as const, frame: w.approvals.frameChannel(card.id)!, input: "click" as const, at: w.clock.now() } };
+    expect(await w.approvals.answer(card.id, answer, { role: "app" })).toBe("accepted");
+    expect(await w.approvals.answer(card.id, answer, { role: "app" })).toBe("already-answered");
+    await w.settle();
+    expect(counts()).toEqual([1, 2, 2]);
+    await w.host.stop("s_code");
+    await w.settle();
+    expect(counts()).toEqual([1, 0, 2]);
+    for (const id of ["b_luna", "b_nova"]) w.approvals.withdrawSession(id);
+    await w.settle();
+    expect(counts()).toEqual([0, 0, 0]);
+    expect((await Promise.all(results)).map((r) => r.by)).toEqual(["withdrawn", "cancelled", "withdrawn", "card", "cancelled", "withdrawn"]);
+  });
+
   test("a card raised for it, and then a question", async () => {
     const w = world();
     const d = w.open(CODING);
@@ -167,6 +197,21 @@ describe("a coding session's pushes go to the MOSS Code phones", () => {
     expect(w.heard.map((u) => u.kind)).toEqual(["agent-finished", "agent-finished"]);
   });
 
+  test("one that fails is told however soon, with that it failed and which session; a bot that can't answer the person says so to their phone alone", async () => {
+    const w = world(), code = w.open({ ...CODING, title: "Panel host split" }), luna = w.open({ id: "b_luna", kind: "bot", bot: "luna", computer: "Studio" });
+    await w.user("s_code");
+    await w.settle();
+    code.end({ reason: "failed", failure: "error", text: "no key" });
+    await w.settle();
+    expect(w.heard.map((u) => [u.kind, u.failed])).toEqual([["agent-finished", true]]);
+    await w.user("b_luna");
+    await w.settle();
+    luna.end({ reason: "failed", failure: "error", text: "no key" });
+    await w.settle();
+    expect(w.heard).toHaveLength(1);
+    expect(w.previews).toEqual([{ kind: "agent-finished", text: undefined, title: "Panel host split", failed: true }, { kind: "message", text: undefined, failed: true }]);
+  });
+
   test("nothing for progress: tool calls, text, a status change or a note", async () => {
     const w = world();
     const d = w.open(CODING);
@@ -195,6 +240,44 @@ describe("a coding session's pushes go to the MOSS Code phones", () => {
     d.emit({ ...QUESTION, callId: "q3" });
     await w.settle();
     expect(w.heard.at(-1)?.unseen).toBe(1);
+  });
+});
+
+describe("a question an agent leaves as its turn ends (`WrapUp`)", () => {
+  const leave = async (w: ReturnType<typeof world>, d: ReturnType<ReturnType<typeof world>["open"]>, card: { recap: string; ask?: string }, ran = FINISH_MIN_MS, end?: Parameters<typeof d.end>[0]) => {
+    await w.user("s_code", `turn ${w.clock.now()}`);
+    await w.settle();
+    w.clock.advance(ran);
+    w.host.leaveClosing("s_code", card);
+    d.end(end ?? { text: "done" });
+    await w.settle();
+  };
+
+  test("it is told once, as a question, and the end of that turn isn't told beside it; without a question the end is, as ever", async () => {
+    const w = world();
+    const d = w.open(CODING);
+    await leave(w, d, { recap: "Done.", ask: "Publish it?" });
+    expect(w.heard.map((u) => u.kind)).toEqual(["question"]);
+    expect(w.notices.waiting()).toEqual([{ kind: "question", session: "s_code", sessionKind: "coding" }]);
+    await leave(w, d, { recap: "Done." });
+    expect(w.heard.map((u) => u.kind)).toEqual(["question", "agent-finished"]);
+  });
+
+  test("the person's answer clears it; a turn that failed is told as failed; what the agent just notified of isn't told again", async () => {
+    const w = world();
+    const d = w.open(CODING);
+    await leave(w, d, { recap: "Done.", ask: "Publish it?" }, 1_000);
+    expect(w.heard.map((u) => u.kind)).toEqual(["question"]);
+    await leave(w, d, { recap: "Done.", ask: "And now?" }, 1_000, { reason: "failed" });
+    expect(w.cleared.length).toBeGreaterThan(0);
+    expect(w.heard.map((u) => u.kind)).toEqual(["question", "agent-finished"]);
+    await w.user("s_code", "again");
+    await w.settle();
+    w.notices.say("s_code", "It is ready for you to look at.");
+    w.host.leaveClosing("s_code", { recap: "Ready.", ask: "Publish it?" });
+    d.end({ text: "done" });
+    await w.settle();
+    expect(w.heard.map((u) => u.kind)).toEqual(["question", "agent-finished", "message"]);
   });
 });
 

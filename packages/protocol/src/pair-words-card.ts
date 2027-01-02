@@ -3,7 +3,7 @@
 // only from the card's own `what` text, on the sealed page the engine's card opens; no field, event or result carries them anywhere else.
 // Pure and shared by both apps' pages (each draws it in its own `.own` card), so the two read the same.
 import { ADD_CARD_ROW_LABELS, addCardWordsOf } from "./devices";
-import { sealedEscape } from "./visible-text";
+import { cutText, sealedEscape } from "./visible-text";
 
 /** The question over the words (the phone's own: "Do these four words match the ones on <device>?"). The other device's name is drawn in an
  *  element of its own (isolated for direction, escaped as a name), so nothing in a name can close or continue the engine's sentence. */
@@ -41,17 +41,19 @@ export function pairCardOf(fields: Readonly<Record<string, unknown>>): { words: 
 }
 
 /** The words' block: `escape` is the page's one text rule (`sealedEscape`) and `esc` its HTML escape. */
-export function pairWordsHtml(input: { words: readonly string[]; device: PairDevice; escape: (text: string, name?: boolean) => string; esc: (text: string) => string }): string {
-  const { escape, esc } = input;
+export function pairWordsHtml(input: { words: readonly string[]; device: PairDevice; escape: (text: string, name?: boolean) => string; esc: (text: string) => string; /** The words around them in the window's language. */ word?: (text: string) => string }): string {
+  const { escape, esc, word = (t: string) => t } = input;
   const text = (t: string): string => esc(escape(t));
   const name = (t: string): string => `<bdi>${esc(escape(t, true))}</bdi>`;
   const words = input.words.map((w, i) => `<li class="pair-word"><span class="pair-n" aria-hidden="true">${i + 1}</span><span class="pair-w">${text(w)}</span></li>`).join("");
-  const joins = input.device.joins === undefined ? "" : `<p class="pair-joins">${esc(PAIR_JOINS_TEXT)} ${name(input.device.joins)}</p>`;
+  const joins = input.device.joins === undefined ? "" : `<p class="pair-joins">${esc(word(PAIR_JOINS_TEXT))} ${name(input.device.joins)}</p>`;
+  // One sentence for whoever translates it, with the name wherever that language puts it.
+  const [lead = "", tail = ""] = word(`${PAIR_ASK_LEAD}{name}${PAIR_ASK_TAIL}`).split("{name}");
   return `<section class="pair" data-pair="words">
-<p class="pair-ask">${esc(PAIR_ASK_LEAD)}<span class="pair-name">${name(input.device.name)}</span>${esc(PAIR_ASK_TAIL)}</p>
+<p class="pair-ask">${esc(lead)}<span class="pair-name">${name(input.device.name)}</span>${esc(tail)}</p>
 <p class="pair-device"><span class="pair-kind">${text(input.device.kind)}</span></p>
-<ol class="pair-words" aria-label="The four words">${words}</ol>
-<p class="pair-note">${esc(PAIR_NOTE_TEXT)}</p>
+<ol class="pair-words" aria-label="${esc(word("The four words"))}">${words}</ol>
+<p class="pair-note">${esc(word(PAIR_NOTE_TEXT))}</p>
 ${joins}
 </section>`;
 }
@@ -76,6 +78,6 @@ export const PAIR_WORDS_CSS = `
 export function pairJoinNotice(fields: Readonly<Record<string, unknown>>, words?: (name: string) => { title: string; body: string }): { title: string; body: string } | undefined {
   const pair = pairCardOf(fields);
   if (pair === undefined) return undefined;
-  const name = sealedEscape(pair.device.name.slice(0, 63), true);
+  const name = sealedEscape(cutText(pair.device.name, 63), true);
   return words?.(name) ?? { title: `${name} wants to join`, body: "Compare the words: open MOSS to answer." };
 }

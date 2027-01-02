@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.pill.sendFailed": "Message not sent.",
     "moss.pill.name": "Dispatch pill",
     "moss.pill.label": "Message {name}",
     "moss.pill.placeholder": "Message {name}",

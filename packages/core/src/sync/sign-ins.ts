@@ -279,6 +279,13 @@ export class SignInRoles {
     return [...this.#roles.keys()].sort();
   }
 
+  /** The sign-ins this computer renewed under an id it had before (devices/new-key.ts) are its own under `self`; not the ones `except` names. */
+  renamed(former: readonly string[], self: string, except: (id: string) => boolean): void {
+    let changed = false;
+    for (const [id, r] of this.#roles) if (former.includes(r.refresher) && !except(id)) { this.#roles.set(id, { ...r, refresher: self }); changed = true; }
+    if (changed) this.#save();
+  }
+
   #save(): void {
     const roles = Object.fromEntries([...this.#roles].sort(([a], [b]) => (a < b ? -1 : 1)));
     writeJsonAtomic(this.#file, { v: 1, roles }, { mode: 0o600 });

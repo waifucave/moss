@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Card, Level, TurnOrigin } from "@waifucave/moss-protocol";
+import { Card, personsCard, type Level, type TurnOrigin } from "@waifucave/moss-protocol";
 import { MossApprovalBroker, RESOLVED_KEEP_MS, UNRESOLVED_PATHS_REASON, type MossApprovalRequest } from "../../src/approvals/broker";
-import { botApprovalCheck, botToolRequest, effectOf, isBuiltinTool, resolveSessionPath, ruleKeyOf } from "../../src/approvals/bot-check";
+import { CODE_MAX, botApprovalCheck, botToolRequest, effectOf, isBuiltinTool, resolveSessionPath, ruleKeyOf } from "../../src/approvals/bot-check";
 import { fileRuleStore, savedRulesPath } from "../../src/approvals/rule-store";
 import { looksCredentialBearing, plainOf, ruleDisplay, ruleKeyHash, shownCode } from "../../src/approvals/strings";
 import type { Clock } from "../../src/contracts/clock";
@@ -13,7 +13,13 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { ApprovalRequest, Reviewer } from "../../src/contracts/approval-broker";
 import type { BotSessionContext } from "../../src/bots/service";
 import { MossFence } from "../../src/fence/fence";
+import { EngineCardRouter } from "../../src/surfaces/card-router";
+import { routeBrokerCards } from "../../src/surfaces/routing";
 import { brokerCardOpener } from "../../src/devices/rpc";
+import { beganByOther, conversationWish, underWish } from "../../src/approvals/wanted-by";
+import { cardMetaOf } from "../../src/contracts/approval-broker";
+import { noInternetCard } from "../../src/local-model/card";
+import { connectCard } from "../../src/registry/ok-cards";
 
 // B's suite: every rule of the contract, against the real broker.
 runApprovalBrokerConformance((opts) => new MossApprovalBroker(opts));
@@ -202,6 +208,22 @@ describe("the real broker's saved rules and records", () => {
     expect(events).toEqual([]);
   });
 
+  test("an immediate decline leaves no card at the router or in a later listener's list", async () => {
+    const clock = clockAt(), b = new MossApprovalBroker({ clock, levels: () => "ask" });
+    const first = answerNext(b, "deny");
+    const router = new EngineCardRouter({ clock, hostLive: true });
+    const off = routeBrokerCards(b, router);
+    const events: string[] = [];
+    b.watch((e) => events.push(e.type));
+    expect(await b.request(bash())).toMatchObject({ allowed: false, by: "card" });
+    const card = await first;
+    expect(b.get(card.id)?.outcome).toBe("denied");
+    expect([b.cards().length, router.list().length]).toEqual([0, 0]);
+    expect(events).toEqual(["requested", "resolved"]);
+    off();
+    b.close();
+  });
+
   test("resolved cards stay readable for a day, then go", async () => {
     const clock = clockAt();
     const b = new MossApprovalBroker({ clock });
@@ -284,6 +306,23 @@ describe("a bot's tool calls through the broker", () => {
     expect(resolveSessionPath("a.md", scratch, homedir())).toBe(join(scratch, "a.md"));
   });
 
+  test("long commands and edits with emoji stay readable on every card", async () => {
+    const b = new MossApprovalBroker({ clock: clockAt(), levels: () => "ask" });
+    const command = "echo " + "旅".repeat(193) + "🍵" + " مرحبا".repeat(700);
+    const edit = { file_path: "plan.txt", old_string: "tea", new_string: "" };
+    const start = JSON.stringify(edit, null, 2).lastIndexOf('"');
+    edit.new_string = "旅".repeat(CODE_MAX - start - 1) + "🍵 次";
+    for (const [tool, input] of [["Bash", { command }], ["Edit", edit]] as const) {
+      const shown = answerNext(b, "deny");
+      expect(await b.request(botToolRequest(ctx, "user", tool, input))).toMatchObject({ allowed: false, by: "card" });
+      const card = await shown;
+      expect([tool, Card.safeParse(card).success]).toEqual([tool, true]);
+      if (tool === "Bash") expect(card.fields.command).toEqual({ type: "code", language: "sh", code: command });
+      else expect(card.fields.detail).toMatchObject({ code: expect.stringContaining("more characters not shown here") });
+    }
+    b.close();
+  });
+
   test("the card: table strings in text, everything a model or plugin chose in code, hiding characters out", () => {
     const r = botToolRequest(ctx, "user", "Edit", { file_path: "a\u202E.ts", old_string: "x", new_string: "y" });
     expect(r).toMatchObject({ kind: "tool", session: "s1", bot: "luna", computers: ["Studio"], effect: "edit", paths: [join(scratch, "a\u202E.ts")], ruleKey: `builtin:Edit(${join(scratch, "a\u202E.ts")})` });
@@ -357,6 +396,22 @@ describe("a bot's tool calls through the broker", () => {
 });
 
 describe("the broker's close (INT, #292 review: the daemon closes it first at the stop)", () => {
+  test("shutting down during review leaves no late card and tells both callers it was cancelled", async () => {
+    let finish!: (v: "unavailable") => void;
+    const review = new Promise<"unavailable">((resolve) => { finish = resolve; });
+    const b = new MossApprovalBroker({ clock: clockAt(), levels: () => "ask-risky", reviewer: () => review });
+    const events: string[] = [];
+    b.watch((e) => events.push(e.type));
+    const requested = b.request(bash()), decision = b.decideOnly(bash());
+    await Bun.sleep(0);
+    b.close();
+    finish("unavailable");
+    await Bun.sleep(0);
+    expect(events).toEqual([]);
+    expect(b.cards()).toEqual([]);
+    for (const result of await Promise.all([requested, decision])) expect(result).toEqual({ allowed: false, by: "cancelled" });
+  });
+
   test("an open card is cancelled, and a request after the close is refused without a card", async () => {
     const b = new MossApprovalBroker({ clock: clockAt(), levels: () => "ask" });
     const pending = b.request(bash());
@@ -473,5 +528,44 @@ describe("brokerCardOpener (INT, #353's nit)", () => {
     expect((b.get(a.card!)!.card.fields["title"] as { text: string }).text).toBe("A");
     expect((b.get(z.card!)!.card.fields["title"] as { text: string }).text).toBe("Z");
     b.close();
+  });
+});
+
+describe("a card about MOSS says when somebody else than the person wanted it, and so where it shows", () => {
+  const cards = async (ask: (b: MossApprovalBroker) => void) => {
+    const b = new MossApprovalBroker({ clock: clockAt() });
+    b.setNotHis((session) => session === "b_night");
+    ask(b);
+    for (let n = 0; n < 50 && b.cards().length < 1; n++) await new Promise((r) => setTimeout(r, 1));
+    return b.cards().map((c) => ({ wantedByOther: c.wantedByOther, meta: cardMetaOf(c).wantedByOther, persons: personsCard(c), waits: c.expiresAt === null, parsed: Card.parse(c).wantedByOther }));
+  };
+  const theirs = [{ wantedByOther: true as const, meta: true as const, persons: false, waits: true, parsed: true as const }], persons = [{ wantedByOther: undefined, meta: undefined, persons: true, waits: true, parsed: undefined }];
+  const connector = connectCard({ row: "connector:x", name: "X", does: "use X", before: "You sign in at X next.", more: "X" }, undefined);
+
+  test("no internet, met by a routine's turn: that conversation's; met by the person's own message: theirs", async () => {
+    expect(await cards((b) => void b.request(noInternetCard("b_night", "luna")))).toEqual(theirs);
+    expect(await cards((b) => void b.request(noInternetCard("b_day", "luna")))).toEqual(persons);
+  });
+
+  test("a connector a bot offers by itself, or a plugin its settings tool turns on in a routine: the bot's; in the person's own turn, or with nobody's wish: theirs", async () => {
+    expect(await cards((b) => void b.request({ ...connector, session: "b_night", bot: "luna" }))).toEqual(theirs);
+    expect(await cards((b) => void underWish({ by: "The routine Morning", wantedByOther: true }, () => b.request(connector)))).toEqual(theirs);
+    expect(await cards((b) => void underWish({ by: "The bot Luna", asked: true }, () => b.request(connector)))).toEqual(persons);
+    expect(await cards((b) => void b.request(connector))).toEqual(persons);
+  });
+
+  test("a plugin a bot proposes: its own in a routine or a report, also where the card names no conversation; the person's when their message is what it works on", async () => {
+    const host = (turn: string | undefined, theirMessageWaits = false) => ({ get: () => ({ bot: "luna" }), userWaits: () => theirMessageWaits, turnOrigin: () => turn, waiting: () => 0 });
+    const proposed = (h: ReturnType<typeof host>) => cards((b) => void underWish(conversationWish(h, "b_luna", "The bot Luna", { why: "It reads the calendar" }), () => b.request(connector)));
+    expect(connector.session).toBeUndefined();
+    for (const turn of ["routine", "bot", "task-notification"]) expect([turn, await proposed(host(turn))]).toEqual([turn, theirs]);
+    expect(await proposed(host("user"))).toEqual(persons);
+    expect(await proposed(host("routine", true))).toEqual(persons);
+  });
+
+  test("who began what a session does now: the turn that runs or waits, and never one with a message of the person's in it", () => {
+    const host = (origin: string | undefined, waiting = 0, his = false) => ({ turnOrigin: () => origin, waiting: () => waiting, userWaits: () => his });
+    expect([host("routine"), host("bot"), host(undefined, 1)].map((h) => beganByOther(h, "s"))).toEqual([true, true, true]);
+    expect([host("user"), host(undefined), host("routine", 0, true), host(undefined, 2, true)].map((h) => beganByOther(h, "s"))).toEqual([false, false, false, false]);
   });
 });

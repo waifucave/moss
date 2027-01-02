@@ -34,7 +34,7 @@ struct AskBot: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let (name, outcome) = try await PhoneAsk.ask(bot?.item, words, client: PhoneDoors.shared.client,
-                                                     wake: UIApplication.shared.applicationState != .active)
+                                                     wake: UIApplication.shared.applicationState != .active, agreed: PhoneAsk.agreed)
         let said = outcome.words(name)
         return .result(value: said, dialog: "\(said)")
     }

@@ -301,6 +301,28 @@ describe("the synced plugin list on the record stream", () => {
     await waitFor("scope back on B", () => b.opened.registry.get("luna")!.scope === "both");
   });
 
+  test("plugin.setPlace is the person's for a plugin with a server on a device, read on its page, and synced; null goes back to the manifest's", async () => {
+    const server = { mcpServers: { cards: { type: "stdio", command: "bin/run.sh" } } };
+    const { a, b } = await twoWithLuna(tree("luna", { contributes: server, engines: { moss: `^${PLUGIN_API_VERSION}` } }, [{ path: "bin/run.sh", data: "#!/bin/sh\necho hi\n", mode: 0o755 }]));
+    await installOn(a, "luna", false);
+    await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined);
+    const place = async (m: typeof a.m) => ((await m["plugin.get"]!({ id: "luna" }, APP)) as { plugin: { place?: string } }).plugin.place;
+    expect(await place(a.m)).toBe("attached");
+    expect(await Promise.resolve(a.m["plugin.setPlace"]!({ id: "luna", place: "home" }, BOT)).then(() => "applied", () => "refused")).toBe("refused");
+    expect(await a.m["plugin.setPlace"]!({ id: "luna", place: "home" }, APP)).toEqual({ applied: true });
+    await waitFor("the place on B", () => b.opened.registry.get("luna")!.placeChoice === "home");
+    expect([await place(a.m), await place(b.m)]).toEqual(["home", "home"]);
+    await a.m["plugin.setPlace"]!({ id: "luna", place: null }, APP);
+    await waitFor("the place back on B", () => b.opened.registry.get("luna")!.placeChoice === undefined);
+    expect(await place(b.m)).toBe("attached");
+  });
+
+  test("plugin.setPlace is refused for a plugin with no server on a device", async () => {
+    const { a } = await twoWithLuna();
+    await installOn(a, "luna");
+    expect(await Promise.resolve(a.m["plugin.setPlace"]!({ id: "luna", place: "home" }, APP)).then(() => "applied", (e: Error) => e.message)).not.toBe("applied");
+  });
+
   test("plugin.setComputers is served for the user only and synced; B ticks its server only once B's own OK is given", async () => {
     const server = { mcpServers: { cards: { type: "stdio", command: "bin/run.sh" } } };
     const { a, b } = await twoWithLuna(tree("luna", { contributes: server, engines: { moss: `^${PLUGIN_API_VERSION}` } }, [{ path: "bin/run.sh", data: "#!/bin/sh\necho hi\n", mode: 0o755 }]));

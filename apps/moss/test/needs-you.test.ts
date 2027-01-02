@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { bringWindowForward, needsYouShown, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/needs-you";
+import { bringWindowForward, cardNotice, CardNotices, cardOver, needsYouShown, OwnChangeNotifier, systemId, takeLeft, type ClickableWindow, type OwnChangeNotification } from "../src/main/needs-you";
 
 const ON = { needsYou: true, agentDone: true, sounds: true };
 const JOIN_NOTICE = { title: "Pixel wants to join", body: "Compare the words: open MOSS to answer." };
@@ -84,7 +84,7 @@ describe("MOSS never raises, restores, focuses or opens its window when a card a
     expect(w.calls).toEqual([]);
     expect(h.openCalls()).toBe(0);
     expect(h.shown.map((s) => s.payload)).toEqual([{ ...JOIN_NOTICE, silent: true }]);
-    expect(h.logs).toEqual(["card: card_h1 (a change the person made) left the window as it was; notification shown"]);
+    expect(h.logs).toEqual(["card: card_h1 left the window as it was; notification shown"]);
   });
 
   test("(2) window minimized + card arrives: no show/restore/focus/open call, one silent notification", async () => {
@@ -94,7 +94,7 @@ describe("MOSS never raises, restores, focuses or opens its window when a card a
     expect(w.calls).toEqual([]);
     expect(h.openCalls()).toBe(0);
     expect(h.shown.map((s) => s.payload)).toEqual([{ ...JOIN_NOTICE, silent: true }]);
-    expect(h.logs).toEqual(["card: card_m1 (a change the person made) left the window as it was; notification shown"]);
+    expect(h.logs).toEqual(["card: card_m1 left the window as it was; notification shown"]);
   });
 
   test("window behind another app + card arrives: no show/restore/focus/open call, one silent notification; non-join card uses needs-you wording", async () => {
@@ -156,7 +156,7 @@ describe("MOSS never raises, restores, focuses or opens its window when a card a
     expect(w.calls).toEqual([]);
     expect(h.openCalls()).toBe(0);
     expect(h.shown).toEqual([]);
-    expect(h.logs).toEqual(["card: card_hl1 (a change the person made) left the window as it was; notification not shown (headless)"]);
+    expect(h.logs).toEqual(["card: card_hl1 left the window as it was; notification not shown (headless)"]);
   });
 
   test("needsYou switched off or notifications unsupported: leaves window as it is and logs truthfully", async () => {
@@ -165,20 +165,48 @@ describe("MOSS never raises, restores, focuses or opens its window when a card a
     expect(await hOff.notifier.notify({ id: "card_off", notice: JOIN_NOTICE })).toBe(false);
     expect(w1.calls).toEqual([]);
     expect(hOff.shown).toEqual([]);
-    expect(hOff.logs).toEqual(["card: card_off (a change the person made) left the window as it was; notification not shown (switched off)"]);
+    expect(hOff.logs).toEqual(["card: card_off left the window as it was; notification not shown (switched off)"]);
 
     const w2 = fakeWindow({ visible: false, minimized: false, focused: false });
     const hNo = harness({ window: w2, supported: false });
     expect(await hNo.notifier.notify({ id: "card_no", notice: JOIN_NOTICE })).toBe(false);
     expect(w2.calls).toEqual([]);
     expect(hNo.shown).toEqual([]);
-    expect(hNo.logs).toEqual(["card: card_no (a change the person made) left the window as it was; notification not shown (no notifications)"]);
+    expect(hNo.logs).toEqual(["card: card_no left the window as it was; notification not shown (no notifications)"]);
   });
 
   test("main's onOwnChange handler routes through OwnChangeNotifier and never raises the window itself", () => {
     const src = readFileSync(join(import.meta.dir, "..", "src", "main", "index.ts"), "utf8");
     expect(src).toContain("new OwnChangeNotifier(");
     expect(src).not.toContain("brought the window forward");
-    expect(src).not.toContain("(a change the person made) opens the window");
+    expect(src).not.toContain("opens the window for a card");
   });
+});
+
+test("a card's notification: said again it takes the older one's place; it goes with its card, and the others stay to be pressed", () => {
+  const closed: string[] = [];
+  const n = (name: string) => ({ close: () => void closed.push(name) });
+  const notices = new CardNotices<{ close(): void }>();
+  for (let i = 0; i < 50; i++) notices.show(`card_${i}`, n(`${i}`));
+  expect(closed).toEqual([]);
+  notices.show("card_1", n("1 again"));
+  expect(closed).toEqual(["1"]);
+  notices.settle((card) => card !== "card_1" && card !== "card_7");
+  expect(closed.sort()).toEqual(["1", "1 again", "7"]);
+  notices.settle((card) => card !== "card_7");
+  expect(closed).toHaveLength(3);
+});
+
+test("a notification an earlier run of the app left is taken away once its card waits for nothing; this run's and the others stay", async () => {
+  const listed = ["card:one#earlier.1", "card:two#earlier.2", "code:s_a#earlier.3", "somebody else's", systemId(cardNotice("one"))].map((id) => ({ id })), removed: string[] = [];
+  const system = { getHistory: async () => listed, remove: (ids: string[]) => void removed.push(...ids) };
+  await takeLeft(system, cardOver((card) => card === "two"));
+  expect(removed.splice(0)).toEqual(["card:one#earlier.1"]);
+  await takeLeft(system, (about) => about === "code:s_a");
+  expect(removed.splice(0)).toEqual(["code:s_a#earlier.3"]);
+  // Two about the same are two to the system: one that goes never takes the other with it.
+  expect(systemId("code:s_a")).not.toBe(systemId("code:s_a"));
+  // A system that lists nothing (every one but macOS) has nothing taken away.
+  await takeLeft({ ...system, getHistory: () => Promise.reject(new Error("no such list")) }, () => true);
+  expect(removed).toEqual([]);
 });

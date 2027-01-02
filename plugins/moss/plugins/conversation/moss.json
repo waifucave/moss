@@ -17,6 +17,7 @@
     "runtime": "bun"
   },
   "capabilities": [
+    "audio",
     "conversation.read",
     "sessions.read",
     "sessions.work",
@@ -94,6 +95,24 @@
               "bot"
             ],
             "doc": "The microphone beside the person's own answer to a question, the composer's own spot: only an entry keyed `voice` shows, with `insert`."
+          },
+          "conversation.end": {
+            "shape": "list",
+            "props": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "type": "string"
+                },
+                "agent": {
+                  "type": "string"
+                }
+              }
+            },
+            "needs": [
+              "sessions.read"
+            ],
+            "doc": "The last thing in a conversation, under the line that says the agent works: for what is there only while it works."
           },
           "conversation.message": {
             "shape": "keyed",

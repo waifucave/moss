@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { NOT_AVAILABLE_YET as PROTOCOL_REASON } from "@waifucave/moss-plugin-sdk";
 import { BOT_CODE_WORDS, NOT_AVAILABLE_YET, okWords, SettingsEntry } from "../client/entry";
 import { BOT_CODE_LINE } from "@waifucave/moss-plugin-sdk";
-import { S } from "../client/strings";
+import { PAIRING_REMOVALS, S } from "../client/strings";
 
 /** A running plugin's UI as `plugin.ui` lists it: its themes and string tables, the rest left plain. */
 const uiPluginView = (pluginId: string, themes: { id: string; file: string }[] = [], locales: { lang: string; file: string }[] = []) =>
@@ -48,7 +48,7 @@ let signInRefusal: string | undefined;
 /** The first list the last mount drew, before anything has answered. */
 let firstList: string[] = [];
 const tabsNow = () => [...document.querySelectorAll("button.cl-settings__section")].map((b) => b.textContent!);
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdList?: Promise<void>; phoneAlerts?: boolean; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdList?: Promise<void>; phoneAlerts?: boolean; holdReads?: Promise<void>; holdOwner?: Promise<void>; olderEngine?: boolean; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -61,6 +61,10 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
       return { computers: [{ computer: "Studio", self: true, entries: [
         { id: "plugin:moss/shell.appearance.shard", title: "Shard", change: "yes", value: "session-5" },
         { id: "computer.level", title: "Studio's level", kind: "choice", change: "confirm", value: "ask-risky" },
+        { id: "coding.startLevel", section: "levels", title: "New coding sessions start at", apps: ["moss-code"], kind: "choice", change: "confirm", value: "ask", choices: [
+          { value: "read-only", title: "Read only" }, { value: "ask", title: "Ask before every action" }, { value: "ask-risky", title: "Ask before risky actions" },
+          { value: "accept-edits", title: "Ask before risky actions, edits allowed" }, { value: "automatic", title: "Fully automatic" },
+        ] },
         ...(extra.phoneAlerts ? [{ id: "push.enabled", title: "Phone notifications", change: "yes", value: false }] : []),
         ...(extra.holdList ? [{ id: "coding.toolType", title: "Tool type", change: "yes", value: "normal", choices: [{ value: "normal", title: "Normal" }] }] : []),
       ] }], botsRun: extra.botsRun };
@@ -77,8 +81,15 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
       await notices.settings.set(key, value);
       return { applied: true };
     },
-    "plugin.list": () => ({ plugins: PLUGINS }),
-    "plugin.get": ({ id }) => ({ plugin: detail(PLUGINS.find((p) => p.id === id)!, id === "weather-routine" ? ["notify", "network:api.weather.example"] : ["conversation.read", "call:moss"], id === "weather-routine" ? ["api.weather.example"] : []) }),
+    "plugin.list": () => ({ plugins: [...PLUGINS, summary("moss/notifications", "Desktop", { labels: ["Notifier"] })] }),
+    // The engine names the notifier that is active; an older one lists none, and the page finds it by its manifest.
+    "point.active.list": async () => {
+      await extra.holdOwner;
+      return { points: extra.olderEngine ? [] : [{ point: "desktop.notifier", title: { en: "Desktop notifications" }, fillers: [], active: { pluginId: "moss/notifications" } }] };
+    },
+    "plugin.get": ({ id }) => id === "moss/notifications"
+      ? { plugin: { ...detail(summary(id, "Desktop"), []), manifest: { contributes: { notifiers: [{ id: "desktop" }] } } } }
+      : ({ plugin: detail(PLUGINS.find((p) => p.id === id)!, id === "weather-routine" ? ["notify", "network:api.weather.example"] : ["conversation.read", "call:moss"], id === "weather-routine" ? ["api.weather.example"] : []) }),
     "plugin.setEnabled": () => { if (setEnabledFails) throw new Error("the plugin couldn't be switched"); return { applied: true }; },
     "plugin.logs": () => ({ lines: ["14:05 started", "14:06 TypeError: scene"] }),
     "plugin.ui": () => ({ plugins: [uiPluginView("moss/base-theme", [{ id: "base", file: "base.css" }], []), uiPluginView("midnight", [{ id: "night", file: "night.css" }], [{ lang: "de", file: "de.json" }])] }),
@@ -366,10 +377,12 @@ describe("settings on the runtime", () => {
     // Laptop's list isn't here (it is off): its level is said, not drawn as a choice that can't be pressed.
     expect(screen.queryByRole("button", { name: /^Laptop's level/ })).toBeNull();
     expect(document.querySelector("span[data-level]")?.textContent).toBe("Ask before every action");
+    expect(screen.queryByText(/previous level/)).toBeNull();
+    expect(screen.getByText("New coding sessions start at")).toBeTruthy();
     expect(lv.core.calls.some((c) => c.method === "settings.set")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: /^Studio's level/ }));
-    await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Read only" })); await settle(); });
-    expect(lv.core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{ computer: "Studio", id: "computer.level", value: "read-only" }]);
+    await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Fully automatic" })); await settle(); });
+    expect(lv.core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{ computer: "Studio", id: "computer.level", value: "automatic" }]);
     cleanup();
     const dv = await mount({ section: "devices" });
     fireEvent.click(screen.getByRole("button", { name: "Transfer main" }));
@@ -580,6 +593,29 @@ describe("settings on the runtime", () => {
     expect(sw().getAttribute("aria-checked")).toBe("false");
   });
 
+  test.each([false, true])("a press made before the page knows which plugin holds the switches waits for that answer and is saved (an older engine: %p)", async (olderEngine) => {
+    let answer!: () => void;
+    const { notices: api } = await mount({ section: "notifications" }, { olderEngine, holdOwner: new Promise<void>((r) => { answer = r; }), seed: { "needsYou": true } });
+    const sw = () => screen.getByRole("switch", { name: /needs you/i });
+    fireEvent.click(sw());
+    await act(() => settle());
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+    expect(sw().parentElement!.querySelector("[role=alert]")).toBeNull();
+    await act(async () => { answer(); await settle(); });
+    expect(api.stored.get("needsYou")).toBe(false);
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+    expect(sw().parentElement!.querySelector("[role=alert]")).toBeNull();
+  });
+
+  test("the notice switches' saved values are read as Settings opens, on any page: Notifications shows them from its first draw", async () => {
+    const { core } = await mount({ section: "appearance" }, { seed: { "needsYou": false } });
+    expect(core.calls.filter((c) => c.method === "plugin.settings.get")).toHaveLength(1);
+    fireEvent.click([...document.querySelectorAll<HTMLElement>("button.cl-settings__section")].find((b) => b.textContent === "Notifications")!);
+    expect(screen.getByRole("switch", { name: /needs you/i }).getAttribute("aria-checked")).toBe("false");
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "plugin.settings.get")).toHaveLength(1);
+  });
+
   test("while a change is being saved its control takes no second press", async () => {
     const { notices: api } = await mount({ section: "notifications" });
     let release!: () => void;
@@ -636,6 +672,16 @@ describe("settings on the runtime", () => {
     const qrText = () => document.querySelector("svg.cl-settings__qr")?.getAttribute("data-qr-text");
     expect(qrText()).toBe("https://moss.waifucave.com/pair/moss#clover-pair:1:abcdefghij");
     expect(document.querySelector(".cl-settings__pair-qrtext")?.textContent).toBe("clover-pair:1:abcdefghij");
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writes: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { writes.push(value); } } });
+    try {
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy pairing text" })); });
+      expect(writes).toEqual(["clover-pair:1:abcdefghij"]);
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
     fireEvent.click(screen.getByRole("radio", { name: "MOSS Code" }));
     expect(qrText()).toBe("https://moss.waifucave.com/pair/code#clover-pair:1:abcdefghij");
     expect(document.querySelector("[data-pairing-app]")?.getAttribute("data-pairing-app")).toBe("code");
@@ -663,6 +709,67 @@ describe("settings on the runtime", () => {
     expect(screen.getByText("The device was added.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
     expect(screen.getByRole("button", { name: "Show a code" })).toBeTruthy();
+  });
+
+  test("Devices: two presses on the way to one code ask for one pairing", async () => {
+    const { core } = await mount({ section: "devices" });
+    const show = document.querySelector<HTMLElement>("[data-pair-begin]") ?? screen.getByRole("button", { name: /show a code|code/i });
+    await act(async () => { fireEvent.click(show); fireEvent.click(show); await settle(); });
+    expect(core.calls.filter((c) => c.method === "device.pair.begin")).toHaveLength(1);
+  });
+
+  test("a level left as it is at the app's own question isn't called a failure, and a refusal is said and goes with the page", async () => {
+    const { core } = await mount({ section: "levels" });
+    let why = "Fully automatic wasn't confirmed: nothing changed";
+    const call = core.call.bind(core);
+    core.call = (async (m: string, p: unknown) => { if (m === "settings.set") throw new Error(why); return call(m as never, p as never); }) as never;
+    const raise = async () => {
+      if (screen.queryByRole("radiogroup", { name: "Studio's level" }) === null) fireEvent.click(screen.getByRole("button", { name: /^Studio's level/ }));
+      await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Fully automatic" })); await settle(); });
+    };
+    await raise();
+    expect(document.querySelector("[role=alert]")).toBeNull();
+    why = "settings.set: This environment can't be reached now.";
+    await raise();
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("This environment can't be reached now.");
+    await act(async () => { fireEvent.click([...document.querySelectorAll("button.cl-settings__section")].find((b) => b.textContent === "Appearance")!); await settle(); });
+    expect(document.querySelector("[role=alert]")).toBeNull();
+  });
+
+  test("a raise whose question is open keeps the old level; its yes shows the new one, and leaving the page meanwhile neither loses nor repeats it", async () => {
+    const { core } = await mount({ section: "levels" });
+    const answer = Promise.withResolvers<unknown>(), sent: unknown[] = [];
+    let level = "ask-risky";
+    const call = core.call.bind(core);
+    core.call = (async (m: string, p: unknown) => {
+      if (m === "settings.set") { sent.push(p); return answer.promise; }
+      const got = await call(m as never, p as never) as { computers?: { entries: { id: string; value: unknown }[] }[] };
+      if (m === "settings.list") for (const c of got.computers ?? []) for (const e of c.entries) if (e.id === "computer.level") e.value = level;
+      return got;
+    }) as never;
+    const shown = () => screen.getByRole("button", { name: /^Studio's level/ }).textContent;
+    const go = (title: string) => act(async () => { fireEvent.click([...document.querySelectorAll("button.cl-settings__section")].find((b) => b.textContent === title)!); await settle(); });
+    const was = shown();
+    fireEvent.click(screen.getByRole("button", { name: /^Studio's level/ }));
+    await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Fully automatic" })); await settle(); });
+    await go("Appearance");
+    await go("Approval level");
+    expect(shown()).toBe(was);
+    await act(async () => { level = "automatic"; answer.resolve({ applied: true }); core.emit("moss.settings.invalidate", { type: "moss.settings.invalidate" }); await settle(); });
+    expect(shown()).toContain("Fully automatic");
+    expect([sent, document.querySelector("[role=alert]")]).toEqual([[{ computer: "Studio", id: "computer.level", value: "automatic" }], null]);
+  });
+
+  test("Devices: a pairing with an environment that was removed says what happens next, whether the engine refuses it or it ends", async () => {
+    // (That they are the engine's own sentences: apps/moss/test/ma2-pages.test.tsx.)
+    const { core } = await mount({ section: "devices" });
+    for (const said of Object.values(PAIRING_REMOVALS)) {
+      fireEvent.click(screen.getByRole("button", { name: "Show a code" }));
+      await act(() => settle());
+      await act(async () => { core.emit("pairing_changed", { pairingId: "p1", step: "failed", reason: said }); await settle(); });
+      expect(screen.getByText(said)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    }
   });
 
   test("Devices: joining shows the words and waits for the host without a second press; a pairing that fails or expires says so; Cancel tells the engine", async () => {

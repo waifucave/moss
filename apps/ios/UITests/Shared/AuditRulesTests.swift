@@ -32,6 +32,31 @@ final class AuditRulesTests: XCTestCase {
         XCTAssertEqual(AuditRunner.largest, UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue)
     }
 
+    func testOnlyTheTwoAllowedTextsAreMeasuredInThePicture() {
+        let place = CGRect(x: 318, y: 70, width: 64, height: 36), row = CGRect(x: 24, y: 700, width: 354, height: 44)
+        let done = Node(.button, "Done", place), cancel = Node(.button, "Cancel", CGRect(x: 16, y: 70, width: 80, height: 36)), save = Node(.button, "Save", CGRect(x: 110, y: 70, width: 64, height: 36))
+        let loose = Node(.button, "Done", CGRect(x: 300, y: 400, width: 64, height: 36))
+        let folder = Node(.textField, "Working folder", id: "code-routine-folder", value: "home/Studio/moss", row)
+        let name = Node(.textField, "Name", id: "code-routine-name", value: "home/Studio/moss", row)
+        let other = Node(.textField, "Working folder", id: "code-routine-folder", value: "home/Studio/notes", row)
+        let nodes = AuditRunner.descendants(Node(.other, "", CGRect(x: 0, y: 0, width: 402, height: 874), [
+            Node(.navigationBar, "", CGRect(x: 0, y: 62, width: 402, height: 60), [done, cancel, save]), loose, folder, name, other,
+        ]))
+        @MainActor func measured(_ element: Node, _ screen: String, size: String? = nil, app: String = "com.waifucave.moss.code.ios") -> AuditRunner.Measured? {
+            AuditRunner.measured(app: app, screen: screen, size: size, element: element, in: nodes)
+        }
+        XCTAssertEqual(measured(done, "terminal"), .barWord("Done"))
+        XCTAssertEqual(measured(folder, "codeRoutine-dark"), .field("home/Studio/moss"))
+        for screen in ["terminal-dark", "fileEditor", "pagePointing", "pageSize", "codeRoutine", "codeRoutine-dark"] { XCTAssertNil(measured(done, screen), screen) }
+        for button in [cancel, save, loose] { XCTAssertNil(measured(button, "terminal"), button.label) }
+        for screen in ["codeRoutine", "terminal", "terminal-dark", "newSession-dark"] { XCTAssertNil(measured(folder, screen), screen) }
+        for field in [name, other] { XCTAssertNil(measured(field, "codeRoutine-dark"), field.identifier) }
+        for (element, screen) in [(done, "terminal"), (folder, "codeRoutine-dark")] {
+            XCTAssertNil(measured(element, screen, size: AuditRunner.largest), screen)
+            XCTAssertNil(measured(element, screen, app: "com.waifucave.moss.ios"), screen)
+        }
+    }
+
     func testOnlyTheMeasuredSheetLabelsCanPassAClippingFinding() {
         let frame = CGRect(x: 28, y: 644, width: 347, height: 61)
         let button = Node(.button, "Try again", frame)

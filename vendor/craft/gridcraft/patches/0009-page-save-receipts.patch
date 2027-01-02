@@ -1,0 +1,137 @@
+diff --git a/apps/gridcraft-web/src/host.rs b/apps/gridcraft-web/src/host.rs
+--- a/apps/gridcraft-web/src/host.rs
++++ b/apps/gridcraft-web/src/host.rs
+@@ -60,2 +60,13 @@
+     format: Rc<RefCell<String>>,
++    page: Rc<RefCell<PageSaves>>,
++}
++
++type Snapshot = (u64, std::sync::Arc<gridcraft_engine::model::Workbook>);
++
++#[derive(Default)]
++struct PageSaves {
++    pending: Option<Snapshot>,
++    ambiguous: bool,
++    confirmed: Option<(Snapshot, String)>,
++    received: bool,
+ }
+@@ -78,4 +89,7 @@
+             Mode::Page => SaveTarget::Page(canvas.clone()),
+         };
+-        Some(Self { host: Rc::new(host), save_target: Rc::new(save_target), saved: Rc::default(), theme: Rc::default(), format: Rc::default() })
++        Some(Self {
++            host: Rc::new(host), save_target: Rc::new(save_target), saved: Rc::default(),
++            theme: Rc::default(), format: Rc::default(), page: Rc::default(),
++        })
+     }
+@@ -84,3 +98,38 @@
+     pub fn connect(&self, services: &mut Services, inbox: Inbox, ctx: egui::Context) {
++        if let SaveTarget::Page(canvas) = self.save_target.as_ref() {
++            use wasm_bindgen::{JsCast as _, closure::Closure};
++            let page = self.page.clone();
++            services.page_save = Some(Box::new(move |doc| {
++                let mut saves = page.borrow_mut();
++                // The panel serializes writes. Two different unconfirmed versions
++                // have no unique receipt, so neither can safely be marked saved.
++                if let Some((uid, wb)) = &saves.pending
++                    && (*uid != doc.uid || !std::sync::Arc::ptr_eq(wb, &doc.wb))
++                {
++                    saves.ambiguous = true;
++                }
++                saves.pending = Some((doc.uid, doc.wb.clone()));
++            }));
++            let (page, wake) = (self.page.clone(), ctx.clone());
++            let saved = Closure::<dyn Fn(JsValue)>::new(move |event: JsValue| {
++                let get = |o: &JsValue, k: &str| js_sys::Reflect::get(o, &JsValue::from_str(k)).ok();
++                let Some(name) = get(&event, "detail").and_then(|d| get(&d, "name")).and_then(|s| s.as_string()) else { return };
++                if !name.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("xlsx")) {
++                    return;
++                }
++                let mut saves = page.borrow_mut();
++                if let Some(sent) = saves.pending.take()
++                    && !saves.ambiguous
++                {
++                    saves.confirmed = Some((sent, file_name(Some(&name), "Book.xlsx")));
++                }
++                saves.ambiguous = false;
++                saves.received = true;
++                wake.request_repaint();
++            });
++            if canvas.add_event_listener_with_callback("gridcraft:saved", saved.as_ref().unchecked_ref()).is_ok() {
++                saved.forget();
++            }
++        }
+         self.listen(inbox, ctx);
+         let bridge = self.clone();
+@@ -114,6 +163,24 @@
+     pub fn sync(&self, app: &mut SheetApp) {
+-        let saved = std::mem::take(&mut *self.saved.borrow_mut());
+-        sync_saved(&saved, app);
+-        self.host.post_dirty(app.session.documents().iter().any(|d| d.is_dirty()));
++        let received = {
++            let mut saves = self.page.borrow_mut();
++            if let Some(((uid, snapshot), name)) = saves.confirmed.take() {
++                app.session.confirm_page_save(uid, snapshot, name);
++            }
++            if saves.pending.as_ref().is_some_and(|(uid, _)| app.session.document_index(*uid).is_none()) {
++                saves.pending = None;
++                saves.ambiguous = false;
++            }
++            std::mem::take(&mut saves.received)
++        };
++        if matches!(self.save_target.as_ref(), SaveTarget::Parent { .. }) {
++            sync_saved(&self.saved.take(), app);
++        }
++        let dirty = app.session.documents().iter().any(|d| d.is_dirty());
++        self.host.post_dirty(dirty);
++        // Office clears its indicator on receipt. Repeat even an unchanged
++        // dirty state if more edits arrived while the file was being written.
++        if received && dirty {
++            let _ = self.save_target.post_event("dirty", r#"{"dirty":true}"#);
++        }
+         self.post_format(app);
+     }
+@@ -151,4 +218,6 @@
+         self.save_target.post(SaveMessage::new(&name, bytes)).map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")))?;
+-        self.saved.borrow_mut().push(name);
++        if matches!(self.save_target.as_ref(), SaveTarget::Parent { .. }) {
++            self.saved.borrow_mut().push(name);
++        }
+         Ok(())
+     }
+diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
+--- a/crates/ui-egui/src/services.rs
++++ b/crates/ui-egui/src/services.rs
+@@ -37,3 +37,5 @@
+     pub download: Option<Download>,
++    /// MOSS: remember the workbook handed to the page for a later save receipt.
++    pub page_save: Option<Box<dyn Fn(&gridcraft_engine::DocState)>>,
+     /// Web: start an asynchronous file pick; the bytes arrive later in `inbox`.
+     pub open_async: Option<Box<dyn Fn()>>,
+diff --git a/crates/ui-egui/src/app/commands.rs b/crates/ui-egui/src/app/commands.rs
+--- a/crates/ui-egui/src/app/commands.rs
++++ b/crates/ui-egui/src/app/commands.rs
+@@ -464,3 +464,6 @@
+                     let name = r.get("name").and_then(Json::as_str).unwrap_or("Book.xlsx").to_string();
++                    if let (Some(save), Some(doc)) = (&self.services.page_save, self.session.active()) {
++                        save(doc);
++                    }
+                     dl(&name, &b);
+                 }
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -575,3 +575,13 @@
+     pub fn document_index(&self, uid: u64) -> Option<usize> {
+         self.docs.iter().position(|d| d.uid == uid)
++    }
++
++    /// MOSS: the page stored this version, possibly after a switch or close.
++    pub fn confirm_page_save(&mut self, uid: u64, sent: Arc<Workbook>, name: String) {
++        if let Some(doc) = self.docs.iter_mut().find(|doc| doc.uid == uid) {
++            doc.saved = sent;
++            if doc.path.is_none() {
++                doc.title = name;
++            }
++        }
+     }

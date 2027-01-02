@@ -101,17 +101,20 @@ describe("the settings list on a real daemon", () => {
       expect(JSON.parse(readFileSync(join(home, "settings.json"), "utf8"))).toMatchObject({ computers: { mode: "by-folder" }, toolTypes: { coding: value } });
     }
 
-    // The level: from the app, a raise to Fully automatic without confirmed is refused; a raise below it works.
+    // How the command check is asked: the decision model first until the person says otherwise, kept in settings.json.
+    expect(here.entries.find((e) => e.id === "model.reviewer.way")?.value).toBe("decisions");
+    const way = (await mossCall(daemon.socketPath, cli, "settings.set", { computer: "Studio", id: "model.reviewer.way", value: "chat" })) as { entry: Entry };
+    expect(way.entry.value).toBe("chat");
+    expect(JSON.parse(readFileSync(join(home, "settings.json"), "utf8")).reviewer?.way).toBe("chat");
+
+    // The level: from the app, a raise to Fully automatic without confirmed is refused; the old choices are refused.
     const refused = await app.request("settings.set", { computer: "Studio", id: "computer.level", value: "automatic" });
     expect(refused.error?.message).toContain("Fully automatic needs your confirmation");
-    const before = here.entries.find((e) => e.id === "computer.level")!.value;
-    const lower = await app.request("settings.set", { computer: "Studio", id: "computer.level", value: "read-only" });
-    expect(lower.error).toBeUndefined();
-    const raise = await app.request("settings.set", { computer: "Studio", id: "computer.level", value: before });
-    expect(raise.error).toBeUndefined();
+    const old = await app.request("settings.set", { computer: "Studio", id: "computer.level", value: "read-only" });
+    expect(old.error).toBeDefined();
     // With confirmed from the app, and from the terminal on its own environment as it is.
     expect((await app.request("settings.set", { computer: "Studio", id: "computer.level", value: "automatic", confirmed: true })).error).toBeUndefined();
-    await app.request("settings.set", { computer: "Studio", id: "computer.level", value: "read-only" });
+    await app.request("settings.set", { computer: "Studio", id: "computer.level", value: "ask-risky" });
     const byCli = (await mossCall(daemon.socketPath, cli, "settings.set", { computer: "Studio", id: "computer.level", value: "automatic" })) as { entry: Entry };
     expect(byCli.entry.value).toBe("automatic");
 

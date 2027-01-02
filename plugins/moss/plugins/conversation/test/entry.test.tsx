@@ -7,9 +7,10 @@ import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PluginApi } from "@waifucave/moss-plugin-sdk";
+import { EMPTY_STRINGS, setWindowStrings, toldWords } from "@waifucave/moss-plugin-sdk/ui";
 import { besideIt, ConversationEntry, followedFrom } from "../client/entry";
 import { project, toolHint, type CoreEvent } from "../client/project";
-import type { ApprovalItem, BotItem, ToolItem } from "../client/types";
+import type { ApprovalItem, BotItem, NoteItem, ToolItem } from "../client/types";
 
 afterEach(cleanup);
 
@@ -34,6 +35,18 @@ describe("project", () => {
     const saved = [ev("turn_started"), ev("agent_error", { code: "malformed_request", message: "why", detail: "tool_result" }), ev("turn_completed", { stopReason: "error" })];
     expect(project([...saved, ...round("server")]).items).toMatchObject([{ kind: "note", failureDetail: "tool_result" }, { kind: "note", retry: true }]);
   });
+  test("in MOSS Code a failed turn keeps Try again whatever its code, except where the same message can only fail again; a bot's keeps its own few", () => {
+    const round = (code: string | undefined) => [ev("turn_started"), ev("agent_error", { ...(code === undefined ? {} : { code }), message: "why" }), ev("turn_completed", { stopReason: "error" })];
+    const offers = (code: string | undefined, coding: boolean) => {
+      const note = project(round(code), { coding }).items.at(-1) as { retry?: true; shorten?: true };
+      return note.shorten ? "shorten" : note.retry ? "again" : "none";
+    };
+    const helpless = { context_overflow: "shorten", malformed_request: "shorten", image_limit: "none", history_still_invalid: "none", retry_still_failed: "none" } as Record<string, string>;
+    // The codes that have a sentence of their own (`failure-codes.json` of the plugin SDK).
+    const codes = "network rate_limit server auth billing model_not_found access_denied context_overflow malformed_request image_limit request_conflict bad_request max_output_tokens max_turns max_budget structured_output_exhausted tool_failure unknown_error refusal pause_turn_limit data_retention aborted process_death protocol_decode connection_closed store_error store_lease history_still_invalid retry_still_failed".split(" ");
+    for (const code of [undefined, "a_later_code", ...codes]) expect([code, offers(code, true)]).toEqual([code, helpless[code ?? ""] ?? "again"]);
+    for (const code of ["rate_limit", "auth", "bad_request", "unknown_error"]) expect([code, offers(code, false)]).toEqual([code, "none"]);
+  });
   test("a failed turn shows one line: the engine's reason when it gave one (before or after the turn's end), the plain line when not", () => {
     const lines = (events: CoreEvent[]) => project(events).items.filter((i) => i.kind === "note").map((i) => (i as { text: string }).text);
     expect(lines([ev("user_message", { text: "go" }), ev("turn_started"), ev("hook_notice", { text: "The provider said: credit balance too low", level: "notice" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["The provider said: credit balance too low"]);
@@ -42,13 +55,25 @@ describe("project", () => {
     // A notice of a turn that went well, or another level, makes no line and no reason for the next failure.
     expect(lines([ev("turn_started"), ev("hook_notice", { text: "x", level: "notice" }), ev("turn_completed", { stopReason: "end_turn" }), ev("turn_started"), ev("turn_completed", { stopReason: "error" })])).toEqual(["The turn ended with an error."]);
     expect(lines([ev("turn_started"), ev("hook_notice", { text: "careful", level: "warning" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["The turn ended with an error."]);
+    // The runtime's own warning is a line of its own beside the failure's.
+    expect(lines([ev("turn_started"), ev("continuity_warning", { warning: "runtime_notice", text: "careful" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["careful", "The turn ended with an error."]);
   });
 
   test("a turn the local model answered for want of a connection says so; the runtime's other notices make no line", () => {
     const notes = (warning: string) => project([ev("user_message", { text: "go" }), ev("turn_started"), ev("continuity_warning", { warning, text: "No connection: answered by Small." })]).items.filter((i) => i.kind === "note");
     expect(notes("local_model")).toMatchObject([{ text: "No connection: answered by Small.", tone: "info" }]);
     expect(notes("waiting_for_internet")).toMatchObject([{ tone: "info" }]);
+    expect(notes("project_rules_unfinished")).toMatchObject([{ tone: "info", notice: "project_rules_unfinished" }]);
     expect(notes("compacted")).toEqual([]);
+  });
+
+  test("a project's rules that a cut-short save left unfinished are told in the window's language", () => {
+    setWindowStrings({ lang: "ja", strings: {} });
+    try {
+      const [note] = project([ev("turn_started"), ev("continuity_warning", { warning: "project_rules_unfinished", text: "/a/.claude/settings.json couldn't be finished after a save of it was cut short, so this project's rules in it, what it never allows among them, may not apply here. Check that file." })]).items;
+      const { text, notice, told } = note as NoteItem;
+      expect(toldWords(told, text, notice)).toStartWith("/a/.claude/settings.jsonの保存が途中で止まり");
+    } finally { setWindowStrings(EMPTY_STRINGS); }
   });
 
   test("a call the core cut off (a stop, a restart) reads as interrupted, not failed, and nothing runs after the turn's end", () => {
@@ -74,6 +99,14 @@ describe("project", () => {
     expect(project([...begun, asked(1), asked(2)]).turn).toMatchObject({ running: true, phase: "retrying", retry: { attempt: 2, maxRetries: 10, status: null, forMs: 6_000 } });
     expect(project([...begun, asked(2), ev("assistant_delta", { delta: "Yes" })]).turn.phase).toBe("working");
     expect(project([...begun, ev("turn_completed", { stopReason: "end_turn" }), asked(3)]).turn.running).toBe(false);
+  });
+
+  test("a code session says that the local model is being loaded while it is, then that it thinks", () => {
+    const begun = [ev("user_message", { text: "go" }), ev("turn_started")], loads = ev("turn_step", { text: "Loading the local model" }), there = ev("turn_step", { text: null });
+    const phase = (...events: CoreEvent[]) => project([...begun, ...events], { coding: true }).turn.phase;
+    expect([phase(loads), phase(loads, there), phase(ev("assistant_delta", { delta: "Yes" }), there)]).toEqual(["loading", "thinking", "working"]);
+    expect(project([...begun, loads], { coding: true }).items).toHaveLength(1);
+    expect(project([...begun, ev("turn_completed", { stopReason: "end_turn" }), loads], { coding: true }).turn.running).toBe(false);
   });
 
   test("a session opened while it writes shows the answer from its first word, goes on in the same row, and is never shortened by the same news told again", () => {
@@ -717,6 +750,11 @@ describe("the conversation entry", () => {
 
     // Taken back before the answer, and left out by choice: nothing is said, and the choice ends it.
     await asks("card_back", 7_000, "Never mind");
+    // Escape that only cancels a word's conversion keeps the note.
+    const noteBox = screen.getByRole("textbox", { name: "Note for the agent" }) as HTMLTextAreaElement;
+    const noted = noteBox.value;
+    fireEvent.keyDown(noteBox, { key: "Escape", isComposing: true });
+    expect([screen.queryByRole("textbox", { name: "Note for the agent" }) === noteBox, noteBox.value, noted !== ""]).toEqual([true, noted, true]);
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Note for the agent" }), { key: "Escape" });
     await over();
     expect(told()).toBeNull();
@@ -990,6 +1028,19 @@ describe("a reply's own ways on", () => {
     cleanup();
     await draw({ onBranch: () => {}, branchFrom: "end" });
     expect(branches()).toBe(1);
+  });
+
+  test("a reply the turn went on after isn't offered, a message folded in under it or not: a new session goes on from a turn's last words", async () => {
+    const did: unknown[] = [];
+    seq = 0;
+    // The person wrote while it answered; the turn took the message, worked and said more.
+    const folded = [ev("user_message", { text: "Which wood?" }), ev("turn_started"), ev("assistant_message", { text: WORDS }), ev("user_message", { text: "And the legs?" }),
+      ev("tool_call", { callId: "c1", name: "Bash", argsJson: "{}" }), ev("tool_result", { callId: "c1", output: "", isError: false }), ev("assistant_message", { text: "Ash." }), ev("turn_completed", { stopReason: "end_turn" })];
+    const api = fakeApi({ sessions: { history: async () => ({ events: folded, hasMore: false }), follow: () => () => undefined, list: async () => [], get: async () => ({ id: "side", kind: "coding" }) } } as never);
+    render(<TestLayer runtime={runtimeWith({ api: () => api, core: () => fakeCore({}), sessionKind: () => "coding" })}><ConversationEntry props={{ bot: { id: "b", name: "MOSS" }, session: "side", onBranch: (at: number) => did.push(at), branchFrom: "answer" } as never} /></TestLayer>);
+    await act(() => settle(20));
+    for (const b of document.querySelectorAll<HTMLElement>('[data-beside="branch"]')) fireEvent.click(b);
+    expect(did).toEqual([7]);
   });
 
   test("in a side chat a press sends the answer to the main conversation as the person's message; a no says why", async () => {

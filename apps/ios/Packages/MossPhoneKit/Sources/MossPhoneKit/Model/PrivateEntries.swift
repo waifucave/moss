@@ -26,7 +26,10 @@ final class PrivateEntries {
     private(set) var prompts: [PrivatePrompt] = []
     private(set) var sending: Set<String> = []
     private(set) var failed: Set<String> = []
-    private(set) var saved: [String: String] = [:] // bot -> last confirmed request
+    /// The environment was asked over the link there is now, and answered. Until then a card stays, takes what is typed and sends nothing.
+    private(set) var reached = false
+    /// Only ids. The actual saved blocks come from the conversation, including other devices' saves.
+    @ObservationIgnored private var answered: Set<String> = []
     @ObservationIgnored private let client: any EngineClient
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var refresh: Task<Void, Never>?
@@ -41,25 +44,44 @@ final class PrivateEntries {
     func clear() {
         revision += 1
         refresh?.cancel()
+        reached = false
         prompts = []
         sending = []
         failed = []
-        saved = [:]
+        answered = []
+    }
+
+    /// The link is down: nobody says that a request is over, so its card stays.
+    func lost() {
+        revision += 1
+        refresh?.cancel()
+        reached = false
     }
 
     func load() async {
         revision += 1
         let ticket = revision
-        let next = (try? await client.secretPending()) ?? []
+        let answer = try? await client.secretPending()
         guard ticket == revision, !Task.isCancelled else { return }
+        reached = answer != nil
+        guard let next = answer else {
+            // No answer over a link that stands: nothing else would ask again.
+            guard !prompts.isEmpty, await client.connectionState() == .connected, ticket == revision, !Task.isCancelled else { return }
+            refresh = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                await self?.load()
+            }
+            return
+        }
         // The engine can announce removal before the submit response arrives.
         let inFlight = prompts.filter { sending.contains($0.id) }
-        prompts = next.filter { !sending.contains($0.id) && saved[$0.bot] != $0.id } + inFlight
+        prompts = next.filter { !sending.contains($0.id) && !answered.contains($0.id) } + inFlight
         failed.formIntersection(prompts.map(\.id))
     }
 
     func submit(_ prompt: PrivatePrompt, value: String) async {
-        guard prompts.contains(prompt), !sending.contains(prompt.id),
+        guard reached, prompts.contains(prompt), !sending.contains(prompt.id),
               !value.isEmpty, value.utf16.count <= 8192 else { return }
         sending.insert(prompt.id)
         failed.remove(prompt.id)
@@ -67,12 +89,24 @@ final class PrivateEntries {
         guard sending.remove(prompt.id) != nil else { return }
         if confirmed {
             prompts.removeAll { $0.id == prompt.id }
-            saved[prompt.bot] = prompt.id
+            answered.insert(prompt.id)
         } else {
             failed.insert(prompt.id)
         }
         reload()
     }
 
-    func dismissReceipt(for bot: String) { saved[bot] = nil }
+    /// "Not now": the bot is told, and the card goes.
+    func refuse(_ prompt: PrivatePrompt) async {
+        guard reached, prompts.contains(prompt), !sending.contains(prompt.id) else { return }
+        sending.insert(prompt.id)
+        failed.remove(prompt.id)
+        let confirmed = (try? await client.secretRefuse(prompt)) == true
+        guard sending.remove(prompt.id) != nil else { return }
+        if confirmed {
+            answered.insert(prompt.id)
+            prompts.removeAll { $0.id == prompt.id }
+        } else { failed.insert(prompt.id) }
+        reload()
+    }
 }

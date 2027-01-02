@@ -148,6 +148,7 @@ const DrawFiles = memo(function DrawFiles(props: FileProps) {
     };
     return { isGone, elsewhere, word, does, common };
   };
+  const download = <span className="reply-files__download" aria-hidden="true"><MossIcon name="download" size={18} /></span>;
   /** The words of its own under a file, where the bot gave it any. */
   const words = (f: Attachment, word?: string): ReactNode => f.title === undefined && f.caption === undefined && word === undefined ? null
     : <span className="basic-photos__words">{f.title}{f.caption !== undefined && <small>{f.caption}</small>}{word !== undefined && <small>{word}</small>}</span>;
@@ -160,6 +161,7 @@ const DrawFiles = memo(function DrawFiles(props: FileProps) {
           return <button className="basic-photos__open" type="button" key={there ? keyOf(f) : `none-${i}`} title={elsewhere ? does : f.name || undefined} disabled={isGone}
             aria-label={[windowText("moss.bots.named.inRow", { name: does, n: i + 1, count: pictures.length }), f.caption, word].filter(Boolean).join(", ")} {...common} {...(there && !isGone ? drag(f) : {})}>
             <PhotoOf file={f} />
+            {there && elsewhere && word === undefined && download}
             {words(f, there ? word : undefined)}
           </button>;
         })}
@@ -170,6 +172,7 @@ const DrawFiles = memo(function DrawFiles(props: FileProps) {
           return f.preview !== undefined && f.kind === "image" && !isGone ? (
             <button key={keyOf(f)} type="button" className="reply-files__picture" title={elsewhere ? does : f.name} aria-label={[does, f.caption].filter(Boolean).join(", ")} {...common} {...drag(f)}>
               <img className="reply-files__img" src={f.preview} alt={f.name} draggable={false} />
+              {elsewhere && word === undefined && download}
               {f.title !== undefined && <span className="reply-files__word">{f.title}</span>}
               {f.caption !== undefined && <span className="reply-files__word">{f.caption}</span>}
               {word !== undefined && <span className="reply-files__word">{word}</span>}
@@ -180,7 +183,7 @@ const DrawFiles = memo(function DrawFiles(props: FileProps) {
                 <MossIcon name="file" size={20} />
               </span>
               <span className="attachment__text">
-                <span className="attachment__name">{f.title ?? (word === undefined ? shortName(f.name) : f.name)}</span>
+                <span className="attachment__name" dir="auto">{f.title ?? (word === undefined ? shortName(f.name) : f.name)}</span>
                 <span className="attachment__kind">{word ?? f.caption ?? kindOf(f.name)}</span>
               </span>
               {elsewhere && word === undefined && <span className="reply-files__get" aria-hidden="true"><MossIcon name="download" size={16} /></span>}

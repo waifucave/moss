@@ -3,6 +3,7 @@
 // they write some. Once answered it is quiet, as a question that is over is: the plan's first part in grey, and what came of it.
 import { ChoiceMenu, LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { Answer, Answers } from "@waifucave/moss-plugin-sdk/answers";
+import { errorWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useRef, useState } from "react";
 import type { MessageContext } from "../context";
 import { IconArrowUp, IconCheck, IconChevronDown } from "../icons";
@@ -55,6 +56,8 @@ export function PlanCard({ item, ctx, plan, initialWords = "", initialMenu = fal
     answer!(item.callId, start, own && !start ? words.trim() : undefined).then(done, () => { setSent(false); setFailed(true); });
   };
   const change = ctx.actions.onPlanLevel;
+  /** Why the level it goes on with stayed as it was. */
+  const [kept, setKept] = useState<string | undefined>(undefined);
   const level = ctx.planThen === undefined ? undefined : LEVEL_WORDS[ctx.planThen]?.short ?? ctx.planThen;
   return (
     <section className="cl-conv-question cl-conv-ask cl-conv-plan" data-kind="question" data-state="pending" aria-label={S.plan}>
@@ -72,7 +75,7 @@ export function PlanCard({ item, ctx, plan, initialWords = "", initialMenu = fal
             </button>
             {menu && change !== undefined && (
               <ChoiceMenu label={S.planThen} side="start" opener={opener} onClose={() => setMenu(false)} sections={[{ title: S.planThen, items: LEVELS.map((id) => ({
-                id, label: LEVEL_WORDS[id]!.label, checked: id === ctx.planThen, onPick: () => { if (id !== ctx.planThen) void change(id).catch(() => {}); },
+                id, label: LEVEL_WORDS[id]!.label, checked: id === ctx.planThen, onPick: () => { if (id !== ctx.planThen) { setKept(undefined); void change(id).catch((err: unknown) => { if (!/wasn't confirmed: nothing changed/.test(String(err))) setKept(errorWords(err)); }); } },
               })) }]} />
             )}
           </span>
@@ -83,6 +86,7 @@ export function PlanCard({ item, ctx, plan, initialWords = "", initialMenu = fal
           <Answer main keyed={ctx.keyCard === undefined} disabled={!can || own} onPress={() => say(true)}>{S.planStart}</Answer>
         </Answers>
       </div>
+      {kept !== undefined && <div className="cl-conv-question__failed" role="alert">{kept}</div>}
       {failed && <div className="cl-conv-question__failed" role="alert">{S.questionSendFailed}</div>}
     </section>
   );

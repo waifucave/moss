@@ -32,6 +32,8 @@ export interface SealedCard {
    *  plain `approvals` places these alone. */
   ownedBy?: readonly string[];
   origin: string;
+  /** Somebody else than the person wanted it (`CardMeta.wantedByOther`). */
+  wantedByOther?: true;
   issuedAt: number;
   expiresAt: number | null;
   hash: string;
@@ -156,7 +158,7 @@ export class SealedFrames {
     if (c === null || typeof c !== "object" || typeof c.id !== "string" || typeof c.hash !== "string" || !Array.isArray(c.options)) return;
     this.cards.set(c.id, {
       id: c.id, kind: String(c.kind ?? "tool"), ...(typeof c.change === "string" ? { change: c.change } : {}), computer: c.computer ?? null, session: c.session, bot: c.bot,
-      pluginId: c.pluginId, ...(Array.isArray(c.ownedBy) ? { ownedBy: c.ownedBy.filter((x): x is string => typeof x === "string") } : {}), origin: String(c.origin ?? "user"), issuedAt: Number(c.issuedAt ?? this.now()),
+      pluginId: c.pluginId, ...(Array.isArray(c.ownedBy) ? { ownedBy: c.ownedBy.filter((x): x is string => typeof x === "string") } : {}), origin: String(c.origin ?? "user"), ...(c.wantedByOther === true ? { wantedByOther: true as const } : {}), issuedAt: Number(c.issuedAt ?? this.now()),
       expiresAt: c.expiresAt == null ? null : Number(c.expiresAt), hash: c.hash, fields: c.fields ?? {}, options: c.options,
       ...(Array.isArray(c.children) ? { children: c.children } : {}), ...sayOf(c.say),
       ...(c.access === "app" || c.access === "foreground" ? { access: c.access } : {}), ...(typeof c.accessRow === "string" ? { accessRow: c.accessRow } : {}),
@@ -190,14 +192,6 @@ export class SealedFrames {
     let next: number | undefined;
     for (const [id, c] of this.cards) if (this.isPending(id) && c.expiresAt !== null && (next === undefined || c.expiresAt < next)) next = c.expiresAt;
     return next;
-  }
-
-  /** lane HS (R12): the still-pending cards a window holds sealed frames of. A frame alone proves nothing about who draws the
-   *  card (a plugin mints frames of its own bot's cards anywhere): `drawerExempt` (host-stacking.ts) decides with the placement. */
-  pendingHeldIn(windowId: number): string[] {
-    const out = new Set<string>();
-    for (const ch of this.channels.values()) if (ch.windowId === windowId && this.isPending(ch.cardId)) out.add(ch.cardId);
-    return [...out];
   }
 
   /** Every card that still waits, oldest first (known, not answered or resolved, not past its expiry). */
@@ -250,7 +244,7 @@ export class SealedFrames {
    *  `own` on its window's main frame), the window it sits in, and the part's `card.*` tokens (the page's own tokens
    *  go in alone, the part's resolved ones). Same element, same card, same document's frame: replaces the older token; the
    *  menu row that allows once and raises the level stands beside the button of the same option, so each keeps its own
-   *  (two documents placing the same card's button, the island's and the conversation's, each keep their own: a token
+   *  (two documents placing the same card's button, the pill's and the conversation's, each keep their own: a token
    *  bound to one frame never answers for another). A card past its non-user expiry, or resolved, mints none. */
   mint(cardId: string, element: string, bind?: FrameKey, windowId?: number, tokens?: Readonly<Record<string, TokenValue>>, look?: SealedLook): { token: string; card: SealedCard } | undefined {
     if (this.resolved.has(cardId) || this.answered.has(cardId)) return undefined;
@@ -477,7 +471,7 @@ export class SealedFrames {
     // lane HS: end
   }
 
-  /** Whether a press of this token is a "Review in MOSS": a part's own approve button (the island's, a plugin page's) on a card that has
+  /** Whether a press of this token is a "Review in MOSS": a part's own approve button (a plugin page's) on a card that has
    *  boxes. It answers nothing; it brings the app's own card, which draws the boxes, forward. */
   needsReview(token: string, option?: string): boolean {
     const ch = this.channels.get(token);

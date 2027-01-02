@@ -1,42 +1,98 @@
 {
-  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Design, Vector, PDF, Photo library and Photo, MOSS's own FigCraft, VectorCraft, PdfCraft, LightCraft and PhotoCraft web builds (vendor/craft), from a release of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. Read only by the release and build scripts, never by the engine.",
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Design, Vector, PDF, Photo library and Photo, MOSS's own FigCraft, VectorCraft, PdfCraft, LightCraft and PhotoCraft web builds (vendor/craft), and PhotoCraft's command-line program for each system, from a release of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. An entry whose source is ci-artifact is a program moss-craft hasn't released yet, taken from a run of craft-build: `bun scripts/craft/pin-release.ts --tag <the release's tag> --editors wordcraft,deckcraft,photocraft --programs --write` puts the release's address and SHA-256 in its place, and a release of MOSS refuses the plugin until then. Read only by the release and build scripts, never by the engine.",
   "build": 1,
   "fetch": {
     "all": [
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.4.0/figcraft-0.20.0-web.zip",
-        "sha256": "ec3319d99304ddb42e364ef26b91e36798f13fcd53f028e399db3d66f7d83042",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/figcraft-0.20.0-web.zip",
+        "sha256": "c474582900e74f650eddbe039433ead534d1dba8f4bbed2dd103d90b28db8a12",
         "format": "zip",
         "strip": 0,
         "into": "editors/figcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.6.0/pdfcraft-0.23.2-web.zip",
-        "sha256": "8fb703f6348cc8a77fae3a8655d4429c550adb786aa696d555f1064de18dd00c",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/pdfcraft-0.23.2-web.zip",
+        "sha256": "f7961bc564382560fc480bdb1221dbf677b88f1e1b39288aaa1dc59d30c3589f",
         "format": "zip",
         "strip": 0,
         "into": "editors/pdfcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.7.1/vectorcraft-0.25.3-web.zip",
-        "sha256": "1f01bb32cb1389aa296a1868a185790230aceace4a5f4cd00af35411cf2fd401",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/vectorcraft-0.25.3-web.zip",
+        "sha256": "16465c0e1b24d035bd6082b70ae6cdc094e0cc71d5596fb3dc6ab3c3cd4993c7",
         "format": "zip",
         "strip": 0,
         "into": "editors/vectorcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.7.1/lightcraft-0.22.0-web.zip",
-        "sha256": "d5ca7c2922d2bab28a6d0a3e624cbb92bdbe6b37ceabe40a703df467a020af04",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/lightcraft-0.22.0-web.zip",
+        "sha256": "937fb412e576358be0a7837e87fc856d8312b9130bb118981a16526c2069452a",
         "format": "zip",
         "strip": 0,
         "into": "editors/lightcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.8.0/photocraft-0.24.6-web.zip",
-        "sha256": "cfcac1b5229ea7721dd0807e1c5a10cfad009fdfa0edcd013bb88467589d6cd2",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/photocraft-0.24.6-web.zip",
+        "sha256": "586918a3874f831bb7e8f66953ba5f1a0cd698ff7a172296cb009194a325df02",
         "format": "zip",
         "strip": 0,
         "into": "editors/photocraft-web"
+      }
+    ],
+    "darwin-arm64": [
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/photocraft-0.24.6-darwin-arm64.zip",
+        "sha256": "03c5da69d44d0cc8d9f4b1692d02aae1f854f5e346661c26e042ea794fae8ef8",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/photocraft-cli",
+        "executables": {
+          "photocraft-cli": {
+            "entitlements": []
+          }
+        }
+      }
+    ],
+    "linux-arm64": [
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/photocraft-0.24.6-linux-arm64.zip",
+        "sha256": "b4b1f2b6df6c90d48238605f9449c81f27d6f29dad87546de1ed2f5358bab7ce",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/photocraft-cli",
+        "executables": {
+          "photocraft-cli": {
+            "entitlements": []
+          }
+        }
+      }
+    ],
+    "linux-x64": [
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/photocraft-0.24.6-linux-x64.zip",
+        "sha256": "1b3be1bbb88ac26254dafd660393ebfed3feb744e8aafcfb2cb1f46743fecf8d",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/photocraft-cli",
+        "executables": {
+          "photocraft-cli": {
+            "entitlements": []
+          }
+        }
+      }
+    ],
+    "windows-x64": [
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/photocraft-0.24.6-windows-x64.zip",
+        "sha256": "27ee602f52dc1bef89e48d4acb04d7c079cfa31d252d8907265ce6290b80f520",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/photocraft-cli",
+        "executables": {
+          "photocraft-cli.exe": {
+            "entitlements": []
+          }
+        }
       }
     ]
   },

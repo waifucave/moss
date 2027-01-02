@@ -66,6 +66,19 @@ describe("the registry's transitions as plugin events, one per transition, ids a
     for (const e of w.events) expect(Object.keys(e).sort()).toEqual(e.type === "plugin_changed" ? ["enabled", "id", "state", "type"] : Object.keys(e).sort());
   });
 
+  test("the person's choice of where its tools run is a change, so an open page reads again; the same choice twice is one", () => {
+    const w = world();
+    w.reg.put({ id: "tarot", manifest: m("Tarot"), treeHash: "sha256:t", approved: true });
+    w.events.length = 0;
+    for (const place of ["home", "home", null] as const) w.reg.setPlaceChoice("tarot", place);
+    expect(w.events).toEqual(Array(2).fill({ type: "plugin_changed", id: "tarot", state: "running", enabled: true }));
+    // Whom it is for, too, for what watches the registry: a plugin that follows its sessions (`sessions.watchNames`) hears of those it lost or got.
+    const heard: unknown[] = [], off = w.reg.watch((c) => heard.push(c));
+    for (const scope of ["agents", "agents", null] as const) w.reg.setScopeOverride("tarot", scope);
+    off();
+    expect(heard).toEqual(Array(2).fill({ type: "plugin", id: "tarot", state: "running" }));
+  });
+
   test("stopped by the crash rules and restarted; removed", () => {
     const w = world();
     w.reg.put({ id: "tarot", manifest: m("Tarot"), treeHash: "sha256:t", approved: true });
@@ -230,6 +243,6 @@ describe("a card's note as plain text", () => {
     expect(plainNote(`x${"\u{e0041}"}y`)).toBe("xy");
     const long = plainNote("é".repeat(800));
     expect([...long].length).toBe(500);
-    expect(long.endsWith("…")).toBe(true);
+    expect(long).toBe("é".repeat(500));
   });
 });

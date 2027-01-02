@@ -25,6 +25,7 @@ import { utf16 } from "./strings";
 import {
   AnyPluginId, BotId, CardId, MAX_CHILD_PLUGINS, ComputerName, DeviceId, Empty, OkCheckboxId, SessionId, Sha256Hex, Text, Timestamp, TreePath, TurnOrigin,
 } from "./common";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
 /** What a card asks about. */
@@ -176,6 +177,11 @@ export const CardMeta = z.object({
    *  plain `approvals` hears and places these alone; `approvals.all` hears every card. */
   ownedBy: z.array(AnyPluginId).max(2).optional(),
   origin: TurnOrigin,
+  /** Somebody else than the person wanted it: a bot, an agent, a routine or a plugin, in a turn no message of theirs started. It says where the card shows
+   *  (`personsCard`) and nothing else; `origin` stays the asker's word on how long it waits. Never on a card that binds a call. */
+  wantedByOther: z.literal(true).optional(),
+  /** The card has boxes to tick (a plugin that brings others): it is answered on its whole page, which draws them. */
+  boxes: z.literal(true).optional(),
   /** What a `change` card is about (`device-add`, `plugin-remove`…): the subject only, never the card's words. A plugin that draws the
    *  cards its own page raised (Settings places the ones it started) reads it to know which are its to place. Absent on any other
    *  card, and on a card an older engine sent: then nothing is read from it. */
@@ -351,7 +357,35 @@ export const SignedCardAnswer = z.object({
 });
 export type SignedCardAnswer = z.infer<typeof SignedCardAnswer>;
 
+/** One way's answer about one command (`reviewer.compare`). `unsure` and `refused` are a decision model's, which then counts for nothing. */
+export const ReviewerAnswer = z.object({
+  verdict: z.enum(["safe", "unsafe", "unsure", "refused", "failed"]),
+  ms: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative().optional(),
+  /** The risk a decision model picked. */
+  risk: utf16(64).optional(),
+  /** How likely a decision model finds it safe, 0 to 1. */
+  safe: z.number().min(0).max(1).optional(),
+  /** What kind of failure it was, never a provider's own text. */
+  why: utf16(100).optional(),
+});
+export type ReviewerAnswer = z.infer<typeof ReviewerAnswer>;
+export const ReviewerComparison = z.object({
+  chat: ReviewerAnswer,
+  /** Absent: the reviewer's provider has no decision model that the sign-in here can ask. */
+  decision: ReviewerAnswer.optional(),
+  models: z.object({ chat: utf16(300).optional(), decision: utf16(300).optional() }),
+});
+export type ReviewerComparison = z.infer<typeof ReviewerComparison>;
+
 export const APPROVALS_METHODS = {
+  reviewerCompare: defineMethod({
+    name: "reviewer.compare", owner: "C", roles: ["cli"], userOnly: true, noSessions: true,
+    chat: NOT_A_SETTING.noControl,
+    params: z.object({ command: utf16(20_000, 1), cwd: utf16(4096, 1).optional() }),
+    result: ReviewerComparison,
+    doc: "From the person's terminal: what the command reviewer's chat model and its provider's decision model each say of one command, with the time and the cost. The command is never run, kept or logged.",
+  }),
   cardList: defineMethod({
     /** A terminal (`cli`) only reads: the cards of the conversations it follows (`session.attach`), and it may be the person's own alone,
      *  never one that a session started. It answers none (`card.answer`). */

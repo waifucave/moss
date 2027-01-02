@@ -41,6 +41,7 @@ const KEPT: string[] = [
   "a write: refused by the press check (no press seen)",
   "voice: refused by the press check (the press landed in another frame) (3 like it left out)",
   "voice: talk held (button)",
+  "voice: talk held (key) while the last words are written: it begins after",
   "voice: the talk command didn't run (no voice plugin's talk command, or the engine didn't take it)",
   "updater: the engine was still answering after 15 s; update deferred",
   "updater: the engine was still closing after 15 s; update deferred",
@@ -66,12 +67,27 @@ const KEPT: string[] = [
   "release: notice behind (installing)",
   "release: asked the OS to start the new engine (failed, 3)",
   "release: asked the OS to start the new engine (failed, 1, the OS refused)",
+  "updater: an install of 0.125.0 came to nothing; it isn't tried again by itself yet",
+  "updater: no engine runs, so nothing can be cut off",
+  "updater: the try can't be noted; nothing installs by itself until it can",
+  "release: the new engine has no room: 1.7 GB more is needed",
+  "release: the try can't be noted; nothing is installed until it can",
+  "updater: the person went back from 0.125.0; it waits for their press",
+  "release: the person went back from 0.126.0; 0.125.0 waits for their press",
+  "updater: 0.126.0 takes the place of 0.125.0",
+  "updater: 0.125.0 is installed",
+  "updater: 0.125.0 can't be taken: this copy runs from a disk image",
+  "updater: 0.125.0 can't be taken: the disk is full",
+  "updater: the download stopped moving; the next check starts it anew",
+  "updater: the update server can't be reached",
+  "release: 0.125.0 was installed and isn't here: the person is told, and it is tried again later",
+  "release: the update downloaded but the app still runs; checking again later",
   "updater: installing 0.125.0 now the daemon is idle",
   "updater: the daemon can't be asked whether it is idle; the update waits",
   "sealed: answer refused (no such sealed button)",
   "sealed: answer refused (no visibility reading came with the press (already used))",
   "sealed: answer refused (no visibility reading came with the press)",
-  "sealed: answer refused (the card is placed on the island)",
+  "sealed: answer refused (the card is placed elsewhere)",
   "sealed: answer refused (MOSS saw no press of its own land in this button (the answer came 200 ms past the bound of 1500))",
   "sealed: answer refused (MOSS's answer key isn't registered (waiting))",
 ];
@@ -116,15 +132,14 @@ const REDUCED: [string, string][] = [
   [`overlap: no window list (${SECRET}); the in-page check stands alone`, "overlap: no window list; the in-page check stands alone"],
   [`overlap: the OS window list couldn't be read for a press (${SECRET}); the in-page check stands alone`, "overlap: the OS window list couldn't be read for a press; the in-page check stands alone"],
   [`updater: pair.exiting{update} refused or not answered: ${SECRET}`, "updater: pair.exiting{update} refused or not answered"],
+  [`updater: the attempt wasn't noted: ${SECRET}`, "updater: the attempt wasn't noted"],
+  [`updater: this version wasn't noted: ${SECRET}`, "updater: this version wasn't noted"],
   [`updater: the install threw: ${SECRET}`, "updater: the install threw"],
   [`updater: ${SECRET}`, "updater: (text not kept in the file)"],
-  [`card: ${CARD} is drawn nowhere now; the notification "${BOT} needs you" shown`, "card: a card is drawn nowhere now; the notification shown"],
-  [`card: ${CARD} is drawn nowhere now; the notification "${BOT} needs you" (not shown: headless)`, "card: a card is drawn nowhere now; the notification (not shown: headless)"],
-  [`card: ${CARD} is drawn nowhere now; the notification "${BOT} needs you" (not shown: off)`, "card: a card is drawn nowhere now; the notification (not shown: off)"],
-  [`card: ${CARD} (a change the person made) left the window as it was; notification shown`, "card: a card (a change the person made) left the window as it was; notification shown"],
-  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (switched off)`, "card: a card (a change the person made) left the window as it was; notification not shown (switched off)"],
-  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (headless)`, "card: a card (a change the person made) left the window as it was; notification not shown (headless)"],
-  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (no notifications)`, "card: a card (a change the person made) left the window as it was; notification not shown (no notifications)"],
+  [`card: ${CARD} left the window as it was; notification shown`, "card: a card left the window as it was; notification shown"],
+  [`card: ${CARD} left the window as it was; notification not shown (switched off)`, "card: a card left the window as it was; notification not shown (switched off)"],
+  [`card: ${CARD} left the window as it was; notification not shown (headless)`, "card: a card left the window as it was; notification not shown (headless)"],
+  [`card: ${CARD} left the window as it was; notification not shown (no notifications)`, "card: a card left the window as it was; notification not shown (no notifications)"],
   [`sealed: a press over ${CARD} button:allow_once reached no sealed page; it says press again`, "sealed: a press reached no sealed page; it says press again"],
   [`sealed: press on ${CARD}: fresh report uncovered after 120 ms`, "sealed: a press: fresh report uncovered after 120 ms"],
   [`sealed: press on ${CARD}: ${SECRET}`, "sealed: a press: (the page's word not kept)"],
@@ -164,7 +179,7 @@ describe("what MOSS writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(^|[^A-Za-z0-9_.])(?:this\.|d\.|o\.|deps\.)?log\(\s*[`"]/gm)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 7, "index.ts": 24, "needs-you.ts": 3, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 16, "voice.ts": 2 });
+    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 6, "index.ts": 22, "needs-you.ts": 3, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 16, "voice.ts": 3 });
   });
 
   test("the file's writer in index.ts is fed through fileLine, never the raw line", () => {

@@ -1,12 +1,11 @@
 // The credential-file notice reaches the person as a readable line: fixed words in `text`, the file in `where.file`, whatever the file's name, through the
-// real notice store (which cuts and cleans what it is given) and the protocol's own schema; the island says its own line for it.
+// real notice store (which cuts and cleans what it is given) and the protocol's own schema.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EngineNotice } from "@waifucave/moss-protocol";
 import { EngineNoticeStore, noticesPath } from "../../src/engine-notices/store";
-import { ISLAND_LINES, noticeLine } from "../../src/engine-notices/island";
 import { CREDENTIAL_NOTICE_KIND, CREDENTIAL_NOTICE_TEXT, undeniedCredentialNotice } from "../../src/fence/win-credential-notice";
 
 describe("the notice for a credential file MOSS can't hold back", () => {
@@ -39,16 +38,6 @@ describe("the notice for a credential file MOSS can't hold back", () => {
       const again = new EngineNoticeStore({ home: dir, minIntervalMs: 0, log: () => {} }).list().notices;
       expect(again).toHaveLength(3);
       expect(JSON.parse(readFileSync(noticesPath(dir), "utf8")).notices.every((n: { kind: string }) => n.kind === CREDENTIAL_NOTICE_KIND)).toBe(true);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
-
-  test("the island says its own line for the kind (and the general one is for the kinds with none)", () => {
-    expect(ISLAND_LINES[CREDENTIAL_NOTICE_KIND]).toBe("A credential file can't be held back. Open MOSS.");
-    const dir = mkdtempSync(join(tmpdir(), "moss-cred-notice-"));
-    try {
-      const store = new EngineNoticeStore({ home: dir, minIntervalMs: 0, log: () => {} });
-      store.add(undeniedCredentialNotice("C:\\x\\npmrc"));
-      expect(noticeLine(store.list().notices, Date.now())?.text).toBe("A credential file can't be held back. Open MOSS.");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

@@ -14,8 +14,8 @@
 //   file or the message through its own plugin API, where the daemon checks its own access.
 // Sealed card frames are outside both (E-M3).
 import type { OpenTarget } from "@waifucave/moss-plugin-sdk/ui/bridge";
-import { SessionId, TreePath } from "@waifucave/moss-protocol";
-import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
+import { SessionId, STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, TreePath } from "@waifucave/moss-protocol";
+import { rasterType, USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { STALL_CREDIT_MAX_MS } from "@waifucave/moss-app-release/stall-watch";
 
 export interface MenuItem {
@@ -25,6 +25,18 @@ export interface MenuItem {
   checked?: boolean;
   type?: "normal" | "separator" | "checkbox";
   submenu?: MenuItem[];
+  /** A place the core opens when the person picks the item (the asking part's plugin holds `shell.control`). */
+  opens?: OpenTarget;
+}
+
+/** The place the item with that id opens, or undefined. */
+export function menuOpens(items: readonly MenuItem[], id: string | null): OpenTarget | undefined {
+  for (const it of items) {
+    if (id !== null && it.id === id) return it.opens;
+    const below = it.submenu === undefined ? undefined : menuOpens(it.submenu, id);
+    if (below !== undefined) return below;
+  }
+  return undefined;
 }
 
 export interface MenuRequest {
@@ -67,6 +79,9 @@ export function checkMenu(raw: unknown): { items: MenuItem[] } | { error: string
         if (ids.has(it.id)) return `two items have the id ${it.id}`;
         ids.add(it.id);
         item.id = it.id;
+        const opens = it.opens === undefined ? undefined : openTarget(it.opens);
+        if (it.opens !== undefined && opens === undefined) return "an item opens a place in the app";
+        if (opens !== undefined) item.opens = opens;
       }
       out.push(item);
     }
@@ -211,22 +226,34 @@ export function inRegions(point: { x: number; y: number }, regions: readonly Rec
 
 /** How click-through follows the cursor where the OS doesn't forward its moves to an ignoring window (Linux). */
 export const CLICK_THROUGH_POLL_MS = 120;
+/** And with the cursor on a window whose shape matters, or as near as a hand moves it between two looks. */
+export const CLICK_THROUGH_NEAR_MS = 16;
+export const CLICK_THROUGH_NEAR_PX = 240;
+export function cursorNear(at: { x: number; y: number }, b: { x: number; y: number; width: number; height: number }): boolean {
+  return at.x >= b.x - CLICK_THROUGH_NEAR_PX && at.y >= b.y - CLICK_THROUGH_NEAR_PX && at.x < b.x + b.width + CLICK_THROUGH_NEAR_PX && at.y < b.y + b.height + CLICK_THROUGH_NEAR_PX;
+}
 
 /** A surface's click-through (§5.5, G's ask): it takes clicks inside its regions and lets the rest through to what is
  *  under it. On macOS and Windows the OS forwards the cursor's moves to a window that ignores the mouse, so the window
  *  follows them with no timer; on Linux, where it doesn't, the cursor's place is read every `CLICK_THROUGH_POLL_MS`.
  *  It calls `apply` only when the answer changes. */
 export class ClickThrough {
-  private regions: readonly Rect[] = [];
+  private takes: (at: { x: number; y: number }) => boolean = () => false;
   private on = false;
+  private held = false;
   private ignoring: boolean | undefined;
 
   constructor(private readonly apply: (ignore: boolean) => void) {}
 
   /** The surface's regions, and whether it shows; with none (or hidden) it takes every click, as a normal window. */
   set(regions: readonly Rect[], visible: boolean, at: { x: number; y: number } | undefined): void {
-    this.regions = regions;
-    this.on = visible && regions.length > 0;
+    this.follow((p) => inRegions(p, regions), visible && regions.length > 0, at);
+  }
+
+  /** The same for a surface that says its shape another way (`takes`: whether it takes a click there). */
+  follow(takes: (at: { x: number; y: number }) => boolean, on: boolean, at: { x: number; y: number } | undefined): void {
+    this.takes = takes;
+    this.on = on;
     if (!this.on) {
       this.decide(false);
       return;
@@ -237,7 +264,13 @@ export class ClickThrough {
   /** The cursor, in the window's own space, moved (undefined: it left the window). */
   move(at: { x: number; y: number } | undefined): void {
     if (!this.on) return;
-    this.decide(at === undefined || !inRegions(at, this.regions));
+    this.decide(!this.held && (at === undefined || !this.takes(at)));
+  }
+
+  /** While the person moves the surface it keeps the mouse, wherever the cursor is on it. */
+  hold(on: boolean, at: { x: number; y: number } | undefined): void {
+    this.held = on;
+    this.move(at);
   }
 
   get active(): boolean {
@@ -606,7 +639,8 @@ export function sendTarget(v: unknown): { bot: string } | { session: string } | 
  *  for their number. A coding session can stage them one by one (`sent-with.ts`); a bot's go with the words (`user.send`). */
 export const SESSION_PICTURES_MAX = 8;
 
-/** The images that may go with the user's words: at most `most`, PNG, JPEG or WebP, each at most 7.5 MB. */
+/** The images that may go with the user's words: at most `most`, PNG, JPEG or WebP by their first bytes (a page types a file by its
+ *  ending, and the engine refuses one named as another kind), each at most what the engine takes in one request. */
 export function sendImages(v: unknown, most = USER_SEND_PICTURES_MAX): { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] | { error: string } {
   if (v === undefined) return [];
   if (!Array.isArray(v) || v.length > most) return { error: `at most ${most === 8 ? "eight" : most} pictures` };
@@ -614,10 +648,16 @@ export function sendImages(v: unknown, most = USER_SEND_PICTURES_MAX): { mediaTy
   for (const i of v) {
     const m = (i as { mediaType?: unknown })?.mediaType;
     const d = (i as { data?: unknown })?.data;
-    if ((m !== "image/png" && m !== "image/jpeg" && m !== "image/webp") || !(d instanceof Uint8Array) || d.length === 0 || d.length > 7_500_000) return { error: "a picture is a PNG, JPEG or WebP of at most 7.5 MB" };
-    out.push({ mediaType: m, data: Buffer.from(d).toString("base64") });
+    if ((m !== "image/png" && m !== "image/jpeg" && m !== "image/webp") || !(d instanceof Uint8Array) || d.length === 0 || d.length > STAGE_IMAGE_MAX_BYTES) return { error: "a picture is a PNG, JPEG or WebP of at most 5.8 MB" };
+    out.push({ mediaType: rasterType(d) ?? m, data: Buffer.from(d).toString("base64") });
   }
   return out;
+}
+
+/** Whether these pictures go with the words in one `user.send`: at most four, and with the words within its one request. A coding session
+ *  takes more, or larger ones, each on its own (`sent-with.ts`). */
+export function fitsOneCall(images: readonly { data: string }[], words = ""): boolean {
+  return images.length <= 4 && images.reduce((n, i) => n + i.data.length, Buffer.byteLength(words)) <= STAGE_IMAGE_B64_MAX_LENGTH;
 }
 
 function text(v: unknown, max: number): string | undefined {

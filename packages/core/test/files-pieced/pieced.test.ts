@@ -268,7 +268,7 @@ describe("a pieced write to a picked save file (grant:)", () => {
   const SAVE = "grant:22222222-2222-4222-8222-222222222222";
   const OPEN = "grant:11111111-1111-4111-8111-111111111111";
   function picked() {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), "pieced-grants-")));
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), "pieced-grants-")));
     dirs.push(home);
     const moss = join(home, ".moss");
     for (const d of ["Documents", ".moss/plugins-state"]) mkdirSync(join(home, d), { recursive: true });
@@ -310,7 +310,8 @@ describe("a pieced write to a picked save file (grant:)", () => {
     console.log(`picked save file: wrote ${back.length} bytes, hash match ${sha(back) === sha(big)}, old file seen during the write ${oldSeen}, temps left ${temps(join(home, "Documents")).length}`);
     expect([back.length, sha(back), oldSeen]).toEqual([big.length, sha(big), true]);
     expect(temps(join(home, "Documents"))).toEqual([]);
-    expect(statSync(join(home, "Documents/talk.pptx")).mode & 0o777).toBe(0o644);
+    // Windows has no mode bits beyond the read-only mark.
+    expect(statSync(join(home, "Documents/talk.pptx")).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o644);
   }, 120_000);
 
   test("refused: an open pick at begin, another plugin's handle; commit:false leaves the original and no temp", async () => {
@@ -330,8 +331,8 @@ describe("a pieced write to a picked save file (grant:)", () => {
 });
 
 describe("a pieced write to a picked save file (grant:): the rest", () => {
-  test("a hard-linked save file is refused at begin; a read-only (0444) one is written and keeps its mode; a failed piece's tail is cut", async () => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), "pieced-grants-")));
+  test("a hard-linked save file is refused at begin; a read-only one is refused in plain words and stays; a failed piece's tail is cut", async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), "pieced-grants-")));
     dirs.push(home);
     const moss = join(home, ".moss");
     for (const d of ["Documents", ".moss/plugins-state"]) mkdirSync(join(home, d), { recursive: true });
@@ -347,7 +348,21 @@ describe("a pieced write to a picked save file (grant:): the rest", () => {
     const tree = new Proxy({}, { get: () => () => { throw new Error("the tree was asked"); } }) as unknown as CoreTree;
     const files = filesApiRoutes(tree, () => picked, new PiecedWrites({ timer: false }));
     expect(isContractError(await rejection(files["files.writeBegin"]!([LINKED], ctx())), "refused")).toBe(true);
+    // Marked read-only: refused at begin, before any bytes, and by a plain write.
+    const marked = await rejection(files["files.writeBegin"]!([RO], ctx()));
+    expect((marked as Error).message).toBe("ro.pptx is read-only on this environment, so it wasn't written over. Save it under another name.");
+    const plain = await rejection(Promise.resolve().then(() => files["files.write"]!([RO, "NEW"], ctx())));
+    expect((plain as Error).message).toBe((marked as Error).message);
+    expect([readFileSync(join(home, "Documents/ro.pptx"), "utf8"), temps(join(home, "Documents"))]).toEqual(["OLD", []]);
+    chmodSync(join(home, "Documents/ro.pptx"), 0o644);
+    // Marked while a write is under way: the commit says so, and the temp goes.
     const store = new PiecedWrites({ timer: false });
+    const late = await store.begin("office", () => picked.pieced("office", RO));
+    await store.piece("office", late, 0, new Uint8Array(10).fill(9));
+    chmodSync(join(home, "Documents/ro.pptx"), 0o444);
+    expect(((await rejection(store.end("office", late, true))) as Error).message).toBe((marked as Error).message);
+    expect([readFileSync(join(home, "Documents/ro.pptx"), "utf8"), temps(join(home, "Documents"))]).toEqual(["OLD", []]);
+    chmodSync(join(home, "Documents/ro.pptx"), 0o644);
     let failNext = false;
     const h = await store.begin("office", async () => {
       const b = await picked.pieced("office", RO);
@@ -358,16 +373,32 @@ describe("a pieced write to a picked save file (grant:): the rest", () => {
     await rejection(store.piece("office", h, 1000, new Uint8Array(5000).fill(2)));
     await store.piece("office", h, 1000, new Uint8Array(100).fill(3));
     await store.end("office", h, true);
-    const back = readFileSync(join(home, "Documents/ro.pptx"));
-    const mode = statSync(join(home, "Documents/ro.pptx")).mode & 0o777;
-    console.log(`picked read-only file: ${back.length} bytes (1100 written), mode ${mode.toString(8)}, temps ${temps(join(home, "Documents")).length}`);
-    expect([back.length, mode]).toEqual([1100, 0o444]);
+    expect(readFileSync(join(home, "Documents/ro.pptx")).length).toBe(1100);
     expect(temps(join(home, "Documents"))).toEqual([]);
     expect(readFileSync(join(home, "Documents/two.pptx"), "utf8")).toBe("ONE");
   });
 
+  // Windows has no folder that refuses new files by its mode, and root is refused nothing.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a folder that can't be written is said in words, not by the system's code", async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), "pieced-grants-")));
+    dirs.push(home);
+    const moss = join(home, ".moss"), shut = join(home, "Documents");
+    for (const d of ["Documents", ".moss/plugins-state"]) mkdirSync(join(home, d), { recursive: true });
+    const grants = new PluginGrants({ mossHome: moss, userHome: home, fenced: () => new MossFence({ home, mossHome: moss }).fencedSet(), installed: () => true, now: () => 1000, name: () => "Studio" });
+    const SHUT = "grant:55555555-5555-4555-8555-555555555555";
+    grants.add({ pluginId: "office", token: SHUT, path: join(shut, "new.pptx"), kind: "file", access: "write" });
+    const picked = grantFiles(grants);
+    const said = "new.pptx can't be written on Studio: the system doesn't allow it there. Save it under another name or in another folder.";
+    chmodSync(shut, 0o555);
+    try {
+      expect(((await rejection(picked.pieced("office", SHUT))) as Error).message).toBe(said);
+      await expect(picked.write("office", SHUT, Buffer.from("NEW"))).rejects.toThrow(said);
+    } finally { chmodSync(shut, 0o755); }
+    expect(temps(shut)).toEqual([]);
+  });
+
   test("a crash's leftover temp on this disk is removed at the next start, from the record in the run folder", async () => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), "pieced-record-")));
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), "pieced-record-")));
     dirs.push(home);
     const moss = join(home, ".moss"), run = join(moss, "run");
     for (const d of ["Documents", ".moss/plugins-state"]) mkdirSync(join(home, d), { recursive: true });

@@ -113,19 +113,23 @@
   padding: 0;
 }
 
-/* As large as fits: the panel's width, or its height less the title and the bar, whichever ends first. */
+/* As large as fits: the panel's width, or its height less the title, the relay's line where it stands and the bar with two lines beside its buttons, whichever ends first. */
 .cl-screen__view {
   position: relative;
   box-sizing: border-box;
   flex: none;
   align-self: center;
-  width: min(100%, calc((100cqh - 100px) * var(--cl-screen-ratio)));
+  width: min(100%, calc((100cqh - 104px - var(--cl-screen-line, 0px)) * var(--cl-screen-ratio)));
   background: var(--moss-color-surface);
   border: 1px solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-small);
   cursor: default;
   overflow: hidden;
   touch-action: none;
+}
+
+[data-relay-notice] + .cl-screen__view {
+  --cl-screen-line: 36px;
 }
 
 .cl-screen__canvas {
@@ -190,6 +194,7 @@
   font-size: var(--moss-font-size-label);
 }
 
+/* Whatever stands here (that it is watched, the numbers, that it is locked, a line that lasts) has the same place, so the buttons beside it have theirs. */
 .cl-screen__numbers {
   display: flex;
   flex: 1 1 12em;
@@ -199,13 +204,58 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The words and the buttons stay on one line together, beside the numbers or over them. */
+.cl-screen__numbers > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cl-screen__measured {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The words and the buttons stay on one line together, beside the numbers or over them; where a narrow panel has no room for all of them, on two. */
 .cl-screen__controls {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--moss-space-s);
   white-space: nowrap;
+}
+
+/* Whose sound is heard: the choice, no wider than a short name, and its menu over the button. */
+.cl-screen__sound {
+  position: relative;
+  display: inline-flex;
+}
+
+.cl-screen__sound > button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--moss-space-xs);
+}
+
+.cl-screen__sound-now {
+  overflow: hidden;
+  max-width: 9em;
+}
+
+.cl-screen__sound-icon {
+  flex: none;
+}
+
+.cl-screen__sound-menu {
+  position: absolute;
+  z-index: 3;
+  inset-block-end: 100%;
+  inset-inline-end: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(240px, 90vw);
+  --cl-menu-width: 240px;
+  padding-block-end: 6px;
 }
 
 .cl-screen__away {
@@ -228,4 +278,323 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* ---- A computer in use: the thinking bubble that closes round its screen, and its page (both apps; an app sets `--cl-use-rim` and `--cl-use-bar` to its own) ---- */
+
+/* The line on top with OpenSky's logo at its right, the picture under it from edge to edge, and a rim round both. */
+.cl-use-bubble,
+.cl-conv-end:has([data-closes-round="rim"]) {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  align-self: flex-start;
+  width: 420px;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--cl-use-bar, var(--moss-color-raised));
+}
+
+.cl-use-bubble:has(> .cl-use-bubble__open:hover),
+.cl-conv-end:has([data-closes-round="rim"] > .cl-use-bubble__open:hover) {
+  background: linear-gradient(var(--moss-color-hover), var(--moss-color-hover)), var(--cl-use-bar, var(--moss-color-raised));
+}
+
+.cl-use-bubble::after,
+.cl-conv-end:has([data-closes-round="rim"])::after,
+.cl-use-bubble__view::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--cl-use-rim, var(--moss-color-hairline));
+  border-radius: inherit;
+  corner-shape: inherit;
+  pointer-events: none;
+}
+
+.cl-use-bubble__logo {
+  position: absolute;
+  top: 9px;
+  right: 12px;
+}
+
+/* The picture has the card's corners at its top too; the line's grey comes down beside them. */
+.cl-use-bubble__view {
+  position: relative;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--moss-color-surface);
+  animation: cl-use-comes 0.4s ease-out;
+}
+
+@keyframes cl-use-comes {
+  from { opacity: 0; }
+}
+
+.cl-use-bubble__view img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* All of it can be pressed; what stands on its line and is pressed itself lies over this. (A button is as large as its words without a size of its own.) */
+.cl-use-bubble__open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.cl-use-bubble__open:focus-visible,
+.cl-use-screen__take:focus-visible,
+.cl-use-page__close:focus-visible {
+  outline: 2px solid var(--moss-color-text);
+  outline-offset: 2px;
+}
+
+.cl-use-bubble__open:focus-visible {
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-use-bubble__view {
+    animation: none;
+  }
+}
+
+/* MOSS Code: the conversation's working line is the bubble's (its box is `.cl-conv-end`). */
+.cl-use-end {
+  flex: none;
+  color: var(--moss-color-text-muted);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-body);
+}
+
+.cl-conv-end:has([data-closes-round="plain"]) {
+  position: relative;
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+/* As high as a bubble of one line, and clear of the logo. */
+.cl-conv-end:has([data-closes-round="rim"]) > .cl-conv-working,
+[data-closes-round="rim"] > .cl-use-end__line {
+  box-sizing: border-box;
+  min-height: 42px;
+  margin: 0;
+  padding: 9px 48px 9px 16px;
+}
+
+/* (Words too long for one line go on in the next: none of them may be lost at the largest text.) */
+.cl-use-end__line {
+  display: block;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+[data-closes-round="plain"] > .cl-use-end__line {
+  padding-inline: var(--cl-text-inset, 0px);
+}
+
+/* One line: who has control in the working line's place, and the dots only where there is none. */
+.cl-conv-end:has([data-says]) > .cl-conv-working,
+.cl-conv-working ~ .cl-use-end > .cl-use-end__dots,
+.cl-conv-working ~ * .cl-use-end__dots {
+  display: none;
+}
+
+.cl-conv-end:has([data-closes-round]) > .cl-conv-working button {
+  position: relative;
+  z-index: 1;
+}
+
+.cl-use-end__dots {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cl-use-end__dots > i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cl-person-line, var(--moss-color-text));
+  animation: cl-use-dot 1.08s infinite;
+}
+
+.cl-use-end__dots > i:nth-child(2) { animation-delay: 0.18s; }
+.cl-use-end__dots > i:nth-child(3) { animation-delay: 0.36s; }
+
+@keyframes cl-use-dot {
+  0% { opacity: 0.4; transform: none; animation-timing-function: steps(4, end); }
+  33.33% { opacity: 1; transform: translateY(-2px); animation-timing-function: steps(4, end); }
+  66.67%, 100% { opacity: 0.4; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-use-end__dots > i {
+    animation: none;
+  }
+}
+
+.cl-use-screen__foot > img {
+  flex: none;
+}
+
+.cl-use-screen {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+}
+
+.cl-use-screen__view {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--cl-use-bar, var(--moss-color-raised));
+}
+
+.cl-use-screen__view > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Where the agent's own pointer is in the picture. */
+.cl-use-screen__pointer {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid var(--moss-color-surface);
+  border-radius: 50%;
+  background: var(--moss-color-text);
+}
+
+/* The screen itself, in the picture's place. */
+.cl-use-screen .cl-screen-panel {
+  container-type: normal;
+  flex: none;
+  overflow: visible;
+  background: transparent;
+}
+
+.cl-use-screen .cl-screen__view {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  border-radius: 12px;
+}
+
+.cl-use-screen__foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 4px 0;
+  font-size: var(--moss-font-size-body);
+  line-height: 1.4;
+}
+
+.cl-use-screen__foot > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* White with black words in the dark, the other way round in the light. */
+.cl-use-screen__take {
+  display: block;
+  flex: none;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 16px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--moss-color-text);
+  color: var(--moss-color-surface);
+  font-family: inherit;
+  font-size: var(--moss-font-size-body);
+  cursor: pointer;
+}
+
+.cl-use-screen__take:hover {
+  opacity: 0.9;
+}
+
+.cl-use-screen__take:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* MOSS Code: over the whole window, under the bar the system draws its buttons in. */
+.cl-use-page {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: 0 24px 24px;
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  -webkit-app-region: no-drag;
+}
+
+.cl-use-page__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  min-height: 56px;
+}
+
+.cl-use-page__head h2 {
+  margin: 0 48px;
+  font-size: var(--moss-font-size-body);
+  font-weight: 600;
+  text-align: center;
+}
+
+.cl-use-page__close {
+  position: absolute;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--moss-color-raised);
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+
+/* As large as the window lets the whole picture be, its line and its button under it. */
+.cl-use-page .cl-use-screen {
+  width: min(100%, calc((100vh - 200px) * 1.6));
+  margin: auto;
+}
+
+.cl-use-page .cl-use-screen__take {
+  max-width: 360px;
+  margin-inline: auto;
 }

@@ -90,6 +90,11 @@ at the picture show under the panel's cards, menus and bubbles, on the ground th
 the paint, crop, shape and text tools then go on in new lines piece by
 piece, each label with its field, and a bar on several lines shows no rules between its groups.
 
+`libs/patches/0021-program-names-out.patch` (Documents and Photo, for their command-line programs), in `crates/control/src/agents`
+(`folders.rs`, `live.rs`, `switch.rs`) and `crates/flags/src/lib.rs`: the folder an agent's files default to is `Documents/MOSS/Agents`,
+a message says "the launcher", the suite's flags are looked for in a folder named `MOSS Editors`, and the makers' launcher is not
+looked for (MOSS has none, so it lets no agent into an open window).
+
 `libs/patches/0013-quiet-menu-row.patch` (PDF only), in `crates/ui-widgets/src/list/row/style.rs`: a menu's row under the pointer is grey.
 Documents' newer library lets the app choose that (`CommandHighlight::Hover`, in its `app.rs`).
 
@@ -140,6 +145,11 @@ three controls at panel and desktop widths.
 `photocraft/patches/0012-editable-pdfs.patch` (`crates/io/src/pdf_editable.rs`) tests native editable import with both
 sets of names. The importer already reads the page's drawing commands without consulting the metadata. Its existing
 limits on which pages can become layers still apply.
+
+`photocraft/patches/0022-save-a-copy.patch` (`crates/ui-egui/src/app/files.rs`, `control.rs`, `control/dispatch.rs`,
+`save_identity_tests.rs`): the page's `file.saveCopy {path}` hands over the document as it stands, under the name Vector and Video
+have for it. The document keeps its own path, unsaved mark, undo steps and status line; `app.save` changes the first two. The copy
+comes as a file asked for (`id: "asked"`). Why: MOSS keeps a copy of unsaved work. The program has it as `file.saveACopy`, unchanged.
 
 ### FigCraft
 
@@ -325,6 +335,12 @@ derived from the accent seed), `0008-neutral-solid.patch` makes the solid pin it
 each group's hue, and `0009-neutral-visuals.patch` pins egui's own selection, link and widget-state visuals to
 the host's selected fill and text colours (the resolved accent can still carry a hue), and
 `0010-theme-received-test.patch` is a regression test that the host theme is received with its accent neutral.
+
+PdfCraft `0013-save-a-copy.patch` (`crates/ui-egui/src/control/requests.rs`, `editing/save.rs`, `app.rs`, `lib.rs`,
+`tests/it/control.rs`; `apps/pdfcraft-web/src/main.rs`): `file.saveCopy {path}` writes the document in front as it stands: its last
+saved file with the changes since, checked to open again. Its path, unsaved mark, undo steps and Will Save actions are left alone,
+and nothing is asked about a signature, as its own Save does. What is still being typed in an open field isn't in it yet. A page
+gets it with `id: "asked"`, which a save never carries; elsewhere it is written to the path whole or not at all.
 
 LightCraft `0001-page-palette.patch` paints the host's palette over its tokens (the photo's surround keeps the
 light pins in both appearances) and carries the theme over its own `lightcraft:theme` message; the hosted library
@@ -514,6 +530,14 @@ is; before that, the clean-up took it for shadowed paper and drew stripes and wh
 The layer's own font, for pages with letters beyond Western European ones, is described (`FontDescriptor`, in
 `crates/engine/src/ocr/layer.rs`): without that macOS finds no word on such a page.
 
+Vector's page holds each font it fetches once (`vectorcraft/patches/0009-each-font-once.patch`: `crates/text`,
+`xtask/src/web_fonts.rs`): the documents read the interface's own files in `fonts/ui/`, where they had a second copy of each.
+Effects' page has its Japanese face once for its text and its interface (`effectcraft/patches/0005-japanese-text-face.patch`).
+That file holds every weight and is thinnest by default: where it fills in, `effectcraft/patches/0006-japanese-weight.patch` draws
+it at the weight of the text or the interface face it stands in for. Its Japanese characters are as wide in every weight.
+Vector's page also loads the Korean and Hindi faces its interface asks for into the document's fonts, once it runs, and a character
+no face has leaves its room empty in a drawing (`vectorcraft/patches/0010-scripts-in-a-drawing.patch`).
+
 Vector (`vectorcraft/patches/0007-quiet.patch`). `0008-stays-whole.patch` (`crates/ui-egui/src/canvas.rs`, `quiet.rs`, `quiet_tests.rs`,
 `state.rs`): a drawing opens with its whole artboard in the panel, whatever view it was saved with, and is fitted again when the
 panel's size changes, until the person zooms or moves it:
@@ -572,11 +596,86 @@ Video (`filmcraft/patches/0004-quiet.patch`) and Motion (`effectcraft/patches/00
 | Export | The black button: Video's small export card, with every setting in the name's menu; Motion's card with a video, a moving picture, a picture of this moment and the render queue |
 | Home (Motion) | More, "Start page" |
 
+Video's `filmcraft/patches/0005-wrap-panel-status.patch` measures messages against the room left by a running job in
+`crates/ui-egui/src/quiet.rs` and wraps long ones within the panel. The narrow-panel row in `quiet_tests.rs` checks the message height and right edge.
+
+Slides and Video use `0005-japanese-panel.patch` and `0006-japanese-panel.patch` in their respective patch folders.
+In `crates/ui-egui/src/quiet.rs`, the toolbar and cards use the panel's Japanese captions. The shared web bridge checks
+the language of the host canvas or browser. Set `lang="ja-JP"` or `lang="en-US"` on the canvas before loading the editor.
+Slides' `0006-japanese-slide-prompts.patch` localizes placeholder prompts and the title layout display.
+Video's `0007-japanese-history-status.patch` translates the empty history messages.
+Its `0008-status-beside-cards.patch` reserves space for the open media and options cards when placing that message. Document text, media names and command identifiers stay as the person wrote them.
+
+Photo library's `lightcraft/patches/0018-zoom-label-width.patch` changes the footer in `crates/ui-egui/src/quiet.rs`.
+It measures the translated zoom label before placing the two zoom controls and uses a Japanese photo count in Japanese panels.
+
+Photo library's `0019-browser-export-writer.patch` routes completed file exports in the web build through the host page's
+`lightcraft:save` event when embedded and through a download only when standalone. The web app registers it in `apps/lightcraft-web/src/web.rs` and the engine uses it in
+`crates/engine/src/export/place.rs`. Native writes keep their existing staging and rename behavior.
+In that same web entry point, `0020-use-host-language.patch` gives the hosted canvas language priority over the
+browser language when choosing the library's default interface language, including zoom and import messages.
+
+### Japanese text in hosted editors
+
+Documents (0006), Photo (0013) and Sheets (0012) register the pinned Noto Sans JP font in their web font tables.
+Motion (0005) registers the same file for text and UI fallback. Each asset comes from Google Fonts at its pinned
+commit, checked by its git blob identifier, with OFL-NotoSansJP.txt beside the staged web output. The full font is
+used for arbitrary document contents. Design (0008) includes the regular BIZ UDPGothic Japanese face from its
+pinned craft-fonts manifest. Slides, PDF, Vector, Video and Photo library already include this OFL face.
+
+Documents' `0007-japanese-page-count.patch` sets the page counter language from the hosted canvas or browser
+and measures the translated label before positioning the zoom controls.
+
+Slides' `0007-web-emoji.patch` adds the monochrome Noto Emoji face in web builds for emoji clusters
+that the selected fonts cannot draw. It ships with `OFL-NotoEmoji.txt` from the pinned Google Fonts revision.
+
+### Checking a staged panel
+
+`bun test scripts/craft/japanese.test.ts` checks the Japanese face and licence selection for each web target.
+For a hosted walk, use the staged directory `$RUNNER_TEMP/out/craft-$EDITOR_ID-web` produced by
+`stage-web.ts`. After the same Playwright and Chromium setup as the browser pictures job, run
+`node scripts/craft/panel-walk.mjs` from the repository root. The script starts a loopback page, loads that
+build and puts PNGs and a JSON record under `$RUNNER_TEMP/pictures`. The test uses generated content.
+It requires the Photo library's two PDF commands to deliver page save events. Documents saves and
+reopens Japanese DOCX, ODT, RTF and text files, then checks the text again. Review the pictures for missing glyphs.
+A command recorded as returned still needs its effect checked.
+For just the Japanese samples in both themes, run `node scripts/craft/panel-walk.mjs --japanese-text`.
+On Documents, Slides, Video and Photo library this focused check sets the browser to English and requests Japanese on the canvas.
+
 ## What ships, and the credit
 
 The web build keeps only what the page needs: the glue module, the wasm, `index.html`, and MOSS's `moss-boot.js` and
 `moss-editor.json` (`scripts/craft/stage-web.ts`). Each output carries its editor's `LICENSE-MIT`, `LICENSE-APACHE` and
 `NOTICE`, and `MOSS-NOTICE.txt` with the upstream credit and patch list.
+
+The command-line programs of Sheets, Documents, Slides and Photo (`"program": true` in `pins.json`) ship for macOS on Apple silicon,
+Windows on x64 and Linux on x64 and arm64. MOSS's bots work with them while the editor's panel is closed.
+`scripts/craft/stage-cli.ts` puts the program beside the same licence and notice files, with the licence of every face built into
+it: Sheets has its own four faces of Carlito, two of Inter and Noto Sans JP, Documents and Slides every face of their craft-fonts manifests as the
+makers' native builds do and Noto Emoji, Photo its interface's, Noto Sans JP and Noto Emoji. `scripts/craft/program-check.ts` asks each what MOSS asks of it, and
+has each draw Japanese characters one at a time (Sheets in a PDF, on Linux), and emoji: a character with no face would be the same
+empty box each time. Sheets leaves emoji out of a PDF, and every program leaves out one that no face has. The run keeps a picture of each as `pictures-program-<editor>`.
+Photo's is built without its graphics card renderer (`--no-default-features`), which MOSS never asks for. What changes in their sources:
+
+- `gridcraft/patches/0013-japanese-in-pdfs.patch` (`crates/pdf/src`): a PDF names no font of the reader's computer for Japanese. The
+  characters are drawn from the panel's Noto Sans JP, at their weight, as a subset font on the page with their text; a run of Chinese
+  or Korean stays as upstream sets it, and so does an emoji. The panel's PDFs do the same, and the file is in its build once.
+- `deckcraft/patches/0011-program-emoji-face.patch` (`crates/fonts`): the emoji face its page has (0007) is in the program too, for a
+  computer without a colour one.
+- `photocraft/patches/0021-program-japanese-face.patch` (`crates/text/build.rs`): the Japanese face its page has (0013) is in the program too.
+- `wordcraft/patches/0011-program-emoji-face.patch` (`crates/fonts`, `crates/render`, `crates/pdf`) and
+  `photocraft/patches/0023-program-emoji-face.patch` (`crates/text`): the emoji face Slides has (the same pinned file) is in these two
+  editors' pages and programs too, used where the computer has no colour one; in Photo also ahead of Apple's and Noto's colour fonts,
+  whose bitmaps Photo can't draw. An emoji no face has is left out of the page, the picture and the PDF, never drawn as
+  a box; Documents' `--strict` still counts it as missing. `deckcraft/patches/0012-unseen-emoji.patch` (`crates/text`) does the same in Slides.
+- `wordcraft/patches/0010-program-names-out.patch`, `deckcraft/patches/0010-program-names-out.patch` and
+  `photocraft/patches/0020-program-names-out.patch`: the maker's name, site and chat server are out of the programs' help and
+  messages (`apps/<editor>-cli/src`, and `crates/automation/src/server.rs` in Photo). Photo's Windows program has no icon and no company of the makers' (`apps/photocraft-cli/build.rs`).
+- `wordcraft/patches/0012-options-font-row.patch` (`crates/ui-egui/src/quiet.rs`): the font in the options is a field as the others there, as wide as
+  the card, and opens the fonts (the last used first, Add Font… at the end). Upstream's font box has a width of its own, wider than the card:
+  it pushed every row out at the right. A font this computer lacks keeps its mark. The font box itself is in the Home tab's card as before.
+  Here and in `pdfcraft/patches/0014-page-count-under-a-card.patch` the page's count isn't drawn under a narrow panel's card, whose edge let its shadow out.
+
 An asset with a notice (Carlito's licence) ships it under the name `pins.json` gives it, and `MOSS-NOTICE.txt` names it.
 `scripts/craft/names.ts` fails the build if an output names the upstream's brand, its chat server, its site or its
 update endpoints anywhere but those licence and notice files.

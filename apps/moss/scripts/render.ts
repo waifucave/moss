@@ -11,24 +11,31 @@ import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples"
 // scripts/background-electron.ts), its window offscreen and never shown, a temp home and user data.
 import { ANSWERS as TABLES, backends, CODES, SESSIONS, sessions } from "./bot-tables";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { usedUpText } from "../../../packages/core/src/allowance-wait";
+import { planNearlyUsedWords } from "../../../packages/core/src/bots/own-work";
 import { WAITING_TEXT } from "../../../packages/core/src/local-model/offline";
+import { cardSay } from "../../../packages/core/src/approvals/card-words";
+import { priceLine, sendsLine, WHAT_IT_COSTS } from "../../../packages/core/src/runtime-sdk/turn-loop/plugin-extras";
+import { failureWords } from "../../../packages/core/src/projector/failure-words";
+import { STATUS_WORDS } from "@waifucave/moss-protocol/status-line";
 import { startFakeEngine } from "../test/fake-engine/engine";
 import { sampleStarts } from "../test/fake-engine/routine-starts";
-import { README_QUESTION } from "../test/fake-engine/fixtures";
+import { README_QUESTION, sealedCard } from "../test/fake-engine/fixtures";
 import { pagePng } from "../test/picture";
-import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type CardSet, LEASE_FILE, LOCAL_FILES, LOCAL_FILES_FILE, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "../src/main/render-marker";
+import { BLOCK } from "../src/window/conversation/rowBlocks";
+import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type CardSet, COMPUTER_FILE, LEASE_FILE, LOCAL_FAILURES, LOCAL_FILES, LOCAL_FILES_FILE, type LocalFailure, LONG_MODELS_FILE, REPLIES_FILE, TALK_FILE, type TalkScene, TURN_FILE } from "../src/main/render-marker";
 
 // The long conversation's words (the long-scrolled scene): a person and a bot planning a week's meals.
 const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesday vegetarian?", "Add a quick lunch for Wednesday.", "How much is that for the week?", "Swap the fish for something cheaper.", "Put it all in a shopping list."];
 const ANSWERS = ["The spinach and the leftover rice. I'd start Monday with a stir-fry that uses both.", "Done: a lentil curry on Tuesday, and the leftovers make Wednesday's lunch too.", "A chickpea wrap takes ten minutes and uses what's already open.", "About $64 with the pantry staples you already have.", "Chicken thighs instead: the same protein for about $9 less.", "The list is ready, grouped by shop aisle, with quantities for two."];
 const longText = (i: number): string => (i % 2 === 0 ? ASKS : ANSWERS)[Math.floor(i / 2) % 6]!;
+const PLAN_WORDS = planNearlyUsedWords({ usedPercent: 95, plan: "Claude", resetsAt: Date.UTC(2027, 0, 1, 18), timeZone: "UTC" });
 const out = process.argv.slice(2).find((a) => !a.startsWith("--"));
-const twice = process.argv.includes("--2x") || ["paste-picture", "photo-row", "page-watch-before", "page-watch-after", "warnings-dismiss"].includes(process.env.MOSS_RENDER_SCENES ?? "") || process.env.MOSS_RENDER_SCENES?.startsWith("site-") === true || process.env.MOSS_RENDER_SCENES?.startsWith("file-views") === true || process.env.MOSS_RENDER_SCENES?.startsWith("desktop-bar") === true || process.env.MOSS_RENDER_SCENES?.startsWith("triggers") === true;
+const twice = process.env.MOSS_RENDER_SCENES?.startsWith("private-entry") === true || process.argv.includes("--2x") || ["paste-picture", "photo-row", "page-watch-before", "page-watch-after", "warnings-dismiss", "file-source"].includes(process.env.MOSS_RENDER_SCENES ?? "") || process.env.MOSS_RENDER_SCENES?.startsWith("site-") === true || process.env.MOSS_RENDER_SCENES?.startsWith("file-views") === true || process.env.MOSS_RENDER_SCENES?.startsWith("desktop-bar") === true || process.env.MOSS_RENDER_SCENES?.startsWith("triggers") === true;
 if (out === undefined || out === "") {
   console.error("usage: bun run scripts/render.ts <out dir>");
   process.exit(2);
@@ -84,6 +91,8 @@ const meals = [
 // MOSS_RENDER_SCENES=cloud-: MOSS Cloud in the same guide, in Settings, and in a chat once the day is used up.
 const cloud = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("cloud-");
 const site = cloud || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("site-");
+// MOSS_RENDER_SCENES=told-lines (or -ja): the line under the search for a conversation that couldn't be read, a key's rows, and the library's size.
+const toldLines = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("told-lines");
 const readme = site || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
 const guidePlugins = !site ? [] : readdirSync(join(import.meta.dir, "../../../plugins/moss/plugins")).filter((d) => d.startsWith("model-") && (cloud || d !== "model-moss-cloud")).map((d) => {
   const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins", d, "moss.json"), "utf8")) as { name: string; contributes: { models: { name?: string; provider: string; auth?: { method: string; handler?: string; help?: string }[] }[] } };
@@ -107,18 +116,23 @@ const starts = process.env.MOSS_RENDER_SCENES?.startsWith("triggers") === true ?
   routineTriggers: { "juniper-prices": { ...sampleStarts().find((s) => s.type === "slack")!, fields: { in: "U0ANNA00001", words: "invoice" }, names: { in: "Anna Example" }, note: "Slack tells MOSS at once when a message comes." } },
   ...(process.env.MOSS_RENDER_SCENES === "triggers-ja" ? { language: "ja" } : {}),
 } : undefined;
+/** MOSS_RENDER_SCENES=words-ja: what the engine says itself, in a Japanese window: Settings, a settings card and the bell. */
+const privateCard = process.env.MOSS_RENDER_SCENES?.startsWith("private-entry") === true;
+const wordsJa = process.env.MOSS_RENDER_SCENES === "words-ja";
+/** MOSS_RENDER_SCENES=picture-card, or picture-card-ja: a bot asks to make a picture that costs money, its price being asked for, and the picture it made. */
+const pictureCard = process.env.MOSS_RENDER_SCENES?.startsWith("picture-card") === true;
 const strip = process.env.MOSS_RENDER_SCENES?.startsWith("sidebar") === true;
 const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: true, leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid }) : site
-  ? await startFakeEngine({ home, world: "readme", noCards: true, peerPid: () => pid, guide: cloud ? { plugins: guidePlugins, added: "", model: "moss-cloud/claude-haiku-5-5", effort: "high" } : { plugins: guidePlugins, added: "anthropic", model: "anthropic/claude-opus-5-6", effort: "medium" } })
+  ? await startFakeEngine({ home, world: "readme", noCards: true, peerPid: () => pid, ...(process.env.MOSS_RENDER_SCENES === "cloud-ja" ? { language: "ja" } : {}), guide: cloud ? { plugins: guidePlugins, added: "", model: "moss-cloud/claude-haiku-5-5", effort: "high" } : { plugins: guidePlugins, added: "anthropic", model: "anthropic/claude-opus-5-6", effort: "medium" } })
   : readme
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
-  : await startFakeEngine({ home, ...watchExample, ...starts, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), ...(japanese ? { language: "ja" } : {}), noCards: !!watchExample || !!starts || japanese || basic || visual || neutral || screens || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("connector") ? { connector: { ...connectorAnswer({ set: true }), plugins: [...connectorAnswer({ set: true }).plugins, ...connectorAnswer({ pluginId: "mcp-billing", title: "Billing", server: "billing", unmarked: true }).plugins] } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  : await startFakeEngine({ home, ...watchExample, ...starts, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), computerWhileFile: join(resolve(out), COMPUTER_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), ...(japanese || wordsJa || ["update-words-ja", "browser-settings-ja", "told-lines-ja", "warnings-ja", "picture-card-ja", "local-files-ja", "private-entry-ja", "macos-ja"].includes(process.env.MOSS_RENDER_SCENES ?? "") ? { language: "ja" } : {}), ...(toldLines ? { unread: ["juniper"], librarySpace: { on: "Studio", bytes: 1_240_000_000, files: 412, waiting: [{ computer: "Laptop", files: 2, bytes: 48_000_000 }] } } : {}), privateCard, noCards: privateCard || pictureCard || toldLines || !!watchExample || !!starts || japanese || basic || visual || neutral || screens || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("connector") ? { connector: { ...connectorAnswer({ set: true }), plugins: [...connectorAnswer({ set: true }).plugins, ...connectorAnswer({ pluginId: "mcp-billing", title: "Billing", server: "billing", unmarked: true }).plugins] } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
   ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("warnings") ? { notices: ([
     ["waiting_for_internet", "No internet", "What you write is sent when the connection is back.", 60000],
     ["waiting_for_allowance", "MOSS Cloud is used up for today", "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", 200000],
-    ["plan", "95 % of your Claude plan is used", "Your bots start nothing on their own until it is new (18:00). They answer you as always.", 400000],
+    ["plan", PLAN_WORDS.title, PLAN_WORDS.said, 400000],
     ["local_model", "The local model answers", "No internet: Gemma answers on this environment. Your own model is back when the connection is.", 580000],
     ["model_ended", "Claude Opus 5 has ended", "Claude Opus 5.6 answers from now on.", 590000],
   ] as const).map(([warning, text, said, ago]) => ({ id: `n-${warning}`, kind: `warning.${warning}`, warning, text, said, first: Date.now() - ago, at: Date.now() - ago, count: 1, seen: false })) } : {}),
@@ -126,13 +140,14 @@ const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: tr
     { id: "n-1", kind: "two-relays", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first: Date.now() - 600_000, at: Date.now() - 600_000, count: 1, seen: false },
   ] } : {}),
   // Two more working faces, reading a file and a site.
-  running: basic || visual || neutral ? {} : {
+  running: pictureCard ? { cobalt: { name: "mcp__moss__GenerateImage", argsJson: JSON.stringify({ prompt: "A red boat at dawn" }), step: STATUS_WORDS.pricing } } : privateCard || basic || visual || neutral ? {} : {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },
     brook: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/someone/Documents/Budget 2026.xlsx" }) },
     ...(process.env.MOSS_RENDER_SCENES === "question" ? {} : { ada: { name: "WebFetch", argsJson: JSON.stringify({ url: "https://www.example.com/lisbon?q=private" }) } }),
   },
 });
 // Show an already saved look. A scripted click in an offscreen render cannot authorise an edit.
+if (toldLines) engine.setAuthOrigin({ from: { computer: "Laptop", at: Date.now() - 5 * 60_000 }, renewsOn: { computer: "Laptop", self: false, waiting: "off", id: "signin-1" } });
 if (visual) {
   await engine.bots.edit("maple", { face: { shape: "tile", color: "coral", eyes: "round" } });
   engine.feed.set({ subject: { kind: "bots", id: "maple" }, state: "idle", name: "Maple", since: Date.now() });
@@ -147,6 +162,10 @@ let usedUpSaid = false;
 let turnMarker = "";
 /** Cobalt's conversation as it was before a scene showed replies in it. */
 let cobaltBefore: ReturnType<typeof engine.talkOf> | undefined;
+/** The same for Juniper's, while a scene has one of its own, and the question she waits on in it. */
+let juniperBefore: ReturnType<typeof engine.talkOf> | undefined;
+let talkMarker = "";
+let asked: { callId: string; heard: boolean } | undefined;
 let leaseMarker = "";
 let localFilesMarker = "";
 const cardSetWatch = setInterval(() => {
@@ -162,6 +181,24 @@ const cardSetWatch = setInterval(() => {
   const replies = existsSync(join(resolve(out), REPLIES_FILE));
   if (replies && cobaltBefore === undefined) { cobaltBefore = engine.talkOf("cobalt"); if (readFileSync(join(resolve(out), REPLIES_FILE), "utf8") === "report") showReport(); else showReplies(); }
   else if (!replies && cobaltBefore !== undefined) { engine.setTalk("cobalt", cobaltBefore); cobaltBefore = undefined; }
+  let talkNow = "";
+  try { talkNow = readFileSync(join(resolve(out), TALK_FILE), "utf8"); } catch { /* as she stood */ }
+  if (talkNow !== talkMarker) {
+    talkMarker = talkNow;
+    juniperBefore ??= engine.talkOf("juniper");
+    if (talkNow === "") { engine.setTalk("juniper", juniperBefore); juniperIs("working"); } else showTalk(talkNow.split(" ")[0] as TalkScene);
+  }
+  if (asked !== undefined && !asked.heard && engine.talkOf("juniper").some((e) => e.type === "question_resolved" && e.callId === asked!.callId)) {
+    asked.heard = true;
+    const callId = asked.callId;
+    juniperIs("thinking");
+    setTimeout(() => {
+      if (asked?.callId !== callId) return;
+      // (As the engine does: her answer, and then that she is done.)
+      engine.say("juniper", { type: "assistant_message", text: "Good, I'll book it that way." });
+      juniperIs("idle");
+    }, 2_500);
+  }
   // Who runs the bots moved: the window hears it from the engine, as it does for a person.
   let leaseNow = "";
   try { leaseNow = readFileSync(join(resolve(out), LEASE_FILE), "utf8"); } catch { /* held here */ }
@@ -197,9 +234,15 @@ const cardSetWatch = setInterval(() => {
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", clientMessageId: "warnings-1" });
       warn("model_ended", "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.");
       warn("local_model", "No internet: answered by Gemma on this environment. Your own model is back when the connection is.");
-      engine.say("juniper", { type: "note", from: { kind: "core" }, label: "Paused by itself", text: "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always." });
+      engine.say("juniper", { type: "note", from: { kind: "core" }, label: "Paused by itself", text: PLAN_WORDS.text });
       warn("waiting_for_allowance", usedUpText({ name: "MOSS Cloud", now: Date.now(), until: Math.ceil(Date.now() / 86_400_000) * 86_400_000, local: true }));
       warn("waiting_for_internet", WAITING_TEXT);
+    }
+    const failed = (Object.keys(LOCAL_FAILURES) as LocalFailure[]).find((why) => set === `fails-${why}`);
+    if (failed !== undefined) {
+      engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", clientMessageId: `fails-${failed}` });
+      engine.say("juniper", { type: "agent_error", code: "bad_request", message: failureWords("bad_request", LOCAL_FAILURES[failed], "local") });
+      engine.say("juniper", { type: "turn_completed", stopReason: "error" });
     }
     if (set === "offline" && !offlineSaid) {
       offlineSaid = true;
@@ -214,6 +257,9 @@ if (readme) {
   engine.files.set(1, { on: "Studio" });
   // Maple's open question: a small card, the status line still running under it.
   engine.say("maple", { type: "question_asked", callId: "call_readme_tuesday", questions: [{ question: README_QUESTION.question, header: README_QUESTION.header, multiSelect: false, options: README_QUESTION.options.map((label) => ({ label, description: "" })) }] });
+} else if (privateCard) {
+  engine.say("juniper", { type: "note", from: { kind: "core" }, label: "Saved secret", text: "CALENDAR_KEY" });
+  engine.say("juniper", { type: "user_message", text: process.env.MOSS_RENDER_SCENES === "private-entry-ja" ? "朝のまとめに天気予報も追加して。" : "Please add the forecast to my morning summary." });
 } else if (!strip) {
   engine.feed.set({ subject: { kind: "bots", id: "brook" }, state: "working", name: "Brook", tool: "Read", since: Date.now() - 20_000 });
   if (process.env.MOSS_RENDER_SCENES !== "question") engine.feed.set({ subject: { kind: "bots", id: "ada" }, state: "working", name: "Ada", tool: "WebFetch", since: Date.now() - 20_000 });
@@ -264,6 +310,24 @@ function showReport(): void {
   say({ type: "user_message", text: yes, clientName: "MOSS", replyTo: { message: id(2), thread: id(2), said: { by: "bot", text: report }, on: { piece: "3", words: "Can you sign in there today?" } } }, 4);
   say({ type: "assistant_message", text: "Good. I'll remind you at eight.", replyTo: { message: id(4), thread: id(2), said: { by: "person", text: yes } } }, 5);
 }
+function juniperIs(state: "working" | "thinking" | "idle" | "asking"): void {
+  engine.feed.set({ subject: { kind: "bots", id: "juniper" }, state, name: "Juniper", ...(state === "working" ? { tool: "mcp__moss__Browser" } : {}), since: Date.now() });
+}
+/** What a scene shows under the person's last message, and her question for them to answer (`TalkScene`). */
+function showTalk(what: TalkScene): void {
+  engine.setTalk("juniper", []);
+  asked = undefined;
+  // Enough before it that the person's message ends a block, and the question begins the next one.
+  const edge = what.endsWith("-edge"), before = edge ? BLOCK - 2 : 3;
+  for (let i = 0; i < before; i++) engine.say("juniper", i % 2 === (edge ? 0 : 1) ? { type: "user_message", text: longText(i), clientName: "MOSS" } : { type: "assistant_message", text: longText(i) });
+  if (edge) engine.say("juniper", { type: "assistant_message", text: "Anything else for the trip?" });
+  engine.say("juniper", { type: "user_message", text: "Book the hotel too, please.", clientName: "MOSS" });
+  if (what === "thinks") return juniperIs("thinking");
+  asked = { callId: `call_talk_${Date.now()}`, heard: false };
+  const options = ["Near the station", "By the sea", "In the old town"].map((label) => ({ label, description: "" }));
+  engine.say("juniper", { type: "question_asked", callId: asked.callId, questions: [{ question: what === "several" ? "Which parts of Lisbon would suit you?" : "Where should the hotel be?", header: "Hotel", multiSelect: what === "several", options }] });
+  juniperIs("asking");
+}
 /** Replies, reactions, a corrected message and one the bot took back: Cobalt's conversation while a scene shows them. */
 function showReplies(): void {
   const said = (by: "person" | "bot", text: string) => ({ by, text }), id = (n: number) => `m${n}-aaaaa`;
@@ -307,6 +371,42 @@ if (visual || neutral) {
     "```",
   ].join("\n") });
 }
+if (pictureCard) {
+  const { drawnView } = await import("./drawn-view");
+  const ja = process.env.MOSS_RENDER_SCENES === "picture-card-ja", name = "mcp__moss__GenerateImage";
+  const asks = ja ? "夜明けの赤い船の絵を描いて。" : "Draw me a red boat at dawn.";
+  const input = { prompt: "A red boat at dawn, soft light on the water", images: ["file_harbour"] };
+  for (const [bot, callId] of [["maple", "call_asked"], ["cobalt", "call_pricing"], ["fern", "call_drawn"]] as const) {
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: asks, clientName: "MOSS" });
+    engine.say(bot, { type: "tool_call", callId, name, argsJson: JSON.stringify(input) });
+  }
+  engine.feed.set({ subject: { kind: "bots", id: "cobalt" }, state: "working", name: "Cobalt", tool: name, since: Date.now() - 2_000 });
+  engine.feed.set({ subject: { kind: "bots", id: "maple" }, state: "asking", name: "Maple", since: Date.now() - 2_000 });
+  engine.say("fern", { type: "tool_result", callId: "call_drawn", isError: false, display: { kind: "cost", label: "Gemini 3 Pro Image", value: "about $0.134" },
+    output: "Drawn with Gemini 3 Pro Image (Google), about $0.134. No image model is chosen, so the cheapest ready one was used; another can be chosen in Settings." });
+  engine.say("fern", { type: "reply_files", files: [{ n: 1, name: "red-boat-at-dawn.png", kind: "picture", state: "ok", preview: drawnView(3, 640, 480) }] });
+  engine.say("fern", { type: "assistant_message", text: ja ? "できました。朝の光を少しやわらかくしています。" : "Here it is. I kept the morning light soft." });
+  engine.say("fern", { type: "turn_completed", stopReason: "end_turn" });
+  // The card in the engine's own words, from the engine's own code.
+  const card = {
+    computer: "Studio", session: "bot:maple", bot: "maple", origin: "user", issuedAt: Date.now() - 5_000, expiresAt: null, id: "card_maple_picture", kind: "tool",
+    fields: {
+      title: { type: "text", text: "Make a purchase" }, what: { type: "code", code: name }, detail: { type: "code", code: JSON.stringify(input, null, 2), language: "json" }, computer: { type: "code", code: "Studio" },
+      host: { type: "code", code: sendsLine(1, "Google") },
+      source: { type: "rows", rows: [{ label: "Price", value: priceLine({ usd: 0.134 }) }, { label: "MOSS Pictures says", value: "Gemini 3 Pro Image from Google · 1 picture · about $0.134" }] },
+    },
+    options: [{ id: "once", kind: "approve", label: "Allow once" }, { id: "always", kind: "approve", label: "Always allow", remember: "always" }, { id: "deny", kind: "deny", label: "Deny" }],
+  } as unknown as Parameters<typeof sealedCard>[0];
+  const say = cardSay({ card, effect: "purchase", bot: "maple", name: "Maple", computers: ["Studio"], rule: { kind: "plugin-tool", target: name }, words: { title: "Use MOSS Pictures?", labels: { host: "Leaves your environment", source: WHAT_IT_COSTS }, acts: ["host", "source", "detail"] } });
+  engine.raise(sealedCard({ ...card, say } as typeof card));
+}
+if (wordsJa) engine.raise(sealedCard({
+  computer: "Studio", session: "bot:fern", bot: "fern", origin: "bot", issuedAt: Date.now() - 20_000, expiresAt: null, id: "card_fern_level", kind: "change", change: "core-setting",
+  fields: { title: { type: "text", text: "Raise the approval level?" }, detail: { type: "rows", rows: [{ label: "Environment", value: "Studio", name: true }, { label: "Setting", value: "Studio's level", name: true }, { label: "ID", value: "computer.level", name: true }, { label: "To", value: "automatic", name: true }, { label: "Wanted by", value: "The routine Morning", name: true }] } },
+  options: [{ id: "approve", kind: "approve", label: "Raise" }, { id: "deny", kind: "deny", label: "Don't" }],
+  say: { ask: "Raise the approval level?", labels: { title: "Request", detail: "Details" }, said: ["title"], title: "Raise the approval level?", line: "The routine Morning wants to raise the approval level.", acts: ["detail"] },
+} as unknown as Parameters<typeof sealedCard>[0]));
 if (japanese) {
   await engine.bots.create({ name: "Wren", face: { shape: "tile", color: "orchid", eyes: "round" } }, { kind: "user" });
   engine.setTalk("wren", []);
@@ -426,6 +526,16 @@ if (sentFiles) {
   engine.say("maple", { type: "reply_files", caption: "The plan, the samples, and the first draft.", files: ["garden-plan.pdf", "soil-samples.xlsx", "first-draft.md", "beds.svg"].map((name, i) => ({ n: i + 1, name, kind: "file", state: "ok" })) });
   engine.files.set(1, { on: "Studio" }).set(2, { exists: undefined, on: "Laptop", state: "away", why: "soil-samples.xlsx is on Laptop, which can't be reached now. Try again when it is back." }).set(3, { exists: undefined, state: "deleted", why: "first-draft.md was deleted from the library." });
 }
+// A page a bot sent, opened from the conversation in a tab.
+if (process.env.MOSS_RENDER_SCENES === "file-source") {
+  const page = join(home, "Weekend.html");
+  writeFileSync(page, `<!doctype html>\n<meta name="color-scheme" content="light dark">\n<title>Weekend</title>\n<style>\n  body { font: 16px/1.6 system-ui; margin: 9%; }\n  hr { opacity: .25; }\n</style>\n<h1>Weekend</h1>\n<hr>\n<h3>Saturday</h3>\n<p>Walk along the harbour, then lunch at the market.</p>\n<h3>Sunday</h3>\n<p>Take the ferry to the island.</p>\n`);
+  engine.feed.set({ subject: { kind: "bots", id: "maple" }, state: "idle", name: "Maple", since: Date.now() });
+  engine.setTalk("maple", []);
+  engine.say("maple", { type: "user_message", text: "Can you make a page of the weekend?", clientName: "MOSS" });
+  engine.say("maple", { type: "reply_files", caption: "Here it is.", files: [{ n: 1, name: "Weekend.html", kind: "file", state: "ok" }] });
+  engine.files.set(1, { path: page });
+}
 if (process.env.MOSS_RENDER_SCENES?.startsWith("desktop-bar-tabs")) {
   const { drawnView } = await import("./drawn-view");
   const names = ["North Bay", "The old lighthouse", "Ferry landing", "Across the harbour", "Pine woods", "Market square", "Western headland", "The coastal path", "Salt marshes", "Sunset at the cove"];
@@ -461,6 +571,10 @@ if (process.env.MOSS_RENDER_SCENES === "photo-row") {
   }
 }
 const dir = resolve(out);
+if (process.env.MOSS_RENDER_SCENES?.startsWith("update-words")) {
+  const { updatePages } = await import("./update-pages");
+  await updatePages(join(dir, "pages"), process.env.MOSS_RENDER_SCENES === "update-words-ja" ? "ja" : "en");
+}
 const child = spawn(electron, [root, `--moss-render=${dir}`, ...(twice ? ["--moss-render-scale=2"] : [])], { env, stdio: ["ignore", "inherit", "inherit"] });
 pid = child.pid;
 const code = await new Promise<number | null>((r) => {

@@ -8,6 +8,7 @@ import type { RoutineRunView } from "@waifucave/moss-protocol";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import type { SideThreadRun } from "../../bots/service";
 import { RoutineEngine, routineFilePath } from "../engine";
+import { nextRunInZone, parseSpec } from "../zone";
 import { fixedSchedule, onceAt, parseWhen } from "../once";
 
 const homes: string[] = [];
@@ -46,14 +47,79 @@ test("a moment as it is given, kept as the moment itself", () => {
   for (const [text, why] of [["at 2026-12-26 09:00", "passed"], ["at 2026-02-30 09:00", "isn't a moment"], ["in a while", "in 20m"], ["at noon", "isn't a moment"], ["in 9000d", "five years"]] as const) expect(() => fixedSchedule(text, START, "UTC")).toThrow(why);
 });
 
+test("a written offset doesn't move an impossible day into the next month", () => {
+  expect(fixedSchedule("at 2028-02-29T23:30:00-03:00", START, "UTC")).toBe("at 2028-03-01T02:30:00Z");
+  for (const date of ["2027-02-29T09:00:00Z", "2027-04-31T23:30:00-03:00", "2027-02-29 09:00"]) {
+    expect(() => fixedSchedule(`at ${date}`, START, "UTC")).toThrow("isn't a moment");
+  }
+});
+
+test("cron skips a missing hour, uses the first repeated hour and waits for a real 31st", () => {
+  const next = (spec: string, from: string) => new Date(nextRunInZone(parseSpec(spec), Date.parse(from), "Europe/Berlin")).toISOString();
+  expect(next("30 2 * * *", "2027-03-27T01:30:00Z")).toBe("2027-03-29T00:30:00.000Z");
+  const first = next("30 2 * * *", "2027-10-30T00:30:00Z");
+  expect(first).toBe("2027-10-31T00:30:00.000Z");
+  expect(next("30 2 * * *", first)).toBe("2027-11-01T01:30:00.000Z");
+  expect(next("0 9 31 * *", "2027-01-31T08:00:00Z")).toBe("2027-03-31T07:00:00.000Z");
+});
+
 describe("a routine that runs once", () => {
+  test("a short pause, a zone edit and a change to another trigger keep the next interval", async () => {
+    const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock);
+    write(home, "every 24h");
+    await w.engine.start();
+    clock.advance(24 * HOUR); await settle();
+    expect(w.runs).toHaveLength(1);
+    clock.advance(23 * HOUR + 30 * MIN); await settle();
+    await w.engine.edit(ID, "alpha", { paused: true });
+    clock.advance(15 * MIN); await settle();
+    const due = START + 48 * HOUR;
+    expect((await w.engine.edit(ID, "alpha", { paused: false })).nextRunAt).toBe(due);
+    write(home, "every 24h", "timezone: Asia/Tokyo\n");
+    await w.engine.rescan();
+    expect(w.engine.get(ID)?.nextRunAt).toBe(due);
+    const daily = readFileSync(file(home), "utf8");
+    writeFileSync(file(home), daily.replace("triggers:\n", "triggers:\n  - schedule: every 7d\n"));
+    await w.engine.rescan();
+    expect(w.engine.get(ID)?.nextRunAt).toBe(due);
+    w.engine.stop();
+    const again = engineOn(home, clock);
+    await again.engine.start();
+    expect(again.engine.get(ID)?.nextRunAt).toBe(due);
+    clock.advance(15 * MIN); await settle();
+    expect(again.runs).toHaveLength(1);
+    again.engine.stop();
+  });
+
+  test("a restart reports no missed runs from a pause or from before a schedule change", async () => {
+    for (const change of ["resume", "edit"]) {
+      const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock);
+      write(home, change === "resume" ? "every 1h" : "every 6h");
+      await w.engine.start();
+      if (change === "resume") await w.engine.edit(ID, "alpha", { paused: true });
+      clock.advance(2 * HOUR);
+      await settle();
+      const next = await w.engine.edit(ID, "alpha", change === "resume" ? { paused: false } : { schedule: "every 1h" });
+      expect(next.nextRunAt).toBe(clock.now() + HOUR);
+      w.engine.stop();
+      const again = engineOn(home, clock);
+      await again.engine.start();
+      await settle();
+      expect([change, again.engine.runs(ID).runs]).toEqual([change, []]);
+      clock.advance(HOUR);
+      await settle();
+      expect(again.runs).toHaveLength(1);
+      again.engine.stop();
+    }
+  });
+
   test("changing a moved routine to a local time reads it in the person's current zone", async () => {
     const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock);
     write(home, "0 9 * * *", "timezone: America/New_York\n");
     await w.engine.start();
     expect(w.engine.get(ID)?.zone).toBe("America/New_York");
     const changed = await w.engine.edit(ID, "alpha", { schedule: "at 2026-12-27 09:00" });
-    expect(changed.zone).toBeUndefined();
+    expect(changed.zone).toBe("Europe/Berlin");
     expect(changed.nextRunAt).toBe(START + HOUR);
     clock.advance(HOUR);
     await settle();

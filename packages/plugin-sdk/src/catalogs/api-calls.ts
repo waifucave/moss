@@ -73,6 +73,7 @@ const BROWSER: ApiCallInfo = { capability: "browser", where: "both" };
 
 export const API_CALLS = {
   confirm: both(), confirmCard: both(),
+  recordCost: { where: "host" }, bell: { where: "host" },
   // A component's own keys in the user's language (§5.5: components read them through `t`). A host half has none: its
   // calls cross to the core, and `t` answers at once with a string, which only a component's runtime can (`useT`).
   t: { where: "ui" },
@@ -138,6 +139,7 @@ export const API_CALLS = {
   "files.list": both("files"), "files.remove": both("files"), "files.move": both("files"), "files.glob": both("files"), "files.grep": both("files"),
   "files.watch": both("files"),
   "files.path": { capability: "files", where: "host" },
+  "files.folderSave": { capability: "files", where: "host" },
   /** The pickers and the media URL: a component's (the page asks the app's own dialog, gesture-bound). Lane A adds the host
    *  half's `files.path` (a grant's real path, never a page's) beside them. */
   "files.pickOpen": { capability: "files", where: "ui" }, "files.pickFolder": { capability: "files", where: "ui" }, "files.pickSave": { capability: "files", where: "ui" },
@@ -194,6 +196,8 @@ export const API_CALLS = {
   "sessions.list": { capability: "sessions.read", where: "both" }, "sessions.get": { capability: "sessions.read", where: "both" },
   "sessions.watch": { capability: "sessions.read", where: "both" }, "sessions.history": { capability: "sessions.read", where: "both" },
   "sessions.follow": { capability: "sessions.read", where: "both" },
+  /** Which sessions there are and when each begins and ends, for a host half that keeps something for each: names only, by a capability of its own. */
+  "sessions.names": { capability: "sessions.names", where: "host" }, "sessions.watchNames": { capability: "sessions.names", where: "host" },
   "activity.list": { capability: "activity.read.*", where: "both" }, "activity.watch": { capability: "activity.read.*", where: "both" },
   "pictures.list": { capability: "picture.read.*", where: "both" }, "pictures.watch": { capability: "picture.read.*", where: "both" },
   "pictures.open": { capability: "picture.read.*", where: "both" },

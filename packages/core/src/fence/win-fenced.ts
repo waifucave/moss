@@ -38,7 +38,7 @@
 //     folder as TEMP/TMP, a fixed PATH and MOSS's empty git template. Nothing of the daemon's environment reaches it.
 //  7. Run later: after the run, a git config key a command set in a repo under its write roots is reverted, a hook it
 //     planted in such a repo's `.git/hooks` is moved aside, and a fenced path or run-later name (`.vscode`, `.envrc`,
-//     `.git`…) it made under a root is moved aside and named in the result (`revertPlantedGitKeys`,
+//     `.git`…) it made under a root is moved aside and named in the result (`revertPlantedGitKeysLater`,
 //     `quarantineHooks`, `quarantineWin`, `quarantinePatternMatches`): Linux's way, where the Mac refuses the write.
 //     What can't be moved (a folder on its way is a link, the move failed, or a tree on another drive is over
 //     `QUARANTINE_COPY_LIMITS` to copy) is left and named in the result.
@@ -70,7 +70,7 @@ import { gitTemplateDir } from "./layout";
 import { ordinaryTopFolders } from "./sandbox-settings";
 import { currentUserSid } from "../platform/win-pipe";
 import { sddlOf, sidOfAccountName, processStartTime } from "../platform/win-acl";
-import { reposUnder, revertPlantedGitKeys, snapshotFiles } from "./fenced-process";
+import { reposUnder, revertPlantedGitKeysLater, snapshotFiles } from "./fenced-process";
 import { runCommand, type FencedRun, type FencedRunResult, type FencedSpawner, type RunShell } from "./spawn";
 import {
   createWindowsLockStore, isStartupPath, execArgs, isFreshGeneration, poolStateDir, poolStateFiles, resetTaskName, runResetTaskArgs, installMarkerPath, launcherProblem, minimalChildEnv, parseInstallMarker,
@@ -100,18 +100,18 @@ import { runHelper, runProfile } from "./win-profile";
  *  deny can be stamped on. `fs.access(W_OK)` on Windows reads only the read-only attribute, never the ACL, so the file is opened
  *  for WRITE_DAC itself; only "access denied" is a no (`canChangePermissions`: a lock is tried again, then the stamp decides and a failed
  *  stamp refuses the command). Where that can't be asked (no FFI) the answer is yes: the stamp is tried, as before. */
-function personCanWrite(p: string): boolean {
+async function personCanWrite(p: string): Promise<boolean> {
   if (process.platform !== "win32") return true;
   const k = ffiLib("wf-write-dac", "kernel32.dll", { CreateFileW: { args: ["ptr", "u32", "u32", "ptr", "u32", "u32", "ptr"], returns: "i64" }, CloseHandle: { args: ["i64"], returns: "i32" }, GetLastError: { args: [], returns: "u32" } });
   if (k === null) return true;
   const wide = Buffer.from(`${p}\0`, "utf16le");
   try {
-    return canChangePermissions(() => {
+    return await canChangePermissions(() => {
       const h = BigInt(k.CreateFileW!(ffiPtr(wide), 0x00040000, 7, null, 3, 0x02000000, null) as number | bigint);
       if (h === 0n || h === -1n || h === 0xffffffffffffffffn) return { opened: false, error: Number(k.GetLastError!()) };
       k.CloseHandle!(h);
       return { opened: true, error: 0 };
-    }, { sleep: (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } });
+    }, { sleep: (ms) => Bun.sleep(ms) });
   } catch { return true; }
 }
 /** The person's read rules as the daemon holds them for everyone but a coding session (`livePersonReads`, person-reads-live.ts): set once by the daemon; every command
@@ -145,10 +145,24 @@ export function windowsShells(env: Readonly<Record<string, string | undefined>> 
   return { bash, powershell: ps !== null && exists(ps) ? ps : null };
 }
 
+/** Windows PowerShell writes to a pipe, pipes to a program and reads its input in the console's OEM code page: a letter outside that page comes
+ *  out as "?" (or as another letter, on a computer set to another language), and the engine reads and writes UTF-8. This line gives PowerShell
+ *  itself UTF-8, without a byte-order mark, and then puts the console's code page back: `cmd` reads a batch file in that page, so a person's
+ *  `.bat` with a name in their own letters runs as before (.NET keeps the encodings it was handed). The price: what `cmd` or another program
+ *  that writes in the console's page prints in such letters is still not readable, and PowerShell reads it as UTF-8 too. Where a console
+ *  won't take the change, the command runs as it did. */
+export const PS_UTF8 = "try { $mossPage = [Console]::OutputEncoding.CodePage; [Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = New-Object System.Text.UTF8Encoding $false; & ($env:SystemRoot + '\\System32\\chcp.com') $mossPage > $null } catch {}";
+/** A script whose first statement must be its own (`using`, `param` with or without attributes, `begin`/`process`/`end`): nothing may go before it. */
+const PS_OWN_FIRST = /^\s*(?:(?:<#[\s\S]*?#>|#[^\n]*\n)\s*)*(?:using\s+(?:namespace|module|assembly)\b|(?:\[\s*[\w.]+\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*\]\s*)*param\s*\(|(?:begin|process|end|dynamicparam)\s*\{)/i;
+/** `command` as Windows PowerShell is handed it: the UTF-8 line on a line of its own before it, so an error still shows only the command's. */
+export function psCommand(command: string, newline = "\n"): string {
+  return PS_OWN_FIRST.test(command) ? command : `${PS_UTF8}${newline}${command}`;
+}
+
 /** The argv that runs `command` in `shell`. PowerShell starts without profiles (`-NoProfile`: a profile is a place
  *  the OS runs code from, fenced) and never reads its input interactively. */
 export function shellArgv(shell: WinShell, exe: string, command: string): string[] {
-  return shell === "powershell" ? [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command] : [exe, "-c", command];
+  return shell === "powershell" ? [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", psCommand(command)] : [exe, "-c", command];
 }
 
 /** A command longer than this many characters is handed to the shell as a script file (`shellScriptArgv`): the command, the
@@ -172,7 +186,7 @@ export function writeCommandScript(shell: WinShell, command: string, dir: string
   const path = join(dir, shell === "powershell" ? "command.ps1" : "command.sh");
   // A script file ends with exit code 0 when its last statement fails (-File), a `-Command` with 1: the script ends with the same test
   // as `-Command` makes (`$?` of the last statement, which this reads before anything else runs); an explicit `exit N` ends it before.
-  writeFileSync(path, shell === "powershell" ? `\uFEFF${command}\r\nif ($?) { exit 0 } else { exit 1 }\r\n` : command, { mode: 0o600 });
+  writeFileSync(path, shell === "powershell" ? `\uFEFF${psCommand(command, "\r\n")}\r\nif ($?) { exit 0 } else { exit 1 }\r\n` : command, { mode: 0o600 });
   return path;
 }
 
@@ -2844,12 +2858,12 @@ export function winFencedSpawner(o: {
           // another command's refresh gets this command's denies stamped first (`stampRunningFor`).
           // The credential files beside a store the person moved (their GRADLE_USER_HOME, CARGO_HOME, npm prefix): read-denied as the default places are.
           const stores = movedStoreFiles(personEnv);
-          const permission = { home: fence.home, writable: (p: string) => deps.tryStoreStamp?.(p) || personCanWrite(p), say: sayOnce };
+          const permission = { home: fence.home, writable: async (p: string) => deps.tryStoreStamp?.(p) || await personCanWrite(p), say: sayOnce };
           // Keep the source of each hold until after pattern expansion. A person's rule,
           // a built-in hold or another store can independently name the same npm file.
-          const required = [...plan.denyRead, ...(homeReadDenies.get(grantKey) ?? []), ...stampableStoreSecrets(stores.other, permission)];
+          const required = [...plan.denyRead, ...(homeReadDenies.get(grantKey) ?? []), ...await stampableStoreSecrets(stores.other, permission)];
           const npm: string[] = [];
-          for (const p of stampableStoreSecrets(stores.globalNpm, permission)) {
+          for (const p of await stampableStoreSecrets(stores.globalNpm, permission)) {
             if (winUnder(p, fence.home) || GLOB.test(p)) required.push(p);
             else npm.push(p);
           }
@@ -3108,8 +3122,9 @@ export function winFencedSpawner(o: {
           const after = gitPlaces(beltRoots);
           point("win fence: git places after");
           for (const p of after.configs) if (!configBefore.has(p)) configBefore.set(p, null);
+          const revertedKeys = await during("fence: git config revert", () => revertPlantedGitKeysLater(configBefore));
           const notes = [fellBackToPowerShell ? NO_BASH_NOTE : null, readNote === null ? null : `moss: ${readNote}\n`, fresh?.note == null ? null : `moss: ${fresh.note}\n`, droppedRootsNoteWin(droppedRoots, fence.home), onPathNote(callerKey(r.who.caller), onPathRoots, fence.home),
-            homeTopRefusalNote(`${ran.stderr}\n${ran.stdout}`, fence.home, roots), blocking("fence: git config revert", () => revertPlantedGitKeys(configBefore)), blocking("fence: hooks quarantine", () => quarantineHooks(hooksBefore, after.hooks, fence.mossHome)), blocking("fence: planted-path quarantine", () => quarantineWin(missingFenced, fence.mossHome)),
+            homeTopRefusalNote(`${ran.stderr}\n${ran.stdout}`, fence.home, roots), revertedKeys, blocking("fence: hooks quarantine", () => quarantineHooks(hooksBefore, after.hooks, fence.mossHome)), blocking("fence: planted-path quarantine", () => quarantineWin(missingFenced, fence.mossHome)),
             blocking("fence: pattern quarantine", () => quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome))].filter((n): n is string => n !== null);
           mark("belt");
           const standEntry = standingStamps.get(standKey(lease.principal));
@@ -3177,7 +3192,7 @@ export function winFencedSpawner(o: {
     let also: string[] = [];
     try {
       const person = await personEnvNow({ systemRoot: deps.systemRoot, home: fence.home, log: () => undefined });
-      also = stampableStoreSecrets(movedStoreSecrets(person.env), { home: fence.home, writable: personCanWrite });
+      also = await stampableStoreSecrets(movedStoreSecrets(person.env), { home: fence.home, writable: personCanWrite });
     } catch { /* none: such a path is then not judged, as before */ }
     return healPoolAccount({ deps, fence }, lease, sid, journaled, verify, { ...o, also });
   }

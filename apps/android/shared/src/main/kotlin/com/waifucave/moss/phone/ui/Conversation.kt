@@ -3,6 +3,8 @@ package com.waifucave.moss.phone.ui
 import com.waifucave.moss.phone.model.PermissionLevel
 import androidx.compose.ui.draw.clipToBounds
 import com.waifucave.moss.phone.vm.RECONNECTING_TEXT
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -60,7 +62,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +75,7 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.CardNote
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.vm.BotFigureModel
 import com.waifucave.moss.phone.vm.LocalKeptFiles
 import com.waifucave.moss.phone.ui.openui.LocalReplyInterface
 import com.waifucave.moss.phone.ui.openui.ReplyInterface
@@ -158,6 +160,19 @@ private class KeptPlace {
     }
 }
 
+/**
+ * How far under [prev] the next thing in a bot's chat stands, beside the list's own 4. [m]: none is the bot's next, whatever it is (its bubble, a question, what it
+ * asks for). A question answered in its card had the person's last word: the bubble and the bot's message after it stand as under a message of theirs.
+ */
+private fun gapUnder(prev: ChatMessage?, m: ChatMessage?, bot: Boolean): Dp = when {
+    prev == null -> 0.dp
+    bot && (m == null || m.isCard || m.role == MessageRole.bot || m.question != null) && prev.leftToBot -> 12.dp
+    bot && m?.isCard == true && prev.isCard -> 0.dp
+    prev.role == MessageRole.note || m?.role == MessageRole.note -> 4.dp
+    (prev.role == MessageRole.user) != (m?.role == MessageRole.user) -> 12.dp
+    else -> 0.dp
+}
+
 /** Whether a card with live buttons is on screen. */
 private fun liveCard(list: LazyListState, cards: CardsModel): Boolean = list.layoutInfo.visibleItemsInfo.any { info ->
     (info.key as? String)?.takeIf { it.startsWith("c-") }?.removePrefix("c-")
@@ -182,6 +197,9 @@ fun ConversationScreen(
     onBotSettings: (Bot) -> Unit = {},
     /** A press on the bot's name: its look and its name; holding it opens the settings. */
     onBotLook: (Bot) -> Unit = onBotSettings,
+    /** A side chat's name is changed where it was opened from. */
+    onRename: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
     onBell: (() -> Unit)? = null,
     onNewSession: (() -> Unit)? = null,
     onOpenSession: (SessionRow) -> Unit = {},
@@ -252,6 +270,10 @@ fun ConversationScreen(
         else -> (bot?.state ?: BotState.idle).faceMood
     }
     val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
+    val usesComputer = model.computer.uses
+    val openScreens = LocalOpenScreens.current
+    var showsScreen by remember(model) { mutableStateOf(openScreens?.page?.of == model.computer.worker.id) }
+    if (showsScreen) ComputerScreen(model, bot) { showsScreen = false }
     // A bot's answer, a card or a question stands instead of its line.
     val writes = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))
     // What is drawn: as it was when a finger came down on a card, else what there is.
@@ -266,14 +288,16 @@ fun ConversationScreen(
     var returnLine by remember(model) { mutableStateOf<String?>(null) }
     val holding = remember(model, bot != null) { if (bot != null) Holding(model, flight, scope) else null }
     val boxHold = remember(model) { BoxHold() }
-    val asking = if (bot == null) null else cards.asks(waitingCards)
+    // The person speaks into the message box: a card or a question takes its place when they are done.
+    var speaking by remember(model) { mutableStateOf(false) }
+    val asking = if (bot == null || speaking) null else cards.asks(waitingCards)
     SideEffect { boxHold.asks(asking) }
     val boxCard = boxHold.shown(asking)
     var boxed by remember(model) { mutableStateOf(boxCard != null) }
     val read = remember(drawn.messages, bot != null) { if (bot != null) readQuestions(drawn.messages) else QuestionsRead(drawn.messages, emptyMap()) }
     val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
     val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
-    val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, onOpenSession)
+    val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, model, onOpenSession)
     val mode = model.turnInfo.mode
     var unfolded by remember(model, mode) { mutableStateOf(emptySet<String>()) }
     var openingSteps by remember(model, mode) { mutableStateOf<String?>(null) }
@@ -302,23 +326,19 @@ fun ConversationScreen(
             val prev = visible.getOrNull(i - 1)
             if (prev == null || m.at - prev.at > 30 * 60_000) add(Item.Divider("d-" + m.id, if (bot != null) TimeText.chatDivider(m.at, now) else TimeText.divider(m.at, now)))
             if (m.rowId == firstNew) add(Item.New)
-            val gap = when {
-                prev == null -> 0.dp
-                bot != null && m.isCard && prev.role == MessageRole.user -> 12.dp
-                bot != null && m.isCard && prev.isCard -> 0.dp
-                prev.role == MessageRole.note || m.role == MessageRole.note -> 4.dp
-                (prev.role == MessageRole.user) != (m.role == MessageRole.user) -> 12.dp
-                else -> 0.dp
-            }
             val mark = m.delivery?.visible(model.kind, m.id == newestUser)
-            add(Item.Msg(if (mark == m.delivery) m else m.copy(delivery = mark), gap))
+            add(Item.Msg(if (mark == m.delivery) m else m.copy(delivery = mark), gapUnder(prev, m, bot != null)))
         }
         drawn.cards.forEach { add(Item.CardItem(it)) }
         there?.let { add(Item.There(it)) }
-        if (writing) add(Item.Status)
         drawn.private.forEach { add(Item.Private(it)) }
         if (bot != null && !model.gone) drawn.question?.takeIf { q -> visible.none { it.question?.callId == q.callId } }?.let { add(Item.Question(it)) }
+        // The last thing in the chat. While the computer is used it stays and closes round the screen: what is said meanwhile comes in over it.
+        if (writing || model.computer.stays) add(Item.Status)
     }
+    // How far under the last message the bot's next stands: its bubble, its question, what it asks for; only the first of them.
+    val next = gapUnder(visible.lastOrNull(), null, true)
+    val firstAtEnd = rows.firstOrNull { it is Item.Private || it is Item.Question || it == Item.Status }
     // How many bubbles stand between each row and the end.
     val below = remember(rows) {
         var n = 0
@@ -336,6 +356,9 @@ fun ConversationScreen(
         initialFirstVisibleItemIndex = if (openAtCard) itemCount - 1 else 0,
         initialFirstVisibleItemScrollOffset = if (openAtCard) 1_000_000 else 0,
     )
+    // Its pictures only while the end of the conversation, where the bubble stands, is in sight.
+    val endSeen by remember(list) { derivedStateOf { list.layoutInfo.run { visibleItemsInfo.lastOrNull()?.index == totalItemsCount - 1 } } }
+    if (usesComputer && endSeen && !showsScreen && inFront()) LaunchedEffect(model) { model.computer.look() }
     // A long exchange can push the original line out of the lazy list. Bring it back before its focus request.
     LaunchedEffect(model, threadOpen) {
         val target = returnLine ?: return@LaunchedEffect
@@ -388,6 +411,15 @@ fun ConversationScreen(
         if (made != model.movedRevision) room.makes = positioned && following && !list.isScrollInProgress
         LaunchedEffect(model.movedRevision) { withFrameNanos { }; made = model.movedRevision; room.makes = false }
     }
+    // A mark that comes under the newest message ("Seen") makes its row higher: whoever is at the end stays there, in the same layout.
+    val marked = newestUser to model.messages.lastOrNull { it.id == newestUser }?.delivery
+    val markedBefore = remember(model) { arrayOf(marked) }
+    SideEffect {
+        val before = markedBefore[0]
+        markedBefore[0] = marked
+        if (bot == null || before == marked || before.first != marked.first) return@SideEffect
+        if (positioned && following && !list.isScrollInProgress && !liveCard(list, cards) && itemCount > 0) list.requestScrollToItem(itemCount - 1, 1_000_000)
+    }
     val imeOpen = WindowInsets.isImeVisible
     val boxText = rememberBoxText(model, { model.draft }, { model.draft = it })
     // The keyboard goes while a card stands in the box, and is back with it.
@@ -433,7 +465,7 @@ fun ConversationScreen(
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
     // An answer that gains a bubble is followed like a new message; so are the lines of its files, which the library says a moment later.
-    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, newestUser, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states, unfolded) {
+    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, newestUser, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states, unfolded, if (usesComputer) Triple(model.computer.stays, model.computer.held, model.computer.shape) else null, if (bot != null) model.movedRevision else 0) {
         val incoming = codeSend?.changed(newestUser) == true
         val opened = openingSteps
         openingSteps = null
@@ -592,7 +624,7 @@ fun ConversationScreen(
         (model.opens as? BoxPanel.Ask)?.let { model.opens = null; sideChats = SideChatsAt(null, it.about); return@LaunchedEffect }
         val panel = model.opens as? BoxPanel.SideChat ?: return@LaunchedEffect
         model.opens = null
-        panel.unsent?.let { sessions?.unsent?.put(panel.id, it) }
+        sessions?.keepQuestion(panel.unsent, panel.id)
         sessions?.openingSideChat = panel.id
     }
     // LazyColumn also composes rows behind the floating header and composer.
@@ -657,7 +689,7 @@ fun ConversationScreen(
     KeepSessions(model.messages, model.linkedSessions)
     LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
-    CompositionLocalProvider(LocalTableTopHeight provides headerHeight,
+    CompositionLocalProvider(LocalTableTopHeight provides headerHeight, LocalWaitingCards provides cards.cards,
         LocalWork provides work, LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
         LocalGifFetch provides { file, message -> whole(message, file)?.fetch?.invoke() },
         // A card in a bot's conversation leads to its agent's session; one in that session is there already.
@@ -671,7 +703,7 @@ fun ConversationScreen(
         // (no size written to state during layout and read back by a sibling).
         ComposerOverlay(
             Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(keyboardInsets)
-                .then(if (imeOpen) Modifier.imeNestedScroll() else Modifier),
+                .keyboardFollowsFinger(imeOpen),
             grown = { connectorPages.grown },
             anchor = {
                 if (positioned && following && !list.isScrollInProgress && latest.value > 0) {
@@ -753,7 +785,7 @@ fun ConversationScreen(
                             } else if (bot == null && item.m.quiet != null) {
                                 QuietLineRow(item.m, model, Modifier.padding(top = item.gapAbove).testTag("transcript-" + item.m.id), work)
                             } else if (item.m.warning != null) {
-                                WarningCard(item.m.warning, item.m.text, Modifier.padding(top = item.gapAbove))
+                                WarningCard(item.m.warning, PhoneWords.told(item.m.told, item.m.text, item.m.warning.code), Modifier.padding(top = item.gapAbove))
                             } else if (bot != null && item.m.question != null) Box(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).moves(room, after)) {
                                 val open = drawn.question?.takeIf { it.callId == item.m.question.callId && !model.gone }
                                 if (open != null) { val run = model.runOf(open); BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } } }
@@ -770,7 +802,12 @@ fun ConversationScreen(
                                             returnLine = null
                                         }
                                     }
-                                    ReplyLine(words, Modifier.moves(room, after + 1).graphicsLayer { this.alpha = alpha }
+                                    // (A new one comes up from behind its message, and shows on the way.)
+                                    val came = remember { item.m.cameAt }
+                                    ReplyLine(words, Modifier.moves(room, after + 1).graphicsLayer {
+                                        room?.now
+                                        this.alpha = alpha * if (room == null || came == null) 1f else ((Uptime.now() - came) / 300f).coerceIn(0f, 1f)
+                                    }
                                         .focusRequester(line).focusProperties { canFocus = !threadOpen },
                                         open = if (item.m.message == null) null else ({
                                             scope.launch {
@@ -804,24 +841,29 @@ fun ConversationScreen(
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) }, accent = replyAccent,
                                 model = cards, onOpened = { scope.launch { showWhole(item.card.id) } }, modifier = Modifier.fingers(item.card.id, { if (cards.note(item.card) == null) hold.down(item.card, live.value) }, hold::up).testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
-                            is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
-                                PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
+                            is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt.request) {
+                                Box(Modifier.padding(top = if (item == firstAtEnd) next else 0.dp)) { PrivateEntryCard(item.prompt, replyAccent, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null) }
                             }
                             Item.New -> NewLine()
-                            is Item.Question -> Box(Modifier.padding(top = 12.dp).moves(room, after, comes = room?.makes == true)) {
+                            is Item.Question -> Box(Modifier.padding(top = if (item == firstAtEnd) next else 0.dp).moves(room, after, comes = room?.makes == true)) {
                                 val run = model.runOf(item.asked)
                                 BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } }
                             }
                             is Item.There -> CardLine(MossIcon.Hand, phoneText("Answer this on {0}.", item.environment), "answer-there", Modifier.padding(vertical = 8.dp))
                             Item.Status -> {
                                 val afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user
-                                if (bot != null) ThinkingBubble(model.stepLine ?: phoneText("Thinking"), room, Modifier.padding(top = if (afterUser) 12.dp else 0.dp).moves(room, 0, comes = room?.makes == true))
+                                // While the computer is used the bubble closes round its screen; a press opens that.
+                                val screen = if (usesComputer) ScreenInBubble(speaker, bot?.face, model.computer) { showsScreen = true } else null
+                                if (bot != null) ThinkingBubble(model.stepLine ?: if (model.computer.stays) null else phoneText("Thinking"), room,
+                                    Modifier.padding(top = if (item == firstAtEnd) next else 0.dp).moves(room, 0, comes = room?.makes == true), screen)
                                 else {
                                     val again = model.retry?.takeIf { waitingCards.isEmpty() && !model.reconnecting }
-                                    TurnBubble(model.turnLine ?: phoneText("Session is {0}", mood.name), afterUser, again, model.turnBegan)
-                                    // While a request is tried again, the working line says how long the turn has run.
-                                    TurnProgress(model.turnInfo, work, drawn.messages.lastOrNull { it.role == MessageRole.user }?.at?.takeIf { again == null || model.turnBegan == null },
-                                        groupShown = group != null)
+                                    // While a request is tried again, the working line says how long the turn has run. Under a screen nothing stands.
+                                    val progress = @Composable { TurnProgress(model.turnInfo, work, drawn.messages.lastOrNull { it.role == MessageRole.user }?.at?.takeIf { again == null || model.turnBegan == null },
+                                        groupShown = group != null) }
+                                    if (writing && model.computer.stays) progress()
+                                    TurnBubble(model.turnLine ?: phoneText("Session is {0}", mood.name), afterUser, again, model.turnBegan, screen)
+                                    if (writing && !model.computer.stays) progress()
                                 }
                             }
                         }
@@ -864,7 +906,8 @@ fun ConversationScreen(
                         }
                     }
                     if (bot == null && row != null && drawn.question == null && waitingCards.isEmpty()) QuestionReminder(row, model)
-                    val q = drawn.question.takeIf { bot == null }
+                    if (bot == null && drawn.question == null && !model.gone && !speaking) row?.closing?.let { ClosingCardView(it, model) }
+                    val q = drawn.question.takeIf { bot == null && !speaking }
                     // The draft stays out of sight while a question or a permission card has the field's place.
                     if (!model.gone && (q != null || boxCard != null)) {
                         val landing = LocalLanding.current
@@ -888,7 +931,7 @@ fun ConversationScreen(
                     } else if (bot != null && (boxCard != null || boxed)) {
                         PermissionBox(boxCard, boxHold, cards, replyAccent) { boxed = false; if (backToKeys) { backToKeys = false; keysAgain++ } }
                     } else {
-                        Box(if (room == null) Modifier else Modifier.onGloballyPositioned { room.field = it.boundsInRoot() }) { Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, accent = botAccent, onControls = { controlsOpen = it }, box = boxText, again = keysAgain, voicePanel = voicePanel) }
+                        Box(if (room == null) Modifier else Modifier.onGloballyPositioned { room.field = it.boundsInRoot() }) { Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, accent = botAccent, onControls = { controlsOpen = it }, box = boxText, again = keysAgain, voicePanel = voicePanel, onSpeaking = { speaking = it }) }
                     }
                 }
             },
@@ -936,14 +979,14 @@ fun ConversationScreen(
             },
         )
     }
-    if (bot != null && !threadOpen) BotTop(bot, mood, { onBotLook(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount,
+    if (bot != null && !threadOpen) BotTop(bot, mood, rememberCharacter(bot, model).also { HoldsWhileScrolled(it, list) }, { onBotLook(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount,
         browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) }, modifier = measureTitle) {
         if (!model.gone && !model.reconnecting) key(model.engine, bot.mainSession) {
             TalkButton(model.engine, bot.mainSession, bot) { voicePanel = it }
         }
     }
     else if (row != null) Column(if (showProject || sideWaits != null) Modifier.background(c.background) else Modifier) {
-        ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, measureTitle, onBrowser = { model.watchModel()?.let(onBrowser) },
+        ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, measureTitle, onBrowser = { model.watchModel()?.let(onBrowser) }, onRename = onRename, onDelete = onDelete,
             onSideChats = if (beside?.of(row.id).isNullOrEmpty() && !model.asksBeside) null else ({ sideChats = SideChatsAt(null) }))
         if (summary != null && work != null) {
             TextButton(onClick = { work.open(work.list?.activeGroup) },
@@ -990,6 +1033,8 @@ internal fun dayLineSeen(under: Float): Float = (under / 6f).coerceIn(0f, 1f)
 
 /** At ordinary sizes the face and name occupy 92 dp. A larger name moves the list and sticky table headings down together. */
 internal val BOT_TOP_HEIGHT = 92.dp
+/** The cards that wait for the person, for what stands over the conversation and may wait for one of them. */
+internal val LocalWaitingCards = compositionLocalOf { emptyList<Card>() }
 internal val LocalTableTopHeight = compositionLocalOf { BOT_TOP_HEIGHT }
 private val BOT_FACE = 64.dp
 private val BOT_CAPSULE_OVERLAP = 10.dp
@@ -1002,7 +1047,7 @@ private val BOT_CAPSULE_OVERLAP = 10.dp
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> Unit, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit, modifier: Modifier, voice: @Composable () -> Unit) {
+private fun BotTop(bot: Bot, mood: FaceMood, figure: BotFigureModel, look: () -> Unit, settings: () -> Unit, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit, modifier: Modifier, voice: @Composable () -> Unit) {
     val c = MossTheme.colors
     val large = largeText()
     Box(modifier.fillMaxWidth().testTag("bot-top")) {
@@ -1027,13 +1072,15 @@ private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> U
             )
             Column(
                 Modifier.align(Alignment.TopCenter).padding(top = 4.dp).testTag("bot-top-title")
-                    .semantics(mergeDescendants = true) { heading(); contentDescription = bot.name }
+                    .semantics(mergeDescendants = true) { heading(); contentDescription = bot.name; figure.standing?.let { stateDescription = it } }
                     .combinedClickable(remember { MutableInteractionSource() }, null, onClickLabel = phoneText("Customize"), onLongClickLabel = phoneText("Bot settings"), onLongClick = settings, onClick = look),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The whole shape is there; the name lies over its foot, which shines through it softly.
                 val face = rememberGraphicsLayer(); val shine = rememberGraphicsLayer()
-                BotFace(bot.name, bot.face, mood, BOT_FACE, Modifier.testTag("bot-top-face").drawWithContent { face.record { this@drawWithContent.drawContent() }; drawLayer(face) })
+                // (Hers doesn't: a web view is drawn once.)
+                val ownFace = !showsPortrait(bot, figure)
+                BotHead(bot, mood, BOT_FACE, figure, Modifier.testTag("bot-top-face").drawWithContent { face.record { this@drawWithContent.drawContent() }; drawLayer(face) })
                 // The pill overlaps the face's foot: its layout height is shorter than it draws, so the title's bottom is the pill's.
                 val overlap = with(LocalDensity.current) { BOT_CAPSULE_OVERLAP.roundToPx() }
                 val density = LocalDensity.current
@@ -1056,7 +1103,7 @@ private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> U
                                 // (Worked out before the block: in it the density asks itself, without an end.)
                                 val x = (size.width - BOT_FACE.toPx()) / 2; val y = (BOT_CAPSULE_OVERLAP - BOT_FACE).toPx()
                                 shine.record { translate(x, y) { drawLayer(face) } }
-                                drawLayer(shine)
+                                if (ownFace) drawLayer(shine)
                             }
                             .padding(start = 16.dp, end = 9.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1080,13 +1127,16 @@ private data class SideChatsAt(val chat: String?, /** The answer a new one is as
 private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
 
 @Composable
-private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, modifier: Modifier, onBrowser: () -> Unit, onSideChats: (() -> Unit)? = null) {
+private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, modifier: Modifier, onBrowser: () -> Unit, onSideChats: (() -> Unit)? = null, onRename: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
     val c = MossTheme.colors
     val side = session.sideOf != null
     var menu by remember(session.id) { mutableStateOf(false) }
+    var organizing by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
-    var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
-    val privateChat = session.id in model.engine.code.controls.collectAsState().value.privateChats
+    var action by model::panelAction
+    DisposableEffect(model) { onDispose { model.panelAction = null; model.pluginPanel = null } }
+    // (Without a connection nothing is said of it: it is one all the same.)
+    val privateChat = session.isPrivate || session.id in model.engine.code.controls.collectAsState().value.privateChats
     var deleting by remember(session.id) { mutableStateOf(false) }
     if (deleting && sessions != null) DeleteSessionDialog(session, sessions) { deleting = false }
     var closing by remember(session.id) { mutableStateOf(false) }
@@ -1102,19 +1152,24 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
             }) { Text(phoneText("Close and delete"), color = c.destructive) }
         }, dismissButton = { TextButton({ closing = false }) { Text(phoneText("Keep open")) } })
     var moving by remember(session.id) { mutableStateOf(false) }
-    if (moving && sessions != null) MoveSheet({ sessions.moving(session) }, { model.opens = BoxPanel.Version(it, null, null) }) { moving = false }
+    if (moving && LocalDemoExamples.current != null) {
+        AlertDialog(onDismissRequest = { moving = false }, text = { Text(phoneText("Pair another environment to move a session.")) },
+            confirmButton = { TextButton({ moving = false }) { Text(phoneText("Done")) } })
+    } else if (moving && sessions != null) MoveSheet({ sessions.moving(session) }, { model.opens = BoxPanel.Version(it, null, null) }) { moving = false }
     var foldering by remember(session.id) { mutableStateOf(false) }
     if (foldering && sessions != null) FoldersSheet({ sessions.folders(session) }) { foldering = false }
     LaunchedEffect(model.opens) { if (model.opens == BoxPanel.Changes) { model.opens = null; action = CodeAction.Changes } }
     var requestedFile by remember(session.id) { mutableStateOf<String?>(null) }
     val request = model.turnInfo.request?.takeIf { it.at != model.requestedPanel?.at && it.what in setOf("terminal", "file", "page", "changes", "tasks") }
     val boardHere = LocalWork.current
-    if (sessions != null) key(session.id) {
+    val panelRow = remember(model, boardHere) { PanelRow(model, boardHere) }
+    if (sessions != null) CompositionLocalProvider(LocalPanels provides panelRow.takeIf { !side }) { key(session.id) {
+        model.pluginPanel?.let { key(it.id) { PluginPanelPage(panelRow, it) } }
         SessionActionPanel(session, sessions, action, onArchived, requestedFile) { action = null; requestedFile = null }
         val board = LocalWork.current
         model.page?.let { page ->
             when (page) {
-                CodePage.Move, CodePage.Folders, CodePage.New, CodePage.Files, CodePage.Options, CodePage.Tasks, CodePage.Overview ->
+                CodePage.Move, CodePage.Folders, CodePage.New, CodePage.Files, CodePage.Changes, CodePage.Options, CodePage.Tasks, CodePage.Overview ->
                     LaunchedEffect(page) {
                         model.page = null
                         when (page) {
@@ -1122,6 +1177,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                             CodePage.Folders -> foldering = true
                             CodePage.New -> create?.invoke()
                             CodePage.Files -> action = CodeAction.Files
+                            CodePage.Changes -> action = CodeAction.Changes
                             CodePage.Options -> action = CodeAction.Options
                             else -> board?.open(overview = page == CodePage.Overview)
                         }
@@ -1129,7 +1185,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                 else -> key(page) { SessionTools(page, session, model, sessions, onBrowser) }
             }
         }
-    }
+    } }
+    if (sessions != null && !side) SessionKeys(session, model) { action = it }
     val height = if (largeText()) Modifier.heightIn(min = sessionHeaderHeight()).padding(vertical = 6.dp)
         else Modifier.height(sessionHeaderHeight())
     Row(modifier.fillMaxWidth().background(c.background.copy(alpha = .95f)).testTag("session-top").then(height)
@@ -1164,41 +1221,59 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
             key(session.id) { TalkButton(model.engine, session.id) }
         if (model.browserTab != null) RoundButton(MossIcon.Browser.vector, phoneText("Browser"), onClick = onBrowser)
         Box {
-            RoundButton(MossIcon.More.vector, phoneText("Session actions")) { menu = true }
+            RoundButton(MossIcon.More.vector, phoneText("Session actions")) { organizing = false; menu = true }
             DropdownMenu(menu, { menu = false }) {
+                @Composable fun copyId() = DropdownMenuItem({ Text(phoneText("Copy session ID")) }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = {
+                    menu = false
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText(phoneText("Session ID"), session.id))
+                })
+                // What moves a session about stands behind one row, as on the iPhone: with all of it the menu's last entries were out of sight.
+                val organizes = sessions != null && (com.waifucave.moss.phone.vm.MoveModel.can(session) || (model.branches != null && session.archived != true) || session.isProjectLead ||
+                    SessionNest.upper(session, sessions.rows) != null || SessionNest.places(session, sessions.rows).isNotEmpty())
+                if (organizing && organizes) {
+                    DropdownMenuItem({ Text(phoneText("Organize")) }, { organizing = false }, leadingIcon = { Icon(MossIcon.ChevronLeft.vector, phoneText("Back")) })
+                    HorizontalDivider()
+                    if (sessions != null && com.waifucave.moss.phone.vm.MoveModel.can(session)) DropdownMenuItem({ Text(phoneText("Move")) }, leadingIcon = { Icon(MossIcon.Monitor.vector, null) },
+                        onClick = { menu = false; moving = true })
+                    if (sessions != null && model.branches != null && session.archived != true) DropdownMenuItem({ Text(Branches.MENU) }, leadingIcon = { Icon(MossIcon.Branch.vector, null) },
+                        onClick = { menu = false; model.branching = ConversationModel.Branching(null) })
+                    if (sessions != null) {
+                        if (SessionNest.upper(session, sessions.rows) != null) DropdownMenuItem({ Text(phoneText("Move to top level")) }, leadingIcon = { Icon(MossIcon.Outdent.vector, null) },
+                            onClick = { menu = false; action = CodeAction.TopLevel })
+                        if (SessionNest.places(session, sessions.rows).isNotEmpty()) DropdownMenuItem({ Text(phoneText("Nest under")) }, leadingIcon = { Icon(MossIcon.Indent.vector, null) },
+                            onClick = { menu = false; action = CodeAction.NestUnder })
+                    }
+                    copyId()
+                    session.branch?.takeIf { it.isNotEmpty() }?.let { branch ->
+                        DropdownMenuItem({ Text(phoneText("Copy branch")) }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = { menu = false; copyMessage(context, branch, false) })
+                    }
+                    if (sessions != null && session.isProjectLead) DropdownMenuItem({ Text(phoneText("Finish project")) }, leadingIcon = { Icon(MossIcon.CheckCircle.vector, null) }, onClick = {
+                        menu = false
+                        action = CodeAction.FinishProject
+                    })
+                    return@DropdownMenu
+                }
                 if (model.terminalOffered) DropdownMenuItem({ Text(phoneText("Terminal")) }, onClick = { menu = false; model.page = CodePage.Terminal })
                 if (privateChat) DropdownMenuItem({ Text(phoneText("Close private chat")) }, onClick = { menu = false; closing = true })
                 if (create != null) DropdownMenuItem({ Text(if (session.chat) phoneText("New chat") else phoneText("New session")) }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
                     onClick = { menu = false; create() })
                 if (sessions != null) {
                     if (!side) DropdownMenuItem({ Text(phoneText("Mark unread")) }, onClick = { menu = false; action = CodeAction.Unread })
-                    if (!side) DropdownMenuItem({ Text(phoneText("Session tools")) }, leadingIcon = { Icon(MossIcon.Panel.vector, null) },
+                    if (LocalDemoExamples.current == null && !side) DropdownMenuItem({ Text(phoneText("Session tools")) }, leadingIcon = { Icon(MossIcon.Panel.vector, null) },
                         onClick = { menu = false; model.page = CodePage.Tools })
                     DropdownMenuItem({ Text(if (session.pinned) phoneText("Unpin") else phoneText("Pin")) },
                         leadingIcon = { Icon((if (session.pinned) MossIcon.Unpin else MossIcon.Pin).vector, null) },
                         onClick = { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
                     DropdownMenuItem({ Text(phoneText("Rename")) }, leadingIcon = { Icon(MossIcon.Pencil.vector, null) }, onClick = { menu = false; action = CodeAction.Rename })
                 }
-                if (sessions != null && com.waifucave.moss.phone.vm.MoveModel.can(session)) DropdownMenuItem({ Text(phoneText("Move")) }, leadingIcon = { Icon(MossIcon.Monitor.vector, null) },
-                    onClick = { menu = false; moving = true })
-                if (sessions != null && model.branches != null && session.archived != true) DropdownMenuItem({ Text(Branches.MENU) }, leadingIcon = { Icon(MossIcon.Branch.vector, null) },
-                    onClick = { menu = false; model.branching = ConversationModel.Branching(null) })
+                else if (onRename != null) DropdownMenuItem({ Text(phoneText("Rename")) }, leadingIcon = { Icon(MossIcon.Pencil.vector, null) }, modifier = Modifier.testTag("side-chat-rename"), onClick = { menu = false; onRename() })
+                if (organizes) DropdownMenuItem({ Text(phoneText("Organize")) }, { organizing = true }, modifier = Modifier.testTag("session-menu-organize"),
+                    leadingIcon = { Icon(MossIcon.Layers.vector, null) }, trailingIcon = { Icon(MossIcon.ChevronRight.vector, null) })
+                else copyId()
+                if (onDelete != null) DropdownMenuItem({ Text(phoneText("Delete"), color = c.destructive) }, leadingIcon = { Icon(MossIcon.Trash.vector, null, tint = c.destructive) },
+                    modifier = Modifier.testTag("side-chat-delete"), onClick = { menu = false; onDelete() })
                 if (sessions != null) {
-                    if (SessionNest.upper(session, sessions.rows) != null) DropdownMenuItem({ Text(phoneText("Move to top level")) }, leadingIcon = { Icon(MossIcon.Outdent.vector, null) },
-                        onClick = { menu = false; action = CodeAction.TopLevel })
-                    if (SessionNest.places(session, sessions.rows).isNotEmpty()) DropdownMenuItem({ Text(phoneText("Nest under")) }, leadingIcon = { Icon(MossIcon.Indent.vector, null) },
-                        onClick = { menu = false; action = CodeAction.NestUnder })
-                }
-                DropdownMenuItem({ Text(phoneText("Copy session ID")) }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = {
-                    menu = false
-                    context.getSystemService(android.content.ClipboardManager::class.java)
-                        ?.setPrimaryClip(android.content.ClipData.newPlainText(phoneText("Session ID"), session.id))
-                })
-                if (sessions != null) {
-                    if (session.isProjectLead) DropdownMenuItem({ Text(phoneText("Finish project")) }, leadingIcon = { Icon(MossIcon.CheckCircle.vector, null) }, onClick = {
-                        menu = false
-                        action = CodeAction.FinishProject
-                    })
                     DropdownMenuItem({ Text(phoneText("Archive"), color = c.destructive) }, leadingIcon = { Icon(MossIcon.Archive.vector, null, tint = c.destructive) },
                         onClick = { menu = false; action = CodeAction.Archive })
                     if (sessions.offersDeletion(session)) {
@@ -1214,9 +1289,12 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                     }
                     if (!session.chat) DropdownMenuItem({ Text(phoneText("Changes")) }, leadingIcon = { Icon(MossIcon.FileDiff.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
                     DropdownMenuItem({ Text(phoneText("Files")) }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
-                    if (com.waifucave.moss.phone.vm.FoldersModel.can(session)) DropdownMenuItem({ Text(phoneText("Folders")) }, leadingIcon = { Icon(MossIcon.FolderOpen.vector, null) },
+                    if (LocalDemoExamples.current == null && com.waifucave.moss.phone.vm.FoldersModel.can(session)) DropdownMenuItem({ Text(phoneText("Folders")) }, leadingIcon = { Icon(MossIcon.FolderOpen.vector, null) },
                         onClick = { menu = false; foldering = true })
                     DropdownMenuItem({ Text(phoneText("Options")) }, leadingIcon = { Icon(MossIcon.Gear.vector, null) }, onClick = { menu = false; action = CodeAction.Options })
+                    // (The demo has no session tools, where it stands otherwise.)
+                    if (LocalDemoExamples.current != null && !side) DropdownMenuItem({ Text(phoneText("Export session")) }, leadingIcon = { Icon(MossIcon.ExportFile.vector, null) },
+                        onClick = { menu = false; model.page = CodePage.Export })
                     if (onSideChats != null) DropdownMenuItem({ Text(phoneText("Side chats")) }, leadingIcon = { Icon(MossIcon.Chat.vector, null) }, onClick = { menu = false; onSideChats() })
                 }
             }
@@ -1226,8 +1304,10 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
 
 /** A small muted line under the person's bubble: "Queued", or "Not delivered: <why>" with the danger tone on the first words only. */
 @Composable
-internal fun DeliveryMark(delivery: Delivery) {
+internal fun DeliveryMark(delivery: Delivery, /** It comes while the person is here: it fades in. */ comes: Boolean = false) {
     val c = MossTheme.colors
+    val shown = remember { Animatable(if (comes) 0f else 1f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, tween((MessageMotion.SHOWS * 1_000).toInt())) }
     val text = androidx.compose.ui.text.buildAnnotatedString {
         val word = delivery.word
         // Only a fault is in danger tone; "Queued" and "Not run" (the person's own Stop) are muted throughout.
@@ -1239,7 +1319,7 @@ internal fun DeliveryMark(delivery: Delivery) {
     }
     Text(text, style = MossType.small, color = c.secondary,
         // Read with the bubble (its row's description names it), so it adds nothing of its own.
-        modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {})
+        modifier = Modifier.padding(top = 2.dp).graphicsLayer { alpha = shown.value }.clearAndSetSemantics {})
 }
 
 @Composable
@@ -1305,7 +1385,7 @@ internal fun MessageRow(
                     }
                 }
             }
-            message.delivery?.let { DeliveryMark(it) }
+            message.delivery?.let { DeliveryMark(it, comes = room?.makes == true) }
             if (message.files.isNotEmpty()) Box(Modifier.padding(top = 4.dp)) { ReplyFilesRow(message, onOpenReplyFile) }
         }
         MessageRole.bot, MessageRole.agent -> {
@@ -1409,16 +1489,17 @@ internal fun MessageRow(
         }
         MessageRole.note -> {
             val said = message.approval?.sentence(speaker)
-            if (message.approval != null && said != null) {
+            if (message.savedSecret != null) SavedSecretBlock(message.savedSecret, modifier)
+            else if (message.approval != null && said != null) {
                 // A command that waited for the person: their own words for how it stands, and the command below in code.
                 Column(modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(said, style = MossType.footnote, color = c.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     message.approval.commandLine?.let {
-                        Text(it, style = MossType.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = c.secondary,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        FadingText(it, style = MossType.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = c.secondary,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2)
                     }
                 }
-            } else Text(message.text, style = MossType.footnote, color = c.secondary,
+            } else Text(if (message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.") phoneText(message.text) else PhoneWords.told(message.told, message.text, message.lineWarning?.code), style = MossType.footnote, color = c.secondary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
         }
         MessageRole.question -> message.question?.let { if (it.given != null) AnsweredQuestionRow(it, speaker, modifier) else AskedQuestionRow(it, speaker, modifier) }
@@ -1644,15 +1725,18 @@ private fun FilesInAColumn(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
                 val key = com.waifucave.moss.phone.vm.KeptFiles.key(f, message)
                 val coming = library.coming[key]
                 val said = (if (coming != null) phoneText("Stop getting ") else if (film) phoneText("Film: ") else phoneText("Picture: ")) + f.name
+                val download = coming == null && !library.shut(f) && onOpen != null && key !in library.here
                 val press = Modifier.zoomPlace(ZoomedFile.place(f.n, message.rowId), BUBBLE_RADIUS).clip(BUBBLE_SHAPE).bubbleRim().clickable(enabled = (!library.shut(f) || coming != null) && onOpen != null) { if (coming != null) library.stop(key) else onOpen?.invoke(f) }
                 if (place != null) {
                     val (width, height) = pictureFits(place)
                     Box(Modifier.widthIn(max = width.dp).aspectRatio(width / height).then(press).background(c.softButton).semantics { contentDescription = said }) {
                         if (bitmap != null || gif) ReplyPicture(bitmap?.asImageBitmap(), null, Modifier.fillMaxSize(), f, message, androidx.compose.ui.layout.ContentScale.Crop, small)
+                        if (download) DownloadSign()
                     }
                 } else if (bitmap != null || gif) Box(contentAlignment = Alignment.Center) {
                     ReplyPicture(bitmap?.asImageBitmap(), said, Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).then(press), f, message, small = small)
                     if (film && coming == null) PlaySign()
+                    if (download) DownloadSign()
                 }
                 f.title?.let { Text(it, style = MossType.chat, color = c.text) }
                 f.caption?.let { Text(it, style = MossType.footnote, color = c.quiet) }
@@ -1754,7 +1838,7 @@ internal fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, back
                 // A long line fades and gives way before the sentence does; the largest letters wrap instead.
                 if (largeText()) Text(listOfNotNull(phoneText(action.words), said).joinToString(" · "), style = MossType.line, color = c.text, modifier = Modifier.weight(1f).testTag("sent-message"))
                 else Row(Modifier.weight(1f).testTag("sent-message"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(phoneText(action.words), style = MossType.line, color = c.text, maxLines = 1, softWrap = false)
+                    FadingText(phoneText(action.words), style = MossType.line, color = c.text, maxLines = 1, softWrap = false)
                     if (said != null) NameText(said, MossType.line, c.secondary, Modifier.weight(1f, fill = false))
                 }
             } else if (action.longLabel) WorkName(LocalWork.current, "call:" + action.callId, action.words, Modifier.weight(1f))
@@ -1815,4 +1899,17 @@ internal fun LinkedSession(session: ConversationModel?, cards: CardsModel, onBac
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         ZoomsFiles { ConversationScreen(session, cards, onBack = onBack) }
     }
+}
+
+/** The panels of the session on the screen, each by its key: the iPad's, with Ctrl and Shift. */
+@Composable
+private fun SessionKeys(session: SessionRow, model: ConversationModel, act: (CodeAction) -> Unit) {
+    val features = model.engine.code.controls.collectAsState().value.features
+    fun page(to: CodePage, letter: Char, offered: Boolean = true) = PhoneKey(phoneText(to.title), android.view.KeyEvent.KEYCODE_A + (letter - 'a'), PhoneKeys.CTRL_SHIFT, if (offered) ({ model.page = to }) else null)
+    Shortcuts(phoneText("Panels"), listOf(
+        page(CodePage.Overview, 'o', !session.chat), page(CodePage.Files, 'f'),
+        PhoneKey(phoneText("Changes"), android.view.KeyEvent.KEYCODE_D, PhoneKeys.CTRL_SHIFT, if (session.chat) null else ({ act(CodeAction.Changes) })),
+        page(CodePage.Tasks, 'b', !session.chat), page(CodePage.Terminal, 't', model.terminalOffered), page(CodePage.Browser, 'w', features.isNotEmpty()),
+        page(CodePage.Simulator, 's', !session.chat && "simulator" in features), page(CodePage.Options, 'c', features.isNotEmpty()),
+        page(CodePage.Plugins, 'p', "plugins" in features), page(CodePage.Connectors, 'k', "plugins" in features)))
 }

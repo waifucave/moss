@@ -103,6 +103,8 @@ export interface VrmStats {
   readonly maxJoints: number
   readonly images: number
   readonly textures: number
+  /** Each image's size and how many textures upload it. */
+  readonly imageSizes: readonly { readonly width: number; readonly height: number; readonly uploads: number }[]
   readonly maxImageWidth: number
   readonly maxImageHeight: number
   readonly imagePixels: number
@@ -415,6 +417,7 @@ function check(bytes: Uint8Array): VrmValidation {
       uploads[index]!++
     }
   })
+  const imageSizes: { width: number; height: number; uploads: number }[] = []
   let imagePixels = 0
   let maxImageWidth = 0
   let maxImageHeight = 0
@@ -428,6 +431,7 @@ function check(bytes: Uint8Array): VrmValidation {
     if (dims.width > VRM_BUDGETS.imageDimension || dims.height > VRM_BUDGETS.imageDimension) {
       reject("over-budget", `Image ${i} is ${dims.width} × ${dims.height} (limit ${VRM_BUDGETS.imageDimension}).`)
     }
+    imageSizes.push({ width: dims.width, height: dims.height, uploads: Math.max(1, uploads[i]!) })
     maxImageWidth = Math.max(maxImageWidth, dims.width)
     maxImageHeight = Math.max(maxImageHeight, dims.height)
     imagePixels += dims.width * dims.height * Math.max(1, uploads[i]!)
@@ -451,6 +455,7 @@ function check(bytes: Uint8Array): VrmValidation {
       maxJoints,
       images: images.length,
       textures: textures.length,
+      imageSizes,
       maxImageWidth,
       maxImageHeight,
       imagePixels,
@@ -525,6 +530,9 @@ function url(v: unknown): string | null {
 /* ── image headers ──────────────────────────────────────────────────────── */
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+
+/** A PNG's or JPEG's size, from its header alone. */
+export const imageSize = (d: Uint8Array): { width: number; height: number } | null => pngSize(d) ?? jpegSize(d)
 
 function pngSize(d: Uint8Array): { width: number; height: number } | null {
   if (d.length < 24 || !PNG_SIGNATURE.every((b, i) => d[i] === b)) return null

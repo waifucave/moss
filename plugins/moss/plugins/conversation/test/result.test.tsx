@@ -88,6 +88,15 @@ describe("a result never reads as a JSON dump for a known tool", () => {
     expect(document.body.textContent).toContain('"nested"');
   });
 
+  test("a long tool value has a fading text-only end and its whole value on hover", () => {
+    const value = "مستند ".repeat(100);
+    const { container } = render(<>{ToolResult({ call: call("mcp__x__Thing", JSON.stringify({ value })) })}</>);
+    const tail = container.querySelector(".cl-conv-preview")!;
+    expect(tail.childElementCount).toBe(0);
+    expect(tail.parentElement!.title).toBe(value);
+    expect(tail.parentElement!.textContent).toBe(value.slice(0, 240).trimEnd());
+  });
+
   test("plain text of an unknown tool is left to the standard block", () => {
     expect(ToolResult({ call: call("Mystery", "just words") })).toBeNull();
   });

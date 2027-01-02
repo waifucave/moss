@@ -46,13 +46,23 @@ data class PhoneRoutine(val id: String, val bot: String, val name: String, val s
     /** The type of the trigger that starts it, where that alone does. */
     val trigger: String? = null,
     /** The environment that has it. */
-    val computer: String? = null) {
+    val computer: String? = null,
+    /** Who made it, as far as that is known (`itself`: its bot on its own time, or in its `conversation` while the person talked), and when. */
+    val madeBy: String? = null, val madeAt: Long? = null) {
+    val madeWords: String? get() {
+        val day = madeAt?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern(if (com.waifucave.moss.phone.ui.PhoneWords.language == "ja") "M月d日" else "MMM d", com.waifucave.moss.phone.ui.PhoneWords.locale)) }
+        return when {
+            madeBy == "itself" -> if (day == null) com.waifucave.moss.phone.ui.phoneText("Made on its own") else com.waifucave.moss.phone.ui.phoneText("Made on its own, {0}", day)
+            madeBy == "conversation" && day != null -> com.waifucave.moss.phone.ui.phoneText("Made while you talked, {0}", day)
+            else -> null
+        }
+    }
     /** What starts it, in words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it. */
-    val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words() else it }
+    val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words(zone = zone) else it }
     /** Its only time passed without a run: [pausedWhy] says why. Nobody paused it, and it has nothing to resume. */
     val didntRun: Boolean get() = once && pausedWhy != null
     /** "New York time", where its hours are another zone's; every so often is the same everywhere. */
-    val zoneWords: String? get() = zone?.takeIf { !once && schedule?.startsWith("every ") != true }?.let { com.waifucave.moss.phone.ui.phoneText("{0} time", it.substringAfterLast('/').replace('_', ' ')) }
+    val zoneWords: String? get() = zone?.takeIf { it != java.util.TimeZone.getDefault().id && schedule?.startsWith("every ") != true }?.let { com.waifucave.moss.phone.ui.phoneText("{0} time", it.substringAfterLast('/').replace('_', ' ')) }
     /** It can be changed: not a copy with another's id, nor one whose bot is gone. */
     val editable: Boolean get() = state != "duplicate" && state != "bot-removed"
 }
@@ -72,6 +82,8 @@ data class Bot(
     val state: BotState? = null,
     val computer: String? = null,
     val mainSession: String,
+    /** The still picture of its character (`data:image/…;base64,…`), where it has one. */
+    val portrait: String? = null,
 )
 
 /** One line of the bots list (`BotSummary`): the bot's last line, its time and whether the user has read it. */
@@ -248,6 +260,11 @@ data class ChatMessage(
     val failureCode: String? = null,
     /** What the bot can't say itself about the connection, a plan or its model: a card like a failed turn's, orange, or red when the model has ended. */
     val warning: Warning? = null,
+    /** The same in a coding session, which says it as a line of its own. */
+    val lineWarning: Warning? = null,
+    /** The words of a warning or a note of MOSS's own by their key, where the engine sends one. */
+    val told: Told? = null,
+    val savedSecret: String? = null,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
     val delivery: Delivery? = null,
     /** The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words. */
@@ -308,6 +325,8 @@ data class ChatMessage(
 ) {
     /** Stands in a bot's chat as a card in an answer's place. */
     val isCard: Boolean get() = turnError || warning != null
+    /** Who had the last word with it, for what the bot says next: the person, where a question was answered (or skipped) in its card. */
+    val leftToBot: Boolean get() = role == MessageRole.user || question?.state.let { it == QuestionState.Answered || it == QuestionState.Skipped }
     val rowId: String get() = row ?: id
 
     fun answers(to: ReplyLink?): ChatMessage = copy(replyTo = to?.id, thread = to?.thread, replied = to?.said, repliedOn = to?.on)
@@ -398,7 +417,7 @@ fun foldQuestions(messages: List<ChatMessage>): List<ChatMessage> {
         val q = m.question
         if (q != null && q.closing) {
             val i = out.indexOfLast { o -> o.question?.let { it.callId == q.callId && !it.closing } == true }
-            if (i >= 0) { out[i] = out[i].copy(question = out[i].question!!.copy(state = q.state, given = q.given)); continue }
+            if (i >= 0) { out[i] = out[i].copy(question = out[i].question!!.copy(state = q.state, given = q.given ?: out[i].question!!.given)); continue }
         }
         out.add(m)
     }
@@ -414,6 +433,9 @@ data class SessionWaiting(val tasks: Int, val children: Int, val app: String? = 
 
 /** Half-open UTF-16 range in the assistant message numbered [seq]. */
 data class InputQuestion(val seq: Long, val start: Long, val end: Long)
+
+/** The card an agent left as it ended its turn: where things stand, and at most one question with short answers, the recommended one first. */
+data class ClosingCard(val id: String, val recap: String, val ask: String? = null, val actions: List<String> = emptyList())
 
 data class NeedsYou(val cards: Int, val questions: Int) {
     val total: Int get() = cards + questions
@@ -449,7 +471,7 @@ data class SessionRow(
     val waiting: SessionWaiting? = null,
     val archived: Boolean? = null,
     val pinned: Boolean = false,
-    /** The icon the person gave this session (an id of [SessionIcons]); `null` shows the default pick. */
+    /** Legacy session icon, retained for compatibility. Tabs derive their mark from the backend. */
     val icon: String? = null,
     /** The coding session's own approval level (an id of [PermissionLevel]); `null` when the engine gives none: it follows its computer's level. */
     val level: String? = null,
@@ -470,8 +492,12 @@ data class SessionRow(
     /** The session whose agent started it: it stands under that one until the person puts it elsewhere. */
     val startedBy: String? = null,
     val inputQuestion: InputQuestion? = null,
+    /** Gone once the person writes or puts it away, or a new turn begins. With a question it is one of [needsYou]. */
+    val closing: ClosingCard? = null,
     val manyAgents: AgentProgress? = null,
     val pinsAt: Long? = null,
+    /** A private chat this phone began: no list, bar or store of the phone's has it, and the environment deletes it when it is closed. */
+    val isPrivate: Boolean = false,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"
@@ -481,7 +507,7 @@ data class SessionRow(
     /** The session it stands under: where the person put it, else the one it came from. */
     val standsUnder: String? get() = if (placed) under else branchOf ?: parent ?: startedBy
     /** Whether the lists show it: one an agent started is that session's (the canvas joins them) until the person gives it a place. */
-    val isListed: Boolean get() = bot == null && (parent == null || placed)
+    val isListed: Boolean get() = !isPrivate && bot == null && (parent == null || placed)
     val canDeleteFromCode: Boolean get() = kind == "coding" && isListed && sideOf == null
     /** A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`). */
     val isBots: Boolean get() = bot != null && kind == "agent"
@@ -548,8 +574,20 @@ data class CardOption(val id: String, val kind: Kind, val label: String, val rem
 }
 
 /** The screen named on an unlock card and the public details the phone core seals its entry to. */
-data class UnlockAbout(val computer: String, val field: Boolean, val ask: String, val key: String)
+data class UnlockAbout(
+    val computer: String, val field: Boolean, val ask: String, val key: String,
+    /** That environment keeps a password: "Always allow" can go with the field left empty. */
+    val kept: Boolean = false,
+) {
+    /** Whether that answer needs a password typed. */
+    fun asksFor(option: CardOption) = field && option.kind == CardOption.Kind.approve && !(kept && option.id == "always")
+}
 const val UNLOCK_ROW = "opensky:unlock-screen"
+/** A question of macOS that a bot needs answered (engine: `approvals/question-card.ts`). */
+const val QUESTION_ROW = "opensky:system-question"
+
+/** The characters a card's path leaves out (`HIDING` in the engine's `approvals/strings.ts`): controls, format characters, joiners, fillers and variation marks. */
+private val HIDING = Regex("[\\p{Cc}\\p{Cf}\\u034F\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u2028\\u2029\\u2060-\\u206F\\u3164\\uFE00-\\uFE0F\\uFFA0\\uFFF0-\\uFFFB\\x{E0000}-\\x{E0FFF}]")
 
 /** A pending card (`Card`). `hash` is what the answer is signed over; the client keeps it with the card. */
 data class Card(
@@ -591,6 +629,13 @@ data class Card(
         children.map { it.id }.toSet().size != children.size -> "Two of its boxes are one and the same."
         else -> null
     }
+    /** Whether it asks about writing the file at [path] of [session]'s folder [root]: what a file saved into another environment's folder waits for.
+     *  A card's path is written without the characters that show nothing (`plainOf`), so neither has them here. */
+    fun asksToWrite(session: String, root: String, path: String): Boolean = this.session == session && kind == "tool" && when (val at = fields["paths"]) {
+        is SealedValue.ListOf -> at.items
+        is SealedValue.Code -> listOf(at.code)
+        else -> emptyList()
+    }.singleOrNull()?.replace(HIDING, "") == (root.trimEnd('/') + "/" + path).replace(HIDING, "")
     /** The session of the coding agent that asks: a press on the card opens it. */
     val agentSession: String? get() = session.takeIf { kind == "agent-permission" }
     val title: String get() = text("title") ?: "Needs your answer"
@@ -626,6 +671,8 @@ data class PairedComputer(
     val lastSeen: Long? = null,
     /** Stable slot id on this phone (`"default"` for a single or upgraded pairing). */
     val id: String = "default",
+    /** [name] as this phone lists it: with what tells it apart, where this phone has two of one name. */
+    val shown: String = name,
 )
 
 /** One host in this phone's list of paired hosts (Settings -> Hosts). Never merged with another host. */
@@ -637,13 +684,15 @@ data class PairedHost(
     val isActive: Boolean = false,
     /** One of the person's environments this phone has by one pairing with any of them: it leaves them all, never one. */
     val joined: Boolean = false,
+    /** [name], which its engine goes by, as this phone lists it: with what tells it apart, where this phone has two of one name. */
+    val shown: String = name,
 )
 
 /** What a scanned code starts: the id of the pairing and the four words both screens show. */
 data class PairingProposal(val pairingId: String, val computer: String, val words: List<String>)
 
 /** `openInMoss` and `openInMossCode`: a pairing link made for the other phone app (the one named) was read here. */
-enum class PairingError { unreadableCode, expired, wordsDoNotMatch, unreachable, openInMoss, openInMossCode }
+enum class PairingError { unreadableCode, expired, wordsDoNotMatch, computerDeclined, cancelledThere, connectionLost, unreachable, openInMoss, openInMossCode }
 
 /** Swift throws the error enums themselves; Kotlin throws them wrapped. */
 class PairingException(val error: PairingError) : Exception(error.name)
@@ -656,7 +705,26 @@ class AlreadyPairedException(val host: PairedComputer) : Exception("already pair
  * the screen has been up. [CantReach]: several tries over every way known reached nothing (it goes on trying). [NotPaired]: the
  * environment answers, and says it isn't paired with this phone.
  */
-enum class LinkReach { Up, Trying, CantReach, NotPaired }
+enum class LinkReach {
+    Up, Trying, CantReach, NotPaired,
+    /** Nothing is even tried: this phone can't use its own entry for the environment, and why ([EntryTrouble]). */
+    CantOpenLocked, CantOpenGone, CantOpenNetwork;
+
+    val trouble: EntryTrouble? get() = when (this) { CantOpenLocked -> EntryTrouble.Locked; CantOpenGone -> EntryTrouble.Gone; CantOpenNetwork -> EntryTrouble.Network; else -> null }
+}
+
+/** Why this phone can't use the entry it has for an environment. That says nothing about the environment. */
+enum class EntryTrouble {
+    /** The phone was started and not unlocked yet: its keys can't be read. */
+    Locked,
+    /** What it kept of the pairing isn't there any more, or can't be read. */
+    Gone,
+    /** The phone gives the app no network to dial on. */
+    Network,
+}
+
+/** The environment that was chosen has an entry here that can't be used. */
+class EntryNotOpened(val trouble: EntryTrouble) : Exception("the entry can't be opened")
 
 /** What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use). */
 /** Only prompt metadata crosses the event and UI state boundaries. */
@@ -670,18 +738,22 @@ sealed class EngineEvent {
     /** The environments this phone has changed: one came in or went, or has another name. */
     data object HostsChanged : EngineEvent()
     data class SessionLink(val from: String, val to: String) : EngineEvent()
-    data class Activity(val row: BotActivity) : EngineEvent()
+    data class Activity(val row: BotActivity, val kind: String = "bots") : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
+    /** A bot's record was told again: what stands for it may be another, a character that was removed too. */
+    data class BotRecordChanged(val bot: String) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
     /** The person moved, pinned or unpinned a bot, here or elsewhere. */
     data class BotOrderChanged(val order: BotOrder) : EngineEvent()
     /** What a bot does on the screen changed (`screen_bot_changed`): read it again. */
     data class BotScreenChanged(val bot: String) : EngineEvent()
+    /** A computer in use changed (`screen_work_changed`), on any of the person's environments; [now] null: it is over there. */
+    data class ScreenWorkChanged(val worker: ScreenWorker, val computer: String, val now: ScreenWork?) : EngineEvent()
     data class BotRemoved(val id: String) : EngineEvent()
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
     data class StatusLine(val subject: String, val line: String?, val completed: Long? = null, val failed: Boolean = false) : EngineEvent()
     /** What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `null`: it has answered. */
-    data class TurnStep(val subject: String, val text: String?) : EngineEvent()
+    data class TurnStep(val subject: String, val text: String?, val told: Told? = null) : EngineEvent()
     /** The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to. */
     data class ReplyBubble(val subject: String, val text: String, val first: Boolean, val answers: ReplyLink? = null) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
@@ -771,8 +843,14 @@ enum class StartError {
     notInstalled,
 }
 class StartException(val error: StartError) : Exception(error.name)
+class StartUnconfirmed : Exception()
+/** The message has left the line already: it was taken in, or taken back elsewhere. */
+class MessageNotWaiting : Exception("the message isn't waiting")
+
 /** An environment said why it didn't do it, in words for the person. */
-class EnvironmentRefused(val words: String) : Exception(words)
+class EnvironmentRefused(val words: String) : Exception(words) {
+    companion object { const val ARCHIVED_SESSION = "This session is archived. Restore it first." }
+}
 /** Started on an environment that can't be reached now, so it can't be opened yet; `words`: what the person is told. */
 class StartedElsewhere(val session: String, val words: String) : Exception(words)
 

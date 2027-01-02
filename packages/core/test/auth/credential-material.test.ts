@@ -350,7 +350,29 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.132 v0.0.162 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.162 → 0.0.163 (a provider that stalls, refuses or answers in pieces is always reported, and the file, search and command tools keep files whole): checked 2026-12-29 with
     // `git diff v0.0.132 v0.0.163 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.163");
+    // 0.0.163 → 0.0.164 (a turn whose reader leaves ends its retries on the OpenAI adapters too): checked 2026-12-29 with
+    // `git diff v0.0.132 v0.0.164 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.164 → 0.0.165 (cut streams and silent ends are told apart, Stop ends a stalled stream at once, Read on large files, the Asian makers' thinking switches and refusals): checked 2026-12-29 with
+    // `git diff v0.0.132 v0.0.165 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.165 → 0.0.166 (local models keep the whole conversation, more makers and hosts, announced prices, scripts on other computers): checked 2026-12-29 with
+    // `git diff v0.0.132 v0.0.166 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.166 → 0.0.168 (live conversations and decision models of more makers, WebSocket connections that last from step to step, what speech costs, pictures as a plugin's handlers (0.0.167 was not taken here)): checked 2026-12-30 with
+    // `git diff v0.0.132 v0.0.168 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.168 → 0.0.169 (what OpenAI's pictures cost before they are made, no cost of a talk before its first count, Google's thoughts counted apart): checked 2026-12-30 with
+    // `git diff v0.0.132 v0.0.169 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.169 → 0.0.170 (what a provider says a request cost counts as its cost, summaries and reviews counted): checked 2026-12-31 with
+    // `git diff v0.0.132 v0.0.170 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.170 → 0.0.171 (a short temp folder for a session's commands, so programs that keep a socket there start): checked 2027-01-01 with
+    // `git diff v0.0.132 v0.0.171 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.171 → 0.0.172 (a frame says when the provider has the session's request): checked 2027-01-01 with
+    // `git diff v0.0.132 v0.0.172 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.172 → 0.0.173 (tools, effort and instructions change without losing the cached beginning; families for the other kinds of models): checked 2027-01-01 with
+    // `git diff v0.0.132 v0.0.173 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.173 → 0.0.174 (Claude on Bedrock and OpenRouter keeps the cached beginning when tools, effort or instructions change; the organisation's name): checked 2027-01-01 with
+    // `git diff v0.0.132 v0.0.174 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.174 → 0.0.175 (a date or plan note, or a tool change, before a reply without a word no longer stops a conversation): checked 2027-01-02 with
+    // `git diff v0.0.132 v0.0.175 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.175");
   });
 
 

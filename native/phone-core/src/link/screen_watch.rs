@@ -92,6 +92,10 @@ const KIND_SOUND: u8 = 7;
 const SOUND_PACKET_MAX: usize = 8 * 1024;
 /// The packets of 20 ms that wait for the app: half a second. Older sound is worth nothing.
 const SOUND_WAITING_MAX: usize = 25;
+/// The most apps listed (`SCREEN_SOUND_APPS_MAX`), and the longest id and name, in UTF-16 units.
+const SOUND_APPS_MAX: usize = 12;
+const SOUND_APP_ID_MAX: usize = 256;
+const SOUND_APP_NAME_MAX: usize = 80;
 /// The most base64 a line of a copy carries, the most bytes a copy has, and the most through a relay, where only text goes
 /// (`SCREEN_CLIP_PART`, `SCREEN_CLIP_MAX`, `SCREEN_CLIP_RELAY_MAX`).
 const CLIP_PART: usize = 24_000;
@@ -121,8 +125,9 @@ pub enum ScreenControlEvent {
     /// What this computer offers and what is on its screen; said once the watch runs and again when it changes. `sound`: it can
     /// send what it plays (`set_sound`). `clip`: it takes a paste and sends what is copied there. `path`: the way the link runs
     /// now (`lan`, `direct`, `relay`). `limit`: why there are no more pictures, one of the protocol's words (`ScreenLimit`).
-    /// `locked`: the pictures are of its lock screen. `other_user`: another user's session is on that screen.
-    Session { sound: bool, clip: bool, path: Option<String>, limit: Option<String>, locked: bool, other_user: bool },
+    /// `locked`: the pictures are of its lock screen. `other_user`: another user's session is on that screen. `sound_from`: it can
+    /// send the sound of one app, or of the one in front (`hear`); None where it sends all of it or none.
+    Session { sound: bool, clip: bool, path: Option<String>, limit: Option<String>, locked: bool, other_user: bool, sound_from: Option<ScreenSoundFrom> },
     /// The answer to `mark`: the stream's own time when it arrived. The first picture stamped at or after it was taken after the
     /// input before the mark.
     Mark { id: u32, at_us: i64 },
@@ -131,6 +136,21 @@ pub enum ScreenControlEvent {
     /// What the person copied there just now, as it is: it belongs on his clipboard here, never on the screen.
     CopiedText { text: String },
     CopiedPicture { png: Vec<u8> },
+}
+
+/// An app there, as it is asked for (`hear`), and its name.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenSoundApp {
+    pub app: String,
+    pub name: String,
+}
+
+/// Whose sound can be had: the apps that play something there now, and whether the app this phone chose isn't open there (then
+/// nothing is heard).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenSoundFrom {
+    pub apps: Vec<ScreenSoundApp>,
+    pub gone: bool,
 }
 
 /// One Opus packet of what the computer plays (48 kHz, stereo, 20 ms), stamped by the pictures' clock.
@@ -293,6 +313,10 @@ pub fn parse_control_line(line: &[u8]) -> Option<ScreenControlEvent> {
         }
         "notice" => {
             let text = notice_text(v.get("text")?.as_str()?)?;
+            // What stands is no longer so: the line goes (an empty one is none, to both apps), and nothing need be said over the picture that is back.
+            if v.get("over").and_then(Value::as_bool) == Some(true) {
+                return Some(ScreenControlEvent::Notice { text: String::new() });
+            }
             Some(if v.get("brief").and_then(Value::as_bool) == Some(true) { ScreenControlEvent::BriefNotice { text } } else { ScreenControlEvent::Notice { text } })
         }
         "stats" => {
@@ -305,11 +329,22 @@ pub fn parse_control_line(line: &[u8]) -> Option<ScreenControlEvent> {
                 limit: word("limit", &["relay", "shared", "preview", "encoder", "link", "busy", "quiet"]),
                 locked: says("locked"),
                 other_user: says("otherUser"),
+                sound_from: v.get("soundFrom").and_then(sound_from),
             })
         }
         "mark" => Some(ScreenControlEvent::Mark { id: v.get("id").and_then(Value::as_u64)?.try_into().ok()?, at_us: num(v.get("at"))? as i64 }),
         _ => None,
     }
+}
+
+/// Whose sound can be had, as `soundFrom` says it; an app that isn't one is left out.
+fn sound_from(v: &Value) -> Option<ScreenSoundFrom> {
+    let word = |v: &Value, k: &str, max: usize| v.get(k).and_then(Value::as_str).filter(|s| !s.is_empty() && s.encode_utf16().count() <= max && !s.chars().any(unshown)).map(str::to_string);
+    let apps = v.get("apps")?.as_array()?.iter();
+    Some(ScreenSoundFrom {
+        apps: apps.filter_map(|a| Some(ScreenSoundApp { app: word(a, "app", SOUND_APP_ID_MAX)?, name: word(a, "name", SOUND_APP_NAME_MAX)? })).take(SOUND_APPS_MAX).collect(),
+        gone: v.get("gone").and_then(Value::as_bool) == Some(true),
+    })
 }
 
 /// A stream frame that is sound: its time and its packet. `None` for any other frame, and for a packet that isn't one.
@@ -1331,15 +1366,17 @@ impl ScreenWatch {
         }
     }
 
-    /// Takes the screen over from a bot (`screen.take`), through this watch: the bot stops there until it is given back, or a moment after the watch ended.
-    /// Refused in the environment's own words. Asked again for the same bot it changes nothing.
-    pub async fn take_from(&self, bot: String) -> Result<(), CoreError> {
+    /// Takes the screen over from a bot or a coding session (`screen.take`), through this watch: it stops there until it is given back, or a moment after the watch ended.
+    /// Refused in the environment's own words. Asked again for the same one it changes nothing.
+    pub async fn take_from(&self, worker: crate::engine::ScreenWorker) -> Result<(), CoreError> {
         let (shared, session) = (self.shared.clone(), self.session.clone());
         crate::runtime::spawn(async move {
             if shared.stopped() || shared.over.load(Ordering::Acquire) {
                 return Err(CoreError::Closed { reason: "the watch has ended".into() });
             }
-            let r = session.request("screen.take", whose(json!({ "bot": bot, "stream": shared.stream }), shared.on.as_deref()), Some(TAKE_CALL)).await?;
+            let mut p = worker.named();
+            p["stream"] = json!(shared.stream);
+            let r = session.request("screen.take", whose(p, shared.on.as_deref()), Some(TAKE_CALL)).await?;
             if r.is_object() && r.get("ok").and_then(Value::as_bool) != Some(false) {
                 return Ok(());
             }
@@ -1352,6 +1389,22 @@ impl ScreenWatch {
     pub fn set_sound(&self, on: bool) -> Result<(), CoreError> {
         self.shared.sound.turn(on);
         self.note(&json!({ "kind": "sound", "on": on }))
+    }
+
+    /// Hears one app there, or without one whichever is in front, in place of what was heard. Only after it said that it can
+    /// (`Session`'s `sound_from`). A note of its own: an older MOSS in between leaves it out, and then nothing is heard, never
+    /// everything.
+    pub fn hear(&self, app: Option<String>) -> Result<(), CoreError> {
+        if let Some(a) = &app {
+            if a.is_empty() || a.encode_utf16().count() > SOUND_APP_ID_MAX {
+                return Err(CoreError::invalid("that isn't an app to hear"));
+            }
+        }
+        self.shared.sound.turn(true);
+        self.note(&match app {
+            Some(a) => json!({ "kind": "hear", "app": a }),
+            None => json!({ "kind": "hear" }),
+        })
     }
 
     /// The next packet of what the computer plays, waiting for one while the sound is off or nothing plays. At most half a
@@ -1568,6 +1621,8 @@ mod tests {
         assert_eq!(parse_control_line(wide.as_bytes()), Some(n(&"\u{1F600}".repeat(128))));
         // A hidden character is drawn as its escape.
         assert_eq!(parse_control_line("{\"ev\":\"notice\",\"text\":\"a\u{202e}b\"}".as_bytes()), Some(n("aU+202Eb")));
+        // What stood is over: an empty line takes its place.
+        assert_eq!(parse_control_line(br#"{"ev":"notice","text":"the view is back","brief":true,"over":true}"#), Some(n("")));
         // No text, empty text, blanks, or a text that isn't a string: nothing to show.
         assert_eq!(parse_control_line(br#"{"ev":"notice"}"#), None);
         assert_eq!(parse_control_line(br#"{"ev":"notice","text":""}"#), None);
@@ -1590,12 +1645,21 @@ mod tests {
 
     #[test]
     fn what_the_computer_offers_is_read_from_its_own_line_a_second() {
-        let quiet = ScreenControlEvent::Session { sound: false, clip: false, path: Some("lan".into()), limit: None, locked: false, other_user: false };
+        let quiet = ScreenControlEvent::Session { sound: false, clip: false, path: Some("lan".into()), limit: None, locked: false, other_user: false, sound_from: None };
         assert_eq!(parse_control_line(br#"{"ev":"stats","path":"lan","fps":30,"kbps":8000,"maxKbps":8000}"#), Some(quiet));
-        let all = ScreenControlEvent::Session { sound: true, clip: true, path: Some("relay".into()), limit: Some("relay".into()), locked: true, other_user: true };
+        let all = ScreenControlEvent::Session { sound: true, clip: true, path: Some("relay".into()), limit: Some("relay".into()), locked: true, other_user: true, sound_from: None };
         assert_eq!(parse_control_line(br#"{"ev":"stats","path":"relay","fps":3.5,"kbps":600,"maxKbps":600,"limit":"relay","locked":true,"otherUser":true,"sound":true,"clip":true}"#), Some(all));
         assert_eq!(parse_control_line(br#"{"ev":"mark","id":4,"at":1234567.5}"#), Some(ScreenControlEvent::Mark { id: 4, at_us: 1_234_567 }));
         // A word this phone doesn't know is left out, the rest is read.
+        let from = |line: &str| match parse_control_line(format!(r#"{{"ev":"stats","sound":true,"soundFrom":{line}}}"#).as_bytes()) {
+            Some(ScreenControlEvent::Session { sound_from, .. }) => sound_from,
+            other => panic!("{other:?}"),
+        };
+        let music = ScreenSoundApp { app: "com.example.music".into(), name: "Music".into() };
+        assert_eq!(from(r#"{"apps":[{"app":"com.example.music","name":"Music"},{"app":"","name":"x"},{"name":"y"},7]}"#), Some(ScreenSoundFrom { apps: vec![music], gone: false }));
+        assert_eq!(from(r#"{"apps":[],"gone":true}"#), Some(ScreenSoundFrom { apps: vec![], gone: true }));
+        assert_eq!(from(r#"{"gone":true}"#), None);
+        assert_eq!(from(&format!(r#"{{"apps":[{}]}}"#, vec![r#"{"app":"a","name":"b"}"#; 20].join(","))).map(|f| f.apps.len()), Some(SOUND_APPS_MAX));
         assert!(matches!(parse_control_line(br#"{"ev":"stats","path":"pigeon","limit":"moon","clip":true}"#), Some(ScreenControlEvent::Session { path: None, limit: None, clip: true, .. })));
         assert_eq!(parse_control_line(br#"{"ev":"notice","text":"Files aren't copied between the two screens.","brief":true}"#), Some(ScreenControlEvent::BriefNotice { text: "Files aren't copied between the two screens.".into() }));
     }
@@ -1725,7 +1789,7 @@ mod tests {
     #[test]
     fn only_the_newest_copy_and_session_wait_and_they_come_before_the_cursor() {
         let q = EventQueue::default();
-        let session = |sound: bool| ScreenControlEvent::Session { sound, clip: true, path: None, limit: None, locked: false, other_user: false };
+        let session = |sound: bool| ScreenControlEvent::Session { sound, clip: true, path: None, limit: None, locked: false, other_user: false, sound_from: None };
         let copied = |t: &str| ScreenControlEvent::CopiedText { text: t.into() };
         q.push(ScreenControlEvent::Cursor { x: 1.0, y: 1.0, shape_id: "arrow".into() });
         q.push(copied("one"));

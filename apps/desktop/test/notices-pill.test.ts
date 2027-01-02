@@ -36,6 +36,20 @@ function rig(initial: unknown[]) {
 }
 
 describe("the notices pill", () => {
+  test("a list scrolled down stays where it was when a new notice arrives", async () => {
+    const r = rig(Array.from({ length: 30 }, (_, i) => row(`n-${i}`, { seen: true })));
+    const n = r.mount();
+    await n.refresh();
+    r.host.querySelector<HTMLButtonElement>("[data-notices-row]")!.click();
+    const panel = () => r.host.querySelector<HTMLElement>("[data-notices-list]")!;
+    panel().scrollTop = 240;
+    r.set([row("n-new", { seen: true }), ...Array.from({ length: 30 }, (_, i) => row(`n-${i}`, { seen: true }))]);
+    await n.refresh();
+    expect([panel().querySelectorAll("[data-notice-id]").length, panel().scrollTop]).toEqual([31, 240]);
+    n.close();
+    r.host.remove();
+  });
+
   test("nothing to say: nothing drawn", async () => {
     const r = rig([]);
     await r.mount().refresh();
@@ -96,6 +110,34 @@ describe("the notices pill", () => {
     expect(r.host.querySelector("[data-notices-list]")).not.toBeNull();
     r.host.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(r.host.querySelector("[data-notices-list]")).toBeNull();
+  });
+
+  test("a notice that arrives while the list is open is seen too; one that can't be marked is asked once", async () => {
+    const r = rig([row("n-1", { seen: true })]);
+    const n = r.mount();
+    await n.refresh();
+    const bell = r.host.querySelector<HTMLElement>("[data-notices-row]")!;
+    bell.click();
+    r.set([row("n-2", { at: 2_000 }), row("n-1", { seen: true })]);
+    await n.refresh();
+    await wait();
+    expect(r.calls.filter(([c]) => c === "notices.seen")).toHaveLength(1);
+    expect([bell.hasAttribute("data-new"), r.host.querySelectorAll("[data-notice-id]").length]).toEqual([false, 2]);
+    // Closed again, a new one is unseen until it is opened.
+    bell.click();
+    r.set([row("n-3", { at: 3_000 })]);
+    await n.refresh();
+    await wait();
+    expect([bell.hasAttribute("data-new"), r.calls.filter(([c]) => c === "notices.seen").length]).toEqual([true, 1]);
+    // An engine that doesn't answer is not asked over and over.
+    const host = document.createElement("div");
+    document.body.append(host);
+    let asked = 0;
+    const m = mountNotices(host, t as never, (async (name: string) => { if (name === "notices.seen") { asked++; throw new Error("away"); } return { notices: [row("n-1")] }; }) as never);
+    await m.refresh();
+    host.querySelector<HTMLElement>("[data-notices-row]")!.click();
+    await wait();
+    expect(asked).toBe(1);
   });
 
   test("dismiss removes one, Dismiss all removes every one and the pill goes away", async () => {

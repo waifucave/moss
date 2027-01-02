@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DATA_FILE_CAPS, clampDataFileCap, contributionLabels, PLUGIN_API_VERSION, backgroundOkLines, describeOk, hookOkLines, HOST_START_OK_LINES, ISLAND_LINE_OK_LINE, NOTIFIER_OK_LINE, PILL_TARGET_OK_LINE, interpolate, localNetworkHosts, mcpServerKey, parseInterpolation, parseJsonc, validateManifest, type ManifestReport } from "../src/index";
+import { DATA_FILE_CAPS, clampDataFileCap, contributionLabels, PLUGIN_API_VERSION, backgroundOkLines, describeOk, hookOkLines, HOST_START_OK_LINES, NOTIFIER_OK_LINE, PILL_TARGET_OK_LINE, interpolate, localNetworkHosts, mcpServerKey, parseInterpolation, parseJsonc, validateManifest, type ManifestReport } from "../src/index";
 
 const codes = (r: ManifestReport) => r.issues.map((i) => `${i.severity}:${i.refuses}:${i.code}:${i.path}`);
 const has = (r: ManifestReport, code: string, refuses?: string) =>
@@ -96,6 +96,37 @@ describe("the envelope", () => {
     expect(s({ type: "string", hidden: true }).ok).toBe(true);
     expect(has(s({ type: "secret", hidden: true }), "setting_hidden_secret", "plugin")).toBe(true);
     expect(has(s({ type: "boolean", default: "yes" }), "setting_default", "plugin")).toBe(true);
+  });
+
+  test("a server's `preloadWith` names one of the plugin's bot settings", () => {
+    const codes = (preloadWith: string) => validateManifest({ ...min(), host: { entry: "host.js" }, settings: { figure: { type: "string", title: "Figure", scope: "bot", default: "" }, all: { type: "string", title: "All" } }, contributes: { mcpServers: { figure: { type: "host", preloadWith } } } }).issues.map((f) => f.code).filter((c) => c === "mcp_preload_with");
+    expect([codes("figure"), codes("all"), codes("nothing")]).toEqual([[], ["mcp_preload_with"], ["mcp_preload_with"]]);
+  });
+
+  test("a setting of a plugin MOSS ships says on which page of Settings it stands, from a closed list; another plugin's stays on its own page and is told so", () => {
+    const at = (page: string, bundled: boolean, scope = "account") => validateManifest({ ...min(), settings: { a: { type: "boolean", title: "A", scope, page } } }, { bundled });
+    expect([at("appearance", true).ok, at("appearance", false).ok, at("elsewhere", true).ok]).toEqual([true, true, false]);
+    expect(at("appearance", false).issues.map((f) => [f.severity, f.code])).toContainEqual(["warning", "setting_page_bundled_only"]);
+    expect(at("appearance", true).issues.map((f) => f.code)).not.toContain("setting_page_bundled_only");
+    expect(at("appearance", true, "bot").issues.map((f) => f.code)).toContain("setting_page");
+  });
+
+  test("a bot's settings: what depends on another names one of the bot's, a switch only the person turns on is a switch, a portrait names what it is of", () => {
+    const codes = (settings: Record<string, unknown>, ui: unknown[] = []) => { const r = validateManifest({ ...min(), settings, contributes: { ui } }); return r.issues.map((f) => f.code).filter((c) => /^(setting_|ui_any)/.test(c)); };
+    const figure = { type: "string", title: "Figure", scope: "bot", default: "" };
+    const picture = { type: "string", title: "Picture", scope: "bot", hidden: true, about: "portrait", dependsOn: "figure" };
+    expect(codes({ figure, picture, shows: { type: "boolean", title: "On", scope: "bot-device", userOnly: true, dependsOn: "figure" } })).toEqual([]);
+    expect(codes({ figure, a: { type: "boolean", title: "A", dependsOn: "figure" } })).toEqual(["setting_depends_on"]);
+    expect(codes({ figure, a: { type: "boolean", title: "A", scope: "bot", dependsOn: "nothing" } })).toEqual(["setting_depends_on"]);
+    // One that syncs, or is on by itself, would open without the person's hand: refused.
+    for (const a of [{ type: "string", scope: "device" }, { type: "boolean" }, { type: "boolean", scope: "bot" }, { type: "boolean", scope: "account" }, { type: "boolean", scope: "device", default: true }]) {
+      expect(codes({ a: { ...a, title: "A", userOnly: true } })).toEqual(["setting_user_only"]);
+      expect(validateManifest({ ...min(), settings: { a: { ...a, title: "A", userOnly: true } } }).ok).toBe(false);
+    }
+    expect(codes({ figure, picture: { ...picture, hidden: false } })).toEqual(["setting_portrait"]);
+    expect(codes({ a: { type: "string", title: "A", about: "look" } })).toEqual(["setting_about"]);
+    const on = { type: "boolean", title: "On", scope: "device" };
+    expect(codes({ on }, [{ spot: "panel", key: "p", title: "P", web: { url: "https://luna.example.com/", partition: "main" }, when: { anySetting: ["on"] } }])).toEqual(["ui_any_setting"]);
   });
 });
 
@@ -332,8 +363,8 @@ describe("contributes", () => {
     expect(said(ui({ spot: "panel", key: "terminal", component: "T" }), "bot_panel_not_offered")).toBe("Bots offers the Browser and agent panels on Luna's tab, and a panel of its own (any other key, with a title); \"terminal\" isn't one of them.");
     expect(said(ui({ spot: "panel", component: "T" }), "bot_panel_not_offered")).toBe("Bots offers the Browser and agent panels on Luna's tab, and a panel of its own (any other key, with a title); an entry with no key would fill every panel.");
     expect(said(ui({ spot: "composer", component: "C", when: { bot: "alpha" } }), "bot_when_other_bot")).toBe("\"composer\" inside Luna's tab is Luna's; dressing other bots' tabs is an app part: add \"app\": true.");
-    // Beside the bot (`app`): the app's rules, as any plugin's: other bots' tabs and the island included.
-    expect(ui({ spot: "island.tab", component: "T", title: "Tarot", app: true }, { spot: "composer", component: "C", when: { bot: "alpha" }, app: true }).issues).toEqual([]);
+    // Beside the bot (`app`): the app's rules, as any plugin's: other bots' tabs and the sidebar included.
+    expect(ui({ spot: "sidebar.app", component: "T", title: "Tarot", icon: "icon.svg", opens: "tarot", app: true }, { spot: "composer", component: "C", when: { bot: "alpha" }, app: true }).issues).toEqual([]);
     // The sidebar, Settings and the Edit page look the same on every tab: nothing tied to a bot's tab dresses them,
     // whichever plugin's it is; a part beside the bot for every tab may.
     expect(said(ui({ spot: "sidebar", component: "S", when: { bot: "luna" }, app: true }), "bot_tied_not_offered")).toBe("\"sidebar\" looks the same on every tab: nothing tied to a bot's tab dresses it.");
@@ -635,7 +666,7 @@ describe("the OK's text", () => {
   });
 
   // #406's review: where there's no plugin fence, a plugin's programs run unconfined, and the OK says so.
-  test("without MOSS's sandbox on this computer, a code plugin's OK says its programs run without it", () => {
+  test("without MOSS's sandbox on this environment, a code plugin's OK says its programs run without it", () => {
     const r = validateManifest({ ...min(), engines: { moss: "^1.0.0" }, contributes: { mcpServers: { s: { type: "stdio", command: "luna-mcp" } } } });
     const line = "Its programs run without MOSS's sandbox on this environment.";
     expect(describeOk(r, { os: "linux", sandboxed: false })).toContain(line);
@@ -668,6 +699,20 @@ describe("JSON with comments", () => {
     expect(parseJsonc('[1, 2, /* c */ ]')).toEqual({ ok: true, value: [1, 2] });
     const bad = parseJsonc('{\n  "a": 1\n  "b": 2\n}');
     expect(bad.ok).toBe(false);
+  });
+
+  test("a failure says the line and column of the mistake", () => {
+    const at = (text: string) => { const r = parseJsonc(text); return r.ok ? "ok" : `${r.error.line}:${r.error.column}`; };
+    expect(at('{\n  "a": 1\n  "b": 2\n}')).toBe("3:3"); // the comma is missing before "b"
+    expect(at('{\n  "manifest": 1,\n  "name": oops\n}')).toBe("3:11"); // a word without quotes
+    expect(at('{\n  "name": "never closed\n}')).toBe("2:11"); // where the string opens
+    expect(at('{\n  // a note\n  "a": [1, 2,, 3]\n}')).toBe("3:14"); // two commas
+    expect(at('{\n  "a": 1\n')).toBe("3:1"); // the file ends too soon
+    expect(at('{ "a": 1 }\n{ "b": 2 }')).toBe("2:1"); // a second value
+    expect(at('{\n  "a": "x\\q"\n}')).toBe("2:10"); // an escape JSON doesn't have
+    expect(at('{\n  "a": 01\n}')).toBe("2:9"); // a number with a leading zero
+    expect(at("")).toBe("1:1");
+    expect(validateManifest('{\n  "manifest": 1,\n  "name": oops\n}').issues[0]!.message).toContain("(line 3, column 11)");
   });
 });
 
@@ -918,16 +963,18 @@ describe("a host of its own that runs programs (`host.programs`, the owner's vid
   });
 });
 
-describe("the OK says a plugin puts a line on the island", () => {
-  test("a plugin that fills island.line says so, once, after what it adds; a plugin that doesn't says nothing of it", () => {
-    const withLine = validateManifest({ manifest: 1, id: "svc", name: "Svc", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.ts" }, contributes: { "island.line": [{ id: "job", handler: "islandLine" }] } });
-    expect(withLine.issues.filter((i) => i.severity === "error")).toEqual([]);
-    const lines = describeOk(withLine);
-    expect(lines.filter((l) => l === ISLAND_LINE_OK_LINE)).toHaveLength(1);
-    expect(lines).toContain("It adds: island.line.");
-    expect(lines.indexOf(ISLAND_LINE_OK_LINE)).toBe(lines.indexOf("It adds: island.line.") + 1);
-    const without = validateManifest({ manifest: 1, id: "svc", name: "Svc", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.ts" }, contributes: {} });
-    expect(describeOk(without)).not.toContain(ISLAND_LINE_OK_LINE);
+describe("a point nothing shows any more is accepted, and said in one line", () => {
+  const base = { manifest: 1, id: "svc", name: "Svc", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.ts" }, client: { entry: "client/index.ts" } };
+  const said = (contributes: Record<string, unknown>) => validateManifest({ ...base, contributes });
+  test("a line, a tab or both: valid, one warning that names them, nothing of it on the OK beyond what it adds", () => {
+    const line = { "island.line": [{ id: "job", handler: "islandLine" }] }, tab = { ui: [{ spot: "island.tab", id: "day", component: "Day", title: "Day" }] };
+    for (const [contributes, names, path] of [[line, "`island.line`", "/contributes/island.line"], [tab, "`island.tab`", "/contributes/ui/0/spot"], [{ ...line, ...tab }, "`island.tab` and `island.line`", "/contributes/ui/0/spot"]] as const) {
+      const r = said(contributes);
+      expect(r.ok).toBe(true);
+      expect(r.issues.map((i) => [i.severity, i.code, i.path, i.message])).toEqual([["warning", "point_unshown", path, `${names}: MOSS has no island any more, so this is shown nowhere; the rest of the plugin works as before`]]);
+      expect(describeOk(r).filter((l) => l.includes("island") && !l.startsWith("It adds:"))).toEqual([]);
+    }
+    expect(said({}).issues).toEqual([]);
   });
 });
 
@@ -936,8 +983,8 @@ describe("the OK says what a plugin runs without being asked", () => {
     validateManifest({ manifest: 1, id: "svc", name: "Svc", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.ts", ...host }, contributes });
   test("host.start, by where; on demand says nothing", () => {
     expect(backgroundOkLines([m({ start: "each" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on every environment it's installed on."]);
-    expect(backgroundOkLines([m({ start: "main" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on your main computer."]);
-    expect(backgroundOkLines([m({ start: "chosen" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on the computer you add it on."]);
+    expect(backgroundOkLines([m({ start: "main" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on your main environment."]);
+    expect(backgroundOkLines([m({ start: "chosen" })])).toEqual(["It runs in the background from the moment MOSS or MOSS Code starts, on the environment you add it on."]);
     expect(backgroundOkLines([m({})])).toEqual([]);
   });
   test("a pill target says it can be picked in the Dispatch pill and receives what is typed there; it comes from the tree, children's too", () => {
@@ -953,7 +1000,7 @@ describe("the OK says what a plugin runs without being asked", () => {
     expect(backgroundOkLines([n, n])).toEqual([NOTIFIER_OK_LINE]);
     expect(backgroundOkLines([m({})])).toEqual([]);
   });
-  test("triggers start routines and run on every computer; a tree's children count, each line once", () => {
+  test("triggers start routines and run on every environment; a tree's children count, each line once", () => {
     const trig = m({}, { triggers: [{ type: "svc-ping", title: "Ping", handler: "ping" }] });
     expect(backgroundOkLines([trig])).toEqual(["It adds routine triggers (svc-ping): a routine that uses one runs whenever the plugin says so.", HOST_START_OK_LINES.each]);
     expect(backgroundOkLines([validateManifest({ manifest: 1, id: "tree", name: "Tree" }), trig, m({ start: "each" }), m({ start: "main" })])).toEqual([

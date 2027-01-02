@@ -317,6 +317,10 @@
               "turns",
               "agents"
             ]
+          },
+          "nothingStopped": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [

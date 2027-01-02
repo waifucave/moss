@@ -4,23 +4,23 @@
 // the allow lists and `userOnly` first; these check the caller again where they change something.
 //
 // * A level's lowering applies at once. A raise takes proof (§5.5, `LevelRaiseProof`): the user's own terminal
-//   (`terminal`), or the approved card that binds `computer.setLevel` for this computer and level. Lane C's broker
-//   doesn't bind a card to a call yet, so a raise from anywhere but the terminal is refused for now, never applied.
+//   (`terminal`), or the approved card that binds `computer.setLevel` for this computer and level.
 // * Another computer's level changes on that computer (§8.5): the registry sends a lowering there, and refuses a raise
 //   that carries no answer signed for that computer's own card.
 // * From another of the person's environments (`MethodContext.from`) the call is its own variant: this one's level, with no name (peers.ts).
 import { COMPUTERS_EVENTS, COMPUTERS_METHODS, ERR, levelAbove, type ChangeResult } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
-import type { ComputerRegistry } from "../contracts/computer-registry";
+import { levelRaiseCall, type ComputerRegistry } from "../contracts/computer-registry";
 import { MethodError, handler, requireUser, type MethodContext, type MethodHandler } from "../rpc/handler";
 import { mountStatusSource } from "../mount/mount-status";
 import { shownCode } from "../approvals/strings";
 import { verbs } from "../approvals/verbs";
-import type { ApprovalBroker, ApprovalRequest } from "../contracts/approval-broker";
+import { boundCardRecord, type ApprovalBroker, type ApprovalRequest } from "../contracts/approval-broker";
 import { noticeFolderName, type EngineNoticeStore } from "../engine-notices/store";
 
 export interface ComputerMethodsDeps {
   registry: Pick<ComputerRegistry, "list" | "get" | "setLevel" | "rename" | "holds" | "userWorking">;
+  approvals?: Pick<ApprovalBroker, "request" | "get">;
   /** This environment's own level, changed from another of the person's (peers.ts `levelAsked`). */
   fromThere?(params: unknown, from: string): Promise<ChangeResult>;
   /** A Windows holder's unchecked peer folders (peer-roots-windows.ts); elsewhere none. */
@@ -88,7 +88,25 @@ export function computerMethods(deps: ComputerMethodsDeps): Record<string, Metho
     const c = must(p.name);
     if (levelAbove(p.level, c.level)) {
       if (!inTerminal(ctx)) {
-        throw new MethodError(ERR.INVALID_REQUEST, `raising ${c.name}'s level takes the user's answer on its card, which this version can't open yet: raise it from your terminal`);
+        const broker = deps.approvals;
+        if (!broker || p.level !== "automatic") throw new MethodError(ERR.INVALID_REQUEST, "This change needs an approval card.");
+        if (c.link !== "self") {
+          // The other environment requests and checks its own signed answer.
+          await registry.setLevel(c.name, p.level);
+          return { applied: true };
+        }
+        const binds = { computer: c.name, ...levelRaiseCall(c.name, p.level) };
+        return new Promise<ChangeResult>((resolve, reject) => {
+          void broker.request({
+            kind: "change", change: "computer-level", origin: "user", computers: [binds.computer], effect: "other", binds,
+            fields: { title: { type: "text", text: "Switch to Fully automatic?" }, computer: { type: "text", text: binds.computer } },
+          }, { onCard: (card) => resolve({ applied: false, card }) }).then(async (decision) => {
+            const record = boundCardRecord(broker, decision);
+            if (!record) throw new MethodError(ERR.INVALID_REQUEST, "The level was not changed.");
+            await registry.setLevel(binds.computer, binds.params.level, { via: "card", record });
+            resolve({ applied: true });
+          }).catch(reject);
+        });
       }
       await registry.setLevel(c.name, p.level, { via: "terminal" });
       return { applied: true };
@@ -101,7 +119,7 @@ export function computerMethods(deps: ComputerMethodsDeps): Record<string, Metho
     [M.computerList.name]: handler(M.computerList, () => ({ computers: registry.list() })),
 
     // This computer's live-folder mount, for the Settings row (per computer, never synced).
-    [M.computersMountStatus.name]: handler(M.computersMountStatus, () => mountStatusSource.current?.get() ?? { status: "unsupported" as const, detail: "Live folders aren't set up on this computer." }),
+    [M.computersMountStatus.name]: handler(M.computersMountStatus, () => mountStatusSource.current?.get() ?? { status: "unsupported" as const, detail: "Live folders aren't set up on this environment." }),
 
     [M.computerGet.name]: handler(M.computerGet, (p) => ({ computer: must(p.name) })),
 

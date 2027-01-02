@@ -452,7 +452,7 @@ describe("sessionHooksFor — bash safety reviewer", () => {
   // provider the default's own can't reach is not the no-provider-at-all case: an unreviewed command asks.
   test("`no-default-model` is NOT structural — a credential exists, so an unreviewed command asks on a card", async () => {
     const reviewer = {
-      review: async () => { throw new ReviewerNoRunnableModel("no-default-model", "pick a model for this job in Settings › Roles"); },
+      review: async () => { throw new ReviewerNoRunnableModel("no-default-model", "pick a model for this job in Settings › Models"); },
     } as unknown as BashReviewer;
     const { moss } = sessionHooksFor({ ...baseDeps, reviewer, policy: () => "auto" });
     const group = groupFor(moss?.PreToolUse, "Bash");

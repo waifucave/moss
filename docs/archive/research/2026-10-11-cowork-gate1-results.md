@@ -163,7 +163,7 @@ retains the closed device-operation gate: stats/balloon stay refused. This is
 not a claim that the adapter implements a complete recovery gate for all execs.
 
 Independent review of `9bfc7968` accepted these fixes with no further findings
-for this bounded prototype. [PR #13](https://github.com/yanlingLabs/winter/pull/13)
+for this bounded prototype. [PR #13](https://github.com/waifucave/moss/pull/13)
 remains draft; this review does not pass gate 1 or validate production integration.
 
 ## Validation and remaining scope

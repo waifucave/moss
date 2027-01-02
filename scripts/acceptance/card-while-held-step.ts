@@ -119,7 +119,7 @@ export async function cardWhileHeldStep(ctx: ExampleCtx): Promise<string> {
     await idle();
     await rpc.request("session.setLevel", { id: session, level: "ask" });
     const board = async (): Promise<string> => {
-      for (const d of new Set([cdp, ctx.islandCdp ?? cdp])) for (const f of await d.documents()) if (f.url === url) return String((await d.evaluate(f.session, "document.getElementById('at')?.textContent ?? ''").catch(() => "")) ?? "");
+      for (const d of new Set([cdp, ctx.screenCdp ?? cdp])) for (const f of await d.documents()) if (f.url === url) return String((await d.evaluate(f.session, "document.getElementById('at')?.textContent ?? ''").catch(() => "")) ?? "");
       return "no such page";
     };
     await until("the page", 60_000, async () => ((await board()) === "free" ? true : undefined), board);

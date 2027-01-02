@@ -5,8 +5,9 @@ import { USAGE_METHODS } from "@waifucave/moss-protocol";
 import { handler, type MethodHandler } from "../bots/rpc";
 import { namedHere } from "../links/away";
 import type { UsageLedger } from "./ledger";
+import type { SourceWait } from "./service";
 import { planWindowKey, staleness, type PlanReading as ServicePlanReading } from "./plan";
-import type { PlanReading as WirePlanReading } from "@waifucave/moss-protocol";
+import type { PlanReading as WirePlanReading, PlanWait as WirePlanWait } from "@waifucave/moss-protocol";
 
 export function usageMethods(deps: { ledger: UsageLedger; /** This environment's name. */ computer?(): string }): Record<string, MethodHandler> {
   const M = USAGE_METHODS;
@@ -37,6 +38,11 @@ export function usageMethods(deps: { ledger: UsageLedger; /** This environment's
 export interface PlanReaders {
   planSources(): string[];
   sourcePlan(id: string): Promise<ServicePlanReading>;
+  /** The sources with nothing new to show, and why. */
+  waits?(): SourceWait[];
+  readWaiting?(looked?: boolean): void;
+  /** The person opened the page. */
+  opened?(): void;
 }
 
 /** The sources with no place on the page (the app isn't here, or the user turned it off). */
@@ -50,7 +56,12 @@ const NOT_HERE = new Set(["disabled", "not-installed"]);
 export function usagePlansMethods(deps: { readers: PlanReaders; computer(): string; now?(): number }): Record<string, MethodHandler> {
   const M = USAGE_METHODS;
   return {
-    [M.usagePlans.name]: handler(M.usagePlans, async ({ computer }) => (namedHere(computer, deps.computer), await planAnswer(deps))),
+    [M.usagePlans.name]: handler(M.usagePlans, async ({ computer, opened }) => {
+      namedHere(computer, deps.computer);
+      if (opened === true) deps.readers.opened?.();
+      deps.readers.readWaiting?.(opened === true);
+      return planAnswer(deps);
+    }),
   };
 }
 
@@ -60,8 +71,8 @@ export async function planReadings(deps: { readers: PlanReaders; computer(): str
 }
 
 /** `usage.plans`' answer: the windows running now and, apart from them for the pages that show plans, the last known ones
- *  that are over and the sources never read. The two are absent when there are none. */
-async function planAnswer(deps: { readers: PlanReaders; computer(): string; now?(): number }): Promise<{ readings: WirePlanReading[]; last?: WirePlanReading[]; unread?: string[] }> {
+ *  that are over, the sources never read and those that wait for something. Each of the three is absent when there are none. */
+async function planAnswer(deps: { readers: PlanReaders; computer(): string; now?(): number }): Promise<{ readings: WirePlanReading[]; last?: WirePlanReading[]; unread?: string[]; waits?: WirePlanWait[] }> {
   const now = deps.now ?? (() => Date.now());
   const computer = deps.computer();
   // Each at the service's own pace (its throttle and its kept readings): asking never runs an app every time.
@@ -92,5 +103,6 @@ async function planAnswer(deps: { readers: PlanReaders; computer(): string; now?
       });
     }
   }
-  return { readings, ...(last.length === 0 ? {} : { last }), ...(unread.length === 0 ? {} : { unread }) };
+  const waits = (deps.readers.waits?.() ?? []).map((w): WirePlanWait => ({ source: w.source, computer, why: w.why, ...(w.nextAt === undefined ? {} : { nextAt: Math.max(0, Math.round(w.nextAt)) }) }));
+  return { readings, ...(last.length === 0 ? {} : { last }), ...(unread.length === 0 ? {} : { unread }), ...(waits.length === 0 ? {} : { waits }) };
 }

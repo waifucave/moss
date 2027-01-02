@@ -4,33 +4,40 @@
 // service takes on its account wipe alone and refuses everywhere else), then deletes the person's sign-in at the
 // Supabase project. Each step is retried by the object's alarm until it is confirmed; the sign-in goes last, so the
 // person's session still works to ask how far the deletion got until everything else is done.
+//
+// A device the person removed is told to the same services the same way (PROTOCOL.md, "Revocation"), with a revoke token that is good for
+// that one device's removal and nothing else.
 
 import { b64u } from "../../shared/encoding";
 import { fetchableUrl } from "../../shared/web";
 import type { Env } from "./env";
 import { signerFor } from "./keys";
-import { DELETION_STEPS, type DeletionStep } from "./wire";
+import { DELETION_STEPS, type DeletionStep, REVOKE_STEPS, type RevokeStep } from "./wire";
 
 const TIMEOUT_MS = 10_000;
-/** An erase token lives as long as an ordinary one; it is used at once. */
+/** An erase or revoke token lives as long as an ordinary one; it is used at once. */
 const ERASE_TOKEN_SECONDS = 300;
 /** The token's `dev`: not a device id (lowercase base32 of 32 characters), so it can never be one. */
 export const ERASE_DEVICE = "account-erase";
+/** The same for a revoke token; the device it is about is its `revoke`. */
+export const REVOKE_DEVICE = "account-revoke";
 
 interface ServiceStep {
   /** Its place in `AUDIENCES` (hooks, push, handshake, cloud: the order the deploy renders them in): its token audience and,
    *  without a URL or a binding, its host. */
   index: number;
   path: string;
+  /** What a removed device's id is put after. */
+  devices: string;
   url: keyof Pick<Env, "HOOKS_URL" | "PUSH_URL" | "HANDSHAKE_URL" | "CLOUD_URL">;
   binding: keyof Pick<Env, "HOOKS_SERVICE" | "PUSH_SERVICE" | "HANDSHAKE_SERVICE" | "CLOUD_SERVICE">;
 }
 
 const SERVICES: Record<Exclude<DeletionStep, "sign-in">, ServiceStep> = {
-  hooks: { index: 0, path: "/v1/account", url: "HOOKS_URL", binding: "HOOKS_SERVICE" },
-  push: { index: 1, path: "/v1/account", url: "PUSH_URL", binding: "PUSH_SERVICE" },
-  handshake: { index: 2, path: "/v1/accounts/self", url: "HANDSHAKE_URL", binding: "HANDSHAKE_SERVICE" },
-  cloud: { index: 3, path: "/v1/account", url: "CLOUD_URL", binding: "CLOUD_SERVICE" },
+  hooks: { index: 0, path: "/v1/account", devices: "/v1/devices/", url: "HOOKS_URL", binding: "HOOKS_SERVICE" },
+  push: { index: 1, path: "/v1/account", devices: "/v1/devices/", url: "PUSH_URL", binding: "PUSH_SERVICE" },
+  handshake: { index: 2, path: "/v1/accounts/self", devices: "/v1/accounts/self/devices/", url: "HANDSHAKE_URL", binding: "HANDSHAKE_SERVICE" },
+  cloud: { index: 3, path: "/v1/account", devices: "/v1/devices/", url: "CLOUD_URL", binding: "CLOUD_SERVICE" },
 };
 
 const AUD_RE = /^[a-z0-9.-]{1,253}$/;
@@ -61,28 +68,48 @@ export function deletionUnavailable(env: Pick<Env, "AUTH_URL" | "AUTH_SERVICE_RO
 /** Runs one step; true once the service confirms it (or says there was nothing of the account to forget). */
 export async function runDeletionStep(env: Env, account: string, step: DeletionStep): Promise<boolean> {
   try {
-    return step === "sign-in" ? await deleteSignIn(env, account) : await wipeService(env, account, SERVICES[step]);
+    if (step === "sign-in") return await deleteSignIn(env, account);
+    const status = await tellService(env, account, SERVICES[step], SERVICES[step].path, { dev: ERASE_DEVICE, erase: true });
+    return status === 204 || status === 200;
   } catch {
     return false;
   }
 }
 
-async function wipeService(env: Env, account: string, s: ServiceStep): Promise<boolean> {
+/** The services that run, each told of a removed device. */
+export function revokeStepsOf(env: Pick<Env, "DELETION_SERVICES">): RevokeStep[] {
+  const running = listed(env.DELETION_SERVICES);
+  return REVOKE_STEPS.filter((s) => running.includes(s));
+}
+
+/** Tells one service that `device` was removed; true once it confirms it, or says the whole account is gone there. */
+export async function runRevokeStep(env: Env, account: string, device: string, step: RevokeStep): Promise<boolean> {
+  try {
+    const s = SERVICES[step];
+    const status = await tellService(env, account, s, `${s.devices}${encodeURIComponent(device)}`, { dev: REVOKE_DEVICE, revoke: device });
+    return status === 204 || status === 200 || status === 410;
+  } catch {
+    return false;
+  }
+}
+
+/** A DELETE at a service with a token of this service's own; the status, or undefined when there is no way to it. */
+async function tellService(env: Env, account: string, s: ServiceStep, path: string, claims: Record<string, unknown>): Promise<number | undefined> {
   const aud = env.AUDIENCES.split(",").map((a) => a.trim())[s.index];
-  if (!aud || !AUD_RE.test(aud)) return false;
+  if (!aud || !AUD_RE.test(aud)) return undefined;
   const binding = env[s.binding];
   const base = env[s.url] || `https://${aud}`;
-  if (!binding && !fetchableUrl(base)) return false;
+  if (!binding && !fetchableUrl(base)) return undefined;
   const iat = Math.floor(Date.now() / 1000);
   const token = await signerFor(env).sign({
-    iss: env.ISSUER, aud, sub: account, dev: ERASE_DEVICE, iat, exp: iat + ERASE_TOKEN_SECONDS,
-    jti: b64u(crypto.getRandomValues(new Uint8Array(12))), erase: true,
+    iss: env.ISSUER, aud, sub: account, iat, exp: iat + ERASE_TOKEN_SECONDS,
+    jti: b64u(crypto.getRandomValues(new Uint8Array(12))), ...claims,
   });
-  const url = `${base.replace(/\/+$/, "")}${s.path}`;
+  const url = `${base.replace(/\/+$/, "")}${path}`;
   const init: RequestInit = { method: "DELETE", headers: { authorization: `Bearer ${token}` }, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) };
   const res = binding ? await binding.fetch(url, init) : await fetch(url, init);
   await res.body?.cancel();
-  return res.status === 204 || res.status === 200;
+  return res.status;
 }
 
 /** GoTrue's admin delete, with the project's service-role key: the person's email and sign-in identities go. */

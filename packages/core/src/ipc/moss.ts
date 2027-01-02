@@ -63,6 +63,8 @@ export class MossRpcError extends Error {
 /** One MOSS connection, after its hello. */
 export interface MossConn {
   readonly connId: number;
+  /** Lifetime of a local command, including requests still awaiting their first reply. */
+  readonly terminal?: AbortController;
   readonly role: MossRole;
   readonly caller: Caller;
   readonly features: readonly string[];
@@ -116,6 +118,7 @@ export type MossHandler = (conn: MossConn, params: unknown) => Promise<unknown> 
  *  params and who calls, with the connection's event stream for a method that follows a session. */
 export type LaneMethodHandler = (params: unknown, ctx: {
   caller: Caller;
+  terminalClosed?: AbortSignal;
   /** What the connection's client said it can do (`MossHelloParams.features`). */
   features?: readonly string[];
   /** The person made it on another of their environments (`MethodContext.from`). */
@@ -137,7 +140,7 @@ const carriedWith = (c: Pick<MethodContext, "from" | "by" | "named" | "once" | "
  *  to it as the inherited `event` notification. Their errors (`MethodError`: code, message, data) pass as they are. */
 export function laneMethodHandlers(handlers: Readonly<Record<string, LaneMethodHandler>>): Record<string, MossHandler> {
   return Object.fromEntries(Object.entries(handlers).map(([name, h]) => [name, (conn: MossConn, params: unknown) =>
-    h(params, { caller: conn.caller, features: conn.features, ...(isCodeWindow(conn) ? { window: true as const } : {}), ...(showsToolPages(conn) ? { pages: true as const } : {}), ...carriedWith(conn), stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
+    h(params, { caller: conn.caller, features: conn.features, ...(conn.terminal ? { terminalClosed: conn.terminal.signal } : {}), ...(isCodeWindow(conn) ? { window: true as const } : {}), ...(showsToolPages(conn) ? { pages: true as const } : {}), ...carriedWith(conn), stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
 }
 
 /** The same methods for the person's call that came from another of their environments (sessions/kept-there.ts): the handler this server runs for
@@ -218,6 +221,8 @@ export interface MossServerDeps {
   /** Release the lease so another computer takes the bots (`pair.quit{handOver}`; lanes F and H). */
   handOver?(): Promise<void>;
   codeQuitting?(): Promise<void>;
+  /** An app said that it quits; `closed`: only because its last window was closed. */
+  appQuits?(conn: MossConn, closed: boolean): void;
   /** Whether any computer-use session is driving this desktop right now (lane E's B3 answer gate). */
   computerUse?: { acting(): Promise<{ running: boolean; session?: string }> };
   /** The pid the daemon started a plugin-host process with. */
@@ -235,11 +240,13 @@ export interface MossServerDeps {
   /** Lane HS: whether a background host owns the screen and the pages now (the supervisor's state), so a `code` window
    *  mounts only its own points (`host/mounts.ts`'s `hostOwnsScreen`). Absent: none ever does. */
   hostOwnsScreen?(): boolean;
-  /** lane HS: the engine gave up starting the host (`host_changed`'s `gaveUp`): no island anywhere. */
+  /** lane HS: the engine gave up starting the host (`host_changed`'s `gaveUp`): nothing of MOSS's stands on the screen beside its windows. */
   hostGaveUp?(): boolean;
   /** A window of MOSS or MOSS Code said hello (`isWindowConn`): this computer is a desktop for agents (`computers/environment-kind.ts`).
    *  Told after the connection is registered; it must not throw or wait. */
   windowConnected?(): void;
+  /** The program that runs the browser's pages may be another one, or the same one back. It must not throw or wait. */
+  pagesProgramChanged?(): void;
   /** Settles once the daemon's late doors are in: the parts that start after the socket listens (the plugin registry's
    *  `plugin.auth.*`, the links' `devices.*`, the computer node's and the bot side's methods) have each finished their
    *  first start or are waiting on something only the user can give (a locked secret store). A call to a method with no
@@ -362,7 +369,7 @@ export interface MossServer {
    *  of it: the hook for a lane that keeps state per connection (lane HS's host). Gives back the undo. */
   onClosed(fn: (conn: MossConn) => void): () => void;
   // lane HS: start
-  /** The background host's state changed: the windows' mounts follow (the router's island with them), and the windows
+  /** The background host's state changed: the windows' mounts follow, and the windows
    *  leave the pair while a host owns the screen, or join it again when none does. */
   hostScreen(owns: boolean): void;
   // lane HS: end
@@ -383,17 +390,16 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     tell: (id, params) => { conns.get(id)?.send("app.notify", params); },
     log: (line) => deps.log?.(line),
   });
-  // Lane RT: the hello's surface and program (the door) and where each pending card is drawn (the router). The island is
-  // live while a connection that draws it is (the host; until lane HS builds it, today's `code` window).
+  // Lane RT: the hello's surface and program (the door) and where each pending card is drawn (the router).
   // lane HS: start. A `code` window mounts the screen too only while no background host owns it (`host/mounts.ts`).
-  const door = new EngineSurfaceDoor({ legacy: () => !(deps.hostOwnsScreen?.() ?? false), noIsland: () => deps.hostGaveUp?.() ?? false });
+  const door = new EngineSurfaceDoor({ legacy: () => !(deps.hostOwnsScreen?.() ?? false), noSurfaces: () => deps.hostGaveUp?.() ?? false });
   /** The windows the pair took as its app (lane HS: none while a host owns the screen). */
   const pairApps = new Set<number>();
   /** Whether a background host owns the screen now (the last `hostScreen`): MOSS's Quit stops the engine only with none. */
   let hostOwns = false;
   // lane HS: end
   const router = new EngineCardRouter({ clock: deps.clock ?? new SystemClock(), hostLive: false });
-  const undoor = door.watch(() => router.hostLive(door.islandLive()));
+  const undoor = door.watch(() => router.hostLive(door.hostLive()));
   const closedHooks = new Set<(conn: MossConn) => void>();
   // Each card that moved, or was first placed, to the `app` connections subscribed to `surfaces` (`card_placed`).
   const unplaced = router.watch((c) => {
@@ -621,6 +627,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     if (!admitted.ok) throw new MossRpcError(MOSS_ERR.SURFACE_REFUSED, SURFACE_WHY[admitted.refusal.reason], admitted.refusal);
     const surface = admitted.surface;
     const conn: MossConn = {
+      ...(h.role === "cli" ? { terminal: new AbortController() } : {}),
       connId, role: h.role, caller, features: h.features ?? [], clientName: h.clientName, areas: new Set(), ...extra,
       ...(admitted.surface !== undefined ? { surface: admitted.surface, program: admitted.program } : {}),
       ...(verdict.kind === "door" ? { releaseDoor: { engine: verdict.release.engine } } : {}),
@@ -702,6 +709,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     "events.unsubscribe": (conn, p) => { for (const a of (p as { areas: string[] }).areas) conn.areas.delete(a); return { ok: true }; },
     "pair.status": () => pairStatus(),
     "pair.quit": async (conn, p) => {
+      if (conn.role === "app") deps.appQuits?.(conn, (p as { closed?: true }).closed === true);
       if (conn.role === "app" && conn.surface === "code") await deps.codeQuitting?.();
       // lane HS (the engine's lifetime with more than one program): a MOSS Code window's Quit while a MOSS window is up
       // stops nothing: that window leaves alone (out of the pair, so its close is no crash and nothing restarts it), and
@@ -711,6 +719,11 @@ export function createMossServer(deps: MossServerDeps): MossServer {
         stopBeat(conn.connId);
         deps.pair?.appReleased(String(conn.connId));
         deps.log?.("[moss] MOSS Code quits alone: a MOSS window is up, so the engine keeps working");
+        return { ok: true };
+      }
+      // MOSS Code's Quit while a host owns the screen: it says so and goes; the host's menu stops everything.
+      if (conn.role === "app" && conn.surface === "code" && (hostOwns || deps.hostOwnsScreen?.() === true)) {
+        deps.log?.("[moss] MOSS Code quits alone: a host owns the screen, so the engine keeps working");
         return { ok: true };
       }
       // lane HS (S8): MOSS's Quit when it is the last of our windows and no host is live stops the engine exactly as MOSS
@@ -876,6 +889,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       const hostImageId = hostImage.id;
       const r = register(connId, h, caller, write, { ...(hostProcess ? { hostProcess } : {}), ...(bridge ? { bridgeConnection: bridge.connection } : {}), ...(peer.pid !== null ? { peerPid: peer.pid } : {}), ...(hostImageId !== null ? { peerImageId: hostImageId } : {}), ...(hostImage.name !== undefined ? { peerImageName: hostImage.name } : {}) }, signed, verdict);
       if (end) ends.set(connId, end);
+      if (r.conn.role === "app") deps.pagesProgramChanged?.();
       if (isWindowConn(r.conn)) { try { deps.windowConnected?.(); } catch { /* the kind is a fact for agents, never a reason a hello fails */ } }
       // The pair (`pair.*`, the heartbeat and the kill of a hung app) is today's one app, MOSS Code's window: a `moss` or
       // `host` connection is never taken for it (lanes RT, then HS and RL, retire the pair).
@@ -955,13 +969,14 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       // An app's outbound queue over its connection's life, said once at its close (the acceptance run counts these lines).
       const out = conn.role === "app" ? conn.outbound?.() : undefined;
       if (out !== undefined) deps.log?.(`[moss] app connection ${conn.connId}: its outbound queue peaked at ${out.peakBytes} bytes; its longest backlog ${out.longestBacklogMs} ms over ${out.drains} drain(s)`);
+      conn.terminal?.abort();
       stopBeat(conn.connId);
       inflight.delete(conn.connId);
       conns.delete(conn.connId);
       olderCopies.closed(conn.connId);
       ends.delete(conn.connId);
       // Whatever the daemon still waited on from it gets no answer now.
-      for (const [id, w] of [...asked]) if (w.connId === conn.connId) settleAsked(id, (x) => x.reject(new MossRpcError(ERR.RETRY, "the connection closed before it answered")));
+      for (const [id, w] of [...asked]) if (w.connId === conn.connId) settleAsked(id, (x) => x.reject(new MossRpcError(ERR.RETRY, "the connection closed before it answered", { lostInFlight: true })));
       for (const stop of conn.follows.values()) { try { stop(); } catch { /* the session is gone */ } }
       conn.follows.clear();
       const b = bridged.get(conn.connId);
@@ -970,7 +985,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       // lane HS: only a window the pair took (above).
       if (pairApps.delete(conn.connId)) deps.pair?.appDisconnected(String(conn.connId));
       else if (conn.surface === "code" && conn.releaseDoor !== undefined) deps.pair?.appWaitingGone(String(conn.connId));
-      // Its presence goes at once, and the door lets its surface go (the island with it, if it drew one).
+      // Its presence goes at once, and the door lets its surface go (the host with it, if it was one).
       router.dropped(conn.connId);
       door.closed(conn.connId);
       for (const fn of closedHooks) { try { fn(conn); } catch { /* a hook's fault is its own */ } }
@@ -998,7 +1013,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       return new Promise<unknown>((resolve, reject) => {
         if (!conns.has(conn.connId)) { reject(new MossRpcError(ERR.RETRY, "that connection has closed")); return; }
         const id = conn.send(method, params);
-        const timer = setTimeout(() => settleAsked(id, (w) => w.reject(new MossRpcError(ERR.RETRY, `${conn.clientName} didn't answer ${method} within ${Math.round(timeoutMs / 1000)} s`))), timeoutMs);
+        const timer = setTimeout(() => settleAsked(id, (w) => w.reject(new MossRpcError(ERR.RETRY, `${conn.clientName} didn't answer ${method} within ${Math.round(timeoutMs / 1000)} s`, { lostInFlight: true }))), timeoutMs);
         (timer as { unref?: () => void }).unref?.();
         asked.set(id, { connId: conn.connId, resolve, reject, timer });
       });
@@ -1044,6 +1059,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
         if (owns && pairApps.delete(c.connId)) { stopBeat(c.connId); deps.pair?.appReleased(String(c.connId)); }
         else if (!owns && !pairApps.has(c.connId)) { pairApps.add(c.connId); deps.pair?.appConnected(String(c.connId), c.features); }
       }
+      deps.pagesProgramChanged?.();
     },
     // lane HS: end
     surfaces: { door, router },

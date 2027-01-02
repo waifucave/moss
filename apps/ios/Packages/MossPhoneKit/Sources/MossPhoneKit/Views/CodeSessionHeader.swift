@@ -6,10 +6,12 @@ struct CodeSessionHeader: View {
     @Environment(\.codePages) private var pages
     @Environment(\.openSessionTabs) private var openTabs
     @Environment(\.openEnvironmentScreen) private var openScreen
+    @Environment(\.demoExamples) private var examples
     @State private var panel: CodePanel?
     @State private var renaming = false
     @State private var title = ""
     @State private var failed = false
+    @State private var refusal: String?
     @State private var finish = false
     @State private var finishing = false
     @State private var finishFailed = false
@@ -24,12 +26,15 @@ struct CodeSessionHeader: View {
     @State private var chosen: (() -> Void)?
     @State private var menuTop: CGFloat = 0
     let session: SessionControls
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var windows
+    @Environment(\.ownWindows) private var ownWindows
 
     private func change(_ edit: SessionEdit) {
         let id = session.row.id
         Task {
             do { try await sessions.organize(id, edit) }
-            catch { failed = true }
+            catch { refusal = (error as? EnvironmentRefused)?.words; failed = true }
         }
     }
 
@@ -49,15 +54,22 @@ struct CodeSessionHeader: View {
                 renaming = true
             },
         ]
-        if session.client != nil, MoveModel.can(row) { own.append(Entry(title: phoneText("Move"), icon: .monitor) { moving = true }) }
+        if examples == nil, session.client != nil, MoveModel.can(row) { own.append(Entry(title: phoneText("Move"), icon: .monitor) { moving = true }) }
         if board?.features.isEmpty == false, row.kind == "coding", !row.isProjectLead, !row.chat, row.sideOf == nil, row.parent == nil {
             own.append(Entry(title: phoneText("Move to project"), icon: .folder) { choosingProject = true })
         }
-        if let branchOff, row.archived != true { own.append(Entry(title: phoneText(Branches.menu), icon: .branch, act: branchOff)) }
+        if examples == nil, let branchOff, row.archived != true { own.append(Entry(title: phoneText(Branches.menu), icon: .branch, act: branchOff)) }
         if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: phoneText("Move to top level"), icon: .outdent) { change(.under(nil)) }) }
         if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: phoneText("Nest under"), icon: .indent) { nesting = true }) }
         own.append(Entry(title: phoneText("Copy session ID"), icon: .copy) { UIPasteboard.general.string = row.id })
+        if let branch = row.branch, !branch.isEmpty {
+            own.append(Entry(title: phoneText("Copy branch"), icon: .copy) { UIPasteboard.general.string = branch })
+        }
+        if windows, ownWindows { own.append(Entry(title: phoneText("Open in its own window"), icon: .window) { openWindow(id: CodeWindows.session, value: row.id) }) }
+        if let board, board.offersPanels { own.append(Entry(title: phoneText("Export session"), icon: .share) { board.showing = .export }) }
         if row.isProjectLead { own.append(Entry(title: phoneText("Finish project"), icon: .checkCircle, off: finishing) { finish = true }) }
+        // What moves a session about stands together, one press further: all of it in the one menu went on under the message box.
+        own.replaceSubrange(2..., with: Entry.folded(phoneText("Organize"), icon: .layers, Array(own[2...])))
         own.append(Entry(title: phoneText("Archive"), icon: .archive, removes: true) { change(.archived(true)) })
         if sessions.offersDeletion(row) {
             own.append(Entry(title: phoneText("Delete"), icon: .trash, removes: true, off: sessions.deleting.contains(row.id)) { deleteTarget = row })
@@ -73,7 +85,6 @@ struct CodeSessionHeader: View {
             if board.features.contains("simulator") {
                 panels.append(Entry(title: phoneText("Device preview"), icon: .phone) { board.showing = .simulator })
             }
-            panels.append(Entry(title: phoneText("Export session"), icon: .share) { board.showing = .export })
             panels.append(Entry(title: phoneText("Background tasks"), icon: .terminal) { board.showing = .tasks })
             panels.append(Entry(title: phoneText("Panels"), icon: .panel) { board.showing = .panels })
             if board.features.contains("terminals") { panels.append(Entry(title: phoneText("Terminal"), icon: .terminal) { board.showing = .terminal }) }
@@ -82,18 +93,23 @@ struct CodeSessionHeader: View {
                 panels.append(Entry(title: phoneText("Session controls"), icon: .list) { board.showing = .controls })
             }
         }
+        if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.insert(Entry(title: phoneText(SideAsk.menu), icon: .chat) { side = Side(chat: nil) }, at: 0) }
+        if let openTabs { panels.insert(Entry(title: phoneText("Session tabs"), icon: .tabGroup, act: openTabs), at: 0) }
+        // The menu's last row holds them all: twelve rows are what every iPhone but the smallest shows over the message box.
+        let further = Entry.folded(phoneText("More"), icon: .more, panels)
+        panels = []
         // A chat has files of its own, and no changes to a project.
         if !row.chat { panels.append(Entry(title: phoneText("Changes"), icon: .fileDiff) { panel = .changes }) }
         panels.append(Entry(title: phoneText("Files"), icon: .folder) { panel = .files })
-        if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: phoneText("Folders"), icon: .folder) { foldering = true }) }
+        if examples == nil, session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: phoneText("Folders"), icon: .folder) { foldering = true }) }
         panels.append(Entry(title: phoneText("Options"), icon: .gear) { panel = .options })
-        if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: phoneText(SideAsk.menu), icon: .chat) { side = Side(chat: nil) }) }
-        var navigation = [Entry(title: row.chat ? phoneText("New chat") : phoneText("New session"), icon: .edit, act: session.create)]
-        if let openTabs { navigation.append(Entry(title: phoneText("Session tabs"), icon: .tabGroup, act: openTabs)) }
-        if let back = session.back { navigation.append(Entry(title: phoneText("Back"), icon: .arrowLeft, act: back)) }
-        if let forward = session.forward { navigation.append(Entry(title: phoneText("Forward"), icon: .arrowRight, act: forward)) }
+        panels += further
+        let navigation = [Entry(title: row.chat ? phoneText("New chat") : phoneText("New session"), icon: .edit, act: session.create)]
+        var steps: [Entry] = []
+        if let back = session.back { steps.append(Entry(title: phoneText("Back"), icon: .arrowLeft, act: back)) }
+        if let forward = session.forward { steps.append(Entry(title: phoneText("Forward"), icon: .arrowRight, act: forward)) }
         return [
-            .init(id: 0, entries: navigation),
+            .init(id: 0, entries: navigation, beside: steps),
             .init(id: 1, title: name, entries: own),
             .init(id: 2, entries: panels),
         ]
@@ -101,6 +117,11 @@ struct CodeSessionHeader: View {
 
     /// Where the message box begins, on the screen; 0 where there is none.
     var messageBox: () -> CGFloat = { 0 }
+    @Environment(\.dynamicTypeSize) private var letters
+    /// With the largest letters the open message box needs the room over the keys, or over the photos in their place: the title keeps its name alone.
+    private var nameAlone: Bool {
+        letters > ComposerMetrics.fieldCap && UIDevice.current.userInterfaceIdiom == .phone && (PhotoKeys.shared.keysUp || PhotoKeys.shared.open)
+    }
     let onBrowser: (() -> Void)?
     let siteIcon: String?
     var branchOff: (() -> Void)?
@@ -116,9 +137,11 @@ struct CodeSessionHeader: View {
                 .accessibilityIdentifier("sidebar-open")
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.subheadline.weight(.semibold))
-                    .modifier(ConversationTitle())
-                Text([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: " • "))
-                    .font(.caption).foregroundStyle(Theme.subtle).modifier(ConversationTitle())
+                    .modifier(ConversationTitle(endsThere: nameAlone))
+                if !nameAlone {
+                    Text([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: " • "))
+                        .font(.caption).foregroundStyle(Theme.subtle).modifier(ConversationTitle())
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
@@ -131,7 +154,7 @@ struct CodeSessionHeader: View {
             .accessibilityIdentifier("session-title")
             .accessibilityShowsLargeContentViewer { Text(verbatim: name) }
             if let onBrowser {
-                Button(action: onBrowser) { SiteMark(icon: siteIcon).frame(width: 44, height: 44) }
+                Button(action: onBrowser) { SiteMark(icon: siteIcon).frame(width: 44, height: 44).contentShape(.circle) }
                     .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
                     .accessibilityLabel("Browser").accessibilityIdentifier("browser-button")
             }
@@ -219,7 +242,7 @@ struct CodeSessionHeader: View {
                 Task {
                     defer { finishing = false }
                     do { try await sessions.finishProject(row.id) }
-                    catch { finishFailed = true }
+                    catch { refusal = (error as? EnvironmentRefused)?.words; finishFailed = true }
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -227,7 +250,8 @@ struct CodeSessionHeader: View {
             Text("Stop the main agent and keep every conversation. Members continue independently.")
         }
         .alert("Couldn’t finish the project", isPresented: $finishFailed) { Button("OK") {} } message: {
-            Text("Wait for the main agent to finish or stop it, then check the connection to its environment.")
+            if let refusal { Text(verbatim: refusal) }
+            else { Text("Wait for the main agent to finish or stop it, then check the connection to its environment.") }
         }
         .alert("Rename session", isPresented: $renaming) {
             TextField("Title", text: $title)
@@ -235,7 +259,9 @@ struct CodeSessionHeader: View {
             Button("Save") { change(.title(title.trimmingCharacters(in: .whitespacesAndNewlines))) }
                 .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.utf16.count > 200)
         }
-        .alert("Couldn’t update the session", isPresented: $failed) { Button("OK") {} }
+        .alert("Couldn’t update the session", isPresented: $failed) { Button("OK") {} } message: {
+            if let refusal { Text(verbatim: refusal) }
+        }
         .padding(.horizontal, 20).padding(.bottom, 12)
         .accessibilityElement(children: .contain).accessibilityIdentifier("session-top")
     }

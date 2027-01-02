@@ -4,7 +4,9 @@ import en from "../locales/en.json" with { type: "json" };
 const t = windowWords(en.strings);
 
 export const S = {
+  get closeFailed() { return t("moss.panel-terminal.closeFailed"); },
   get failed() { return t("moss.panel-terminal.failed"); },
+  get unheard() { return t("moss.panel-terminal.unheard"); },
   get retry() { return t("moss.panel-terminal.retry"); },
   get terminals() { return t("moss.panel-terminal.terminals"); },
   get newTerminal() { return t("moss.panel-terminal.newTerminal"); },

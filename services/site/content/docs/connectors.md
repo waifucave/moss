@@ -22,7 +22,7 @@ A service that isn't in the list can be added by its address: in MOSS Code, **Pl
 - **Mail and calendar**: Fastmail, Cal.com
 - **Building software**: Linear, Atlassian, GitLab, Sentry, PostHog, Vercel, Netlify, Cloudflare, Railway, AWS, Supabase, Neon, Expo, Replit, Lovable, Base44, Webflow, Hugging Face, Runpod
 - **Running a business**: Stripe, RevenueCat, Intercom, Resend
-- **Pictures, sound and 3D**: Higgsfield, ElevenLabs, Replicate, Tripo
+- **Pictures, sound and 3D**: Higgsfield, ElevenLabs, Tripo
 
 Microsoft Learn and Context7, two libraries of documentation, need no sign-in. Some services cost money or want a paid plan of their own; the card says so.
 
@@ -30,7 +30,7 @@ Microsoft Learn and Context7, two libraries of documentation, need no sign-in. S
 
 **Set up once**: Google, Slack, GitHub, Canva, Google Cloud, Meta and Render. These let only registered apps in, or want a key, so you make one of your own on their page. That takes a few minutes. The steps are in MOSS under **Settings**, **Plugins**, and in MOSS Code on the **Plugins** page. What you paste there is kept with [your other keys](/docs/privacy/#what-stays-on-your-environment).
 
-**In your browser instead**: WhatsApp, Telegram, Discord and Spotify have no connector MOSS could use. A bot can work with those [in your own browser](/docs/approvals/#using-your-apps), if you let it.
+**In your browser instead**: WhatsApp, Telegram, Discord, Spotify and Replicate have no connector MOSS could use. A bot can work with those [in your own browser](/docs/approvals/#using-your-apps), if you let it.
 
 ## What a bot may do with it
 
@@ -40,5 +40,7 @@ A connector's tools stand in two groups, and you set each group or each tool on 
 - **Can change things** starts at **Ask**: a card each time, unless your [approval level](/docs/approvals/) is **Fully automatic**.
 
 Find them on MOSS's **Plugins** page or in **Settings**, **Tools**, in both apps. To disconnect one, turn it off under **Settings**, **Plugins**, or remove it on MOSS Code's **Plugins** page.
+
+A connector or plugin whose tools run on your devices also has **Runs on**, on the **Plugins** pages and on your phone: **The device in use** follows a bot or session to the device it works on, **The bot’s or session’s own device** keeps it at home, with its memory and accounts.
 
 What a bot looks up or writes goes to that service, under your account there. What it reads goes to [your model provider](/docs/privacy/#your-model-provider) too, like everything else a bot reads.

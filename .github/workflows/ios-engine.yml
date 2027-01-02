@@ -8,7 +8,7 @@ name: iOS apps on the real engine
 #
 # In parts since 2026-12-24 (two jobs of about 55 minutes, each of which built the core and the link for itself): the core's three slices, the link and
 # the client's tests start at once; the apps are built once, beside the binding's rows and the Release builds; then each hosted part has a Mac and an
-# engine of its own. At most five Macs at a time. What is built once is handed on as this run's artifacts.
+# engine of its own. At most seven Macs at a time. What is built once is handed on as this run's artifacts.
 on:
   push:
     # The integration branch (lane-int/moss) runs this twice a day from nightly-lane-int.yml (workflow_dispatch); a push to it does not start it.
@@ -21,7 +21,7 @@ on:
         type: boolean
         default: false
       only:
-        description: "screen: only the row in which the phone watches and drives the runner's screen, and what it needs; empty: everything"
+        description: "screen: only the row in which the phone watches and drives the runner's screen, and what it needs; page: only the rows of a connector's page and a bot's character, and what they need; client: only the engine client's own tests, which need nothing built; empty: everything"
         type: string
         default: ""
 
@@ -36,12 +36,17 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # A fetch that brings nothing for a minute ends and is tried again (the checkout tries three times): one stood still for 17 minutes, until the job's limit
+  # (run 52518807772).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
   RUST_TOOLCHAIN: 1.99.1
   CARGO_TERM_COLOR: never
 
 jobs:
   core:
     name: the core · ${{ matrix.slice }}
+    if: ${{ inputs.only != 'client' }}
     runs-on: xcode-27
     timeout-minutes: 30
     strategy:
@@ -97,6 +102,7 @@ jobs:
 
   link:
     name: moss-link
+    if: ${{ inputs.only != 'client' }}
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -122,7 +128,7 @@ jobs:
   # The Swift-only client needs no Rust: a Swift error shows here in minutes.
   client:
     name: the engine client's own tests
-    if: ${{ inputs.only != 'screen' }}
+    if: ${{ inputs.only == '' || inputs.only == 'client' }}
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -133,11 +139,11 @@ jobs:
         run: apps/ios/Scripts/runner-load.sh
       - name: The engine client's own tests (no core)
         working-directory: apps/ios/Packages/MossEngineClient
-        run: xcodebuild test -scheme MossEngineClient -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-client" CODE_SIGNING_ALLOWED=NO -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | tail -60 ; exit ${PIPESTATUS[0]}
+        run: xcodebuild test -scheme MossEngineClient -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-client" CODE_SIGNING_ALLOWED=NO -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | grep -E "' failed|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
 
   binding:
     name: the binding's own rows
-    if: ${{ inputs.only != 'screen' }}
+    if: ${{ inputs.only == '' }}
     needs: core
     runs-on: xcode-27
     timeout-minutes: 30
@@ -190,7 +196,7 @@ jobs:
 
   release:
     name: the Release builds
-    if: ${{ inputs.only != 'screen' }}
+    if: ${{ inputs.only == '' }}
     needs: core
     runs-on: xcode-27
     timeout-minutes: 40
@@ -227,7 +233,7 @@ jobs:
 
   push:
     name: the opt-in Release builds
-    if: ${{ inputs.only != 'screen' }}
+    if: ${{ inputs.only == '' }}
     needs: core
     runs-on: xcode-27
     timeout-minutes: 40
@@ -251,22 +257,22 @@ jobs:
   # Each part on a Mac, a simulator and an engine of its own.
   hosted:
     name: ${{ matrix.name }} · real engine · simulator
-    if: ${{ inputs.only != 'screen' }}
+    if: ${{ inputs.only != 'screen' && inputs.only != 'client' }}
     needs: [apps, link]
     runs-on: xcode-27
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { part: moss, name: MOSS, results: moss }
-          - { part: timing, name: "MOSS, the way back", results: timing }
-          - { part: again, name: "MOSS, installed again", results: again1 again2 }
-          - { part: code, name: MOSS Code, results: code }
-          - { part: page, name: "MOSS, a connector's page", results: page }
+        # One part to a Mac. (`only: page` starts the two with a bot's character alone. Each pairs its own phone: the row of the connector's page does that. A row that is added runs in the first of them.)
+        include: >-
+          ${{ fromJSON(inputs.only == 'page' && '[{"part": "page", "name": "MOSS, a connector''s page and a bot''s character", "rows": "-only-testing:MOSSPageUITests/CharacterOnEngineUITests -skip-testing:MOSSPageUITests/CharacterOnEngineUITests/testALongChatIsReadBackUnderHer", "results": "page character"}, {"part": "long", "name": "MOSS, a long chat under a bot''s character", "rows": "-only-testing:MOSSPageUITests/CharacterOnEngineUITests/testALongChatIsReadBackUnderHer", "results": "page character"}]' || '[{"part": "moss", "name": "MOSS", "results": "moss"}, {"part": "timing", "name": "MOSS, the way back", "results": "timing"}, {"part": "again", "name": "MOSS, installed again", "results": "again1 again2"}, {"part": "code", "name": "MOSS Code", "results": "code"}, {"part": "page", "name": "MOSS, a connector''s page and a bot''s character", "rows": "-only-testing:MOSSPageUITests/CharacterOnEngineUITests -skip-testing:MOSSPageUITests/CharacterOnEngineUITests/testALongChatIsReadBackUnderHer", "results": "page character"}, {"part": "long", "name": "MOSS, a long chat under a bot''s character", "rows": "-only-testing:MOSSPageUITests/CharacterOnEngineUITests/testALongChatIsReadBackUnderHer", "results": "page character"}]') }}
     steps:
       - *checkout
       - *xcode
+      - &begin-simulator
+        name: Start the simulator, beside what is prepared
+        run: apps/ios/Scripts/engine-sim.sh begin
       - &bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -296,11 +302,9 @@ jobs:
           ls -1 "$RUNNER_TEMP/built"
       # (Its start takes most of the runner: over before the engine and its app talk to each other.)
       - &simulator
-        name: Start the simulator
-        # (Its push service logs thousands of failed connections a second on a runner, and no app registers for push on a simulator: unloaded for this boot, as in simulator.py.)
-        run: |
-          xcrun simctl bootstatus "$SIM" -b | tail -1
-          xcrun simctl spawn "$SIM" launchctl remove com.apple.apsd || echo "::notice::Could not unload the simulator's push service"
+        name: The simulator has started
+        timeout-minutes: 15
+        run: apps/ios/Scripts/engine-sim.sh ready
       - name: Stage the pinned OpenSky js runtime for the phone browser
         if: matrix.part == 'moss' || matrix.part == 'code'
         run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
@@ -308,7 +312,7 @@ jobs:
         env:
           MOSS_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link
         run: |
-          nohup bun --preload ./packages/core/test/preload.ts apps/ios/EngineTests/harness/engine.ts --control-port 8790 --bind 127.0.0.1:47811 > "$RUNNER_TEMP/engine.log" 2>&1 &
+          nohup bun --preload ./packages/core/test/preload.ts apps/ios/EngineTests/harness/engine.ts ${{ (matrix.part == 'page' || matrix.part == 'long') && '--character' || '' }} --control-port 8790 --bind 127.0.0.1:47811 > "$RUNNER_TEMP/engine.log" 2>&1 &
           for i in $(seq 1 120); do grep -q "engine ready" "$RUNNER_TEMP/engine.log" && break; sleep 1; done
           cat "$RUNNER_TEMP/engine.log"
           grep -q "engine ready" "$RUNNER_TEMP/engine.log"
@@ -364,7 +368,7 @@ jobs:
           xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSCodeEngineTests_*.xctestrun)" -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/code.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
       # The app a person runs, driven from outside: the page's button takes a touch.
       - name: A bot's message with a connector's page, drawn and used (UI test)
-        if: matrix.part == 'page'
+        if: matrix.part == 'page' || matrix.part == 'long'
         env:
           TEST_RUNNER_MOSS_IW_ENGINE: "1"
         run: |
@@ -376,6 +380,23 @@ jobs:
           png="$(xcrun simctl get_app_container "$SIM" com.waifucave.moss.ios.pagetests.xctrunner data || true)/tmp/moss-engine-page.png"
           if [ -f "$png" ]; then echo "@@BEGIN after moss-engine-page.png $(stat -f%z "$png") $(shasum -a 256 "$png" | cut -d' ' -f1)"; base64 -i "$png" | fold -w 200 | sed 's/^/@@D /'; echo "@@END moss-engine-page.png"; fi
           exit "$status"
+      # The same app, paired by the row before, with a bot that has the repository's figure.
+      - name: A bot's character at the top of its chat (UI test)
+        if: matrix.part == 'page' || matrix.part == 'long'
+        env:
+          TEST_RUNNER_MOSS_IW_ENGINE: "1"
+        run: |
+          # (Said as it comes: a job cut at its limit still shows how far the rows were.)
+          set +e
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSPageUITests_*.xctestrun)" ${{ matrix.rows }} -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/character.xcresult" 2>&1 | tee "$RUNNER_TEMP/character.log" | awk '/Test Case|error:|skipped|Executed|TEST (SUCC|FAIL)|IW / { print substr($0, 1, 400); fflush() }'
+          status=${PIPESTATUS[0]}
+          set -e
+          echo "How far she came:"; xcrun simctl spawn "$SIM" log show --style compact --last 50m --predicate 'subsystem == "com.waifucave.moss.ios" AND (category == "character" OR category == "chat")' 2>&1 | cut -c1-320 | tail -160 || true
+          for png in "$(xcrun simctl get_app_container "$SIM" com.waifucave.moss.ios.pagetests.xctrunner data || true)"/tmp/moss-engine-character-*.png; do
+            [ -f "$png" ] || continue
+            n="$(basename "$png")"; echo "@@BEGIN after $n $(stat -f%z "$png") $(shasum -a 256 "$png" | cut -d' ' -f1)"; base64 -i "$png" | fold -w 200 | sed 's/^/@@D /'; echo "@@END $n"
+          done
+          exit "$status"
       - name: No test was skipped
         if: always()
         run: |
@@ -384,14 +405,20 @@ jobs:
             xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/$r.xcresult" | tee "$RUNNER_TEMP/$r.json"
             python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(sys.argv[1], "passed", s.get("passedTests"), "failed", s.get("failedTests"), "skipped", s.get("skippedTests")); sys.exit(1 if s.get("skippedTests",0) or s.get("failedTests",0) or not s.get("passedTests") else 0)' "$RUNNER_TEMP/$r.json"
           done
+      - &sim-died
+        name: Whether the simulator went down by itself
+        if: failure()
+        timeout-minutes: 3
+        run: apps/ios/Scripts/engine-sim.sh died
       - name: How far the phone's own browser came
         if: failure() && (matrix.part == 'moss' || matrix.part == 'code')
-        run: xcrun simctl spawn "$SIM" log show --style compact --last 15m --predicate 'subsystem BEGINSWITH "com.waifucave.moss" AND category == "browser"' 2>&1 | cut -c1-160 | tail -120 || true
+        run: xcrun simctl spawn "$SIM" log show --style compact --last 15m --predicate '(subsystem BEGINSWITH "com.waifucave.moss" AND category == "browser") OR (subsystem == "com.apple.WebKit" AND category == "Process" AND process BEGINSWITH "MOSS")' 2>&1 | cut -c1-200 | tail -160 || true
       - name: Logs
         if: always()
         run: |
           # An answer to app.ping later than a real engine waits, by itself: a slow runner, or a hang of ours.
           grep -h "SLOW PING\|has not answered app.ping\|didn't answer app.ping" "$RUNNER_TEMP"/engine*.log | sed 's/^/::warning::/' || true
+          grep -h "did not give the web program time" "$RUNNER_TEMP"/engine*.log | sed 's/^/::warning::The browser row was not tried to the end: /' || true
           echo "--- engine"; cat "$RUNNER_TEMP/engine.log" || true
           echo "--- relay engine"; cat "$RUNNER_TEMP/engine-relay.log" 2>/dev/null || true
 
@@ -399,12 +426,14 @@ jobs:
   # moves and says what came to it (EngineTests/harness/screen.ts).
   screen:
     name: MOSS, the runner's screen watched and driven · real engine · simulator
+    if: ${{ inputs.only != 'page' && inputs.only != 'client' }}
     needs: [apps, link]
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - *checkout
       - *xcode
+      - *begin-simulator
       - *bun
       - *install
       - *the-link
@@ -425,22 +454,32 @@ jobs:
           cat "$RUNNER_TEMP/engine.log"
           grep -q "engine ready" "$RUNNER_TEMP/engine.log"
       - *load
-      - name: The runner's screen, watched and driven from the phone (UI test)
-        timeout-minutes: 14
+      - name: The runner's screen, watched and driven from the phone, and the card of a bot that uses it (UI tests)
+        # (Two rows, of ten minutes at most each.)
+        timeout-minutes: 22
         env:
           TEST_RUNNER_MOSS_IW_SCREEN: "1"
         run: |
+          python3 -I apps/ios/Scripts/mac-busy.py sample "$RUNNER_TEMP/busy.jsonl" &
+          BUSY=$!
+          trap 'kill "$BUSY" 2>/dev/null || true' EXIT
           xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSPageUITests_*.xctestrun)" -only-testing:MOSSPageUITests/ScreenOnEngineUITests -destination "id=$SIM" -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -resultBundlePath "$RUNNER_TEMP/screen.xcresult" > "$RUNNER_TEMP/screen.log" 2>&1
+      - *sim-died
       - name: How far it came, and its pictures
         if: always()
         run: |
           # (What it types is the pairing code: only these lines are shown.)
           grep -E "Test Case|error:|skipped|Executed|TEST (SUCC|FAIL)|IW " "$RUNNER_TEMP/screen.log" | grep -v "Type '" | cut -c1-600 || true
+          echo "What the app says of the card's first picture:"; xcrun simctl spawn "$SIM" log show --style compact --last 25m --predicate 'subsystem == "com.waifucave.moss.ios" AND category == "screen" AND eventMessage BEGINSWITH "computer card"' 2>&1 | cut -c1-300 | tail -10 || true
           at="$(xcrun simctl get_app_container "$SIM" com.waifucave.moss.ios.pagetests.xctrunner data || true)/tmp"
           for png in "$at"/moss-screen-on-engine*.png "$RUNNER_TEMP"/moss-screen-on-engine-computer.png; do
             [ -f "$png" ] || continue
             n="$(basename "$png")"; echo "@@BEGIN after $n $(stat -f%z "$png") $(shasum -a 256 "$png" | cut -d' ' -f1)"; base64 -i "$png" | fold -w 200 | sed 's/^/@@D /'; echo "@@END $n"
           done
+      # In 52377755721 the row passed after 211 s, and then the whole Mac stood still for 16 minutes, until the step's limit: who took it is said here.
+      - name: What kept the Mac busy
+        if: always()
+        run: python3 -I apps/ios/Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/screen.log" || true
       - name: The row ran and wasn't skipped
         if: always()
         run: |
@@ -466,4 +505,6 @@ jobs:
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
           if [ "$ONLY" = screen ]; then RESULTS="$(echo "$RESULTS" | jq '{core, link, apps, screen}')"; fi
+          if [ "$ONLY" = client ]; then RESULTS="$(echo "$RESULTS" | jq '{client}')"; fi
+          if [ "$ONLY" = page ]; then RESULTS="$(echo "$RESULTS" | jq 'with_entries(select(.value.result != "skipped"))')"; fi
           echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null

@@ -49,6 +49,7 @@
 //    `{ via: "card" }` raise), which checks it binds exactly its own call: a card answered for one binding never
 //    proves another.
 import type { CardWords } from "../approvals/card-words";
+import { plainOf } from "../approvals/strings";
 import {
   type Card, type CardAnswerProof, type CardFieldName, type CardKind, type CardMeta, type CardOption, type CardOutcome,
   type ChangeSubject, type MossRole, type DeviceKind, type SessionView, type Level, LEVELS, type SealedValue, type SignedCardAnswer,
@@ -196,8 +197,9 @@ export interface ApprovalRequest {
 }
 
 /** `held`: a file change in one of the person's PATH folders or tool homes, in a turn the user didn't start (nobody to
- *  answer its card). `unasked`: it needs the person's yes, in a turn the bot began by itself, which shows no card (`bots/unasked.ts`). */
-export type DecisionSource = "level" | "rule" | "bridge" | "card" | "expired" | "withdrawn" | "cancelled" | "fence" | "unbound" | "held" | "unasked";
+ *  answer its card). `unasked`: it needs the person's yes, in a turn the bot began by itself, which shows no card (`bots/unasked.ts`).
+ *  `unable`: the plugin whose tool it is says that the call can't be made (`why`), so there is nothing to ask. */
+export type DecisionSource = "level" | "rule" | "bridge" | "card" | "expired" | "withdrawn" | "cancelled" | "fence" | "unbound" | "held" | "unasked" | "unable";
 
 /** Rule 9's first refusal: a binding whose computer, or `source`, isn't among the computers the request touches, or a
  *  `source` on any call but `tree.transfer` (which binds nothing there, `bindsComputer`). */
@@ -230,6 +232,8 @@ export function writesRunLater(req: Pick<ApprovalRequest, "effect" | "paths" | "
 export interface ApprovalDecision {
   allowed: boolean;
   by: DecisionSource;
+  /** For `by: "unable"`: the plugin's sentence. */
+  why?: string;
   /** The level that decided, for `by: "level"`. */
   level?: Level;
   cardId?: string;
@@ -321,7 +325,20 @@ export const REVIEWER_SILENT = "The reviewer didn't answer.";
 
 /** The safety reviewer behind "ask for risky actions" (§9.1), injected: lane C's real one picks its model by
  *  the inherited `reviewer.model` rules and answers `unavailable` when no model can run. */
-export type Reviewer = (req: ApprovalRequest) => Promise<"safe" | "risky" | "unavailable">;
+export type Reviewer = (req: ApprovalRequest) => Promise<"safe" | "risky" | "unavailable" | RiskyBecause>;
+/** Risky, with why: `why` is a model's own sentence, or with `own` MOSS's words for the risk that was picked. It is for the card alone, never for a log. */
+export interface RiskyBecause { verdict: "risky"; why: string; own?: true }
+
+/** The longest sentence of a model's a card says. */
+const WHY_MAX = 240;
+/** Why the reviewer has a card asked, as the card says it: MOSS's own line, or a model's sentence between quotes and named as its words. */
+export function whyItAsks(b: RiskyBecause): string | undefined {
+  if (b.own === true) return b.why;
+  // (A quote of its own can't end ours, and no line of its own stands beside MOSS's.)
+  const said = Array.from(plainOf(b.why.replace(/\s+/g, " ")).replace(/[“”]/g, "'").trim());
+  if (said.length === 0) return undefined;
+  return `The reviewer wrote: “${said.length > WHY_MAX ? `${said.slice(0, WHY_MAX - 1).join("")}…` : said.join("")}”`;
+}
 
 /** Checks a device's signature on an answer (§5.5); the broker itself checks the origin, the time and the frame
  *  channels. */
@@ -427,6 +444,8 @@ export function cardMetaOf(card: Card): CardMeta {
     ...(card.pluginId === undefined ? {} : { pluginId: card.pluginId }),
     ...(card.ownedBy === undefined ? {} : { ownedBy: [...card.ownedBy] }),
     origin: card.origin,
+    ...(card.wantedByOther === true ? { wantedByOther: true as const } : {}),
+    ...((card.children?.length ?? 0) > 0 ? { boxes: true as const } : {}),
     ...(card.kind === "change" && card.change !== undefined ? { subject: card.change } : {}),
     ...(card.access === undefined ? {} : { access: card.access }),
     issuedAt: card.issuedAt,
@@ -503,6 +522,7 @@ export const CALL_CARD_METHODS: readonly { method: string; params: unknown }[] =
   { method: "tree.write", params: { path: "home/Studio/notes.md", data: { encoding: "utf8", text: "x" } } },
   { method: "tree.remove", params: { path: "home/Studio/old.log" } },
   { method: "tree.move", params: { from: "home/Studio/a", to: "home/Studio/b" } },
+  { method: "tree.patch", params: { changes: [{ path: "home/Studio/notes.md", was: "x", now: "y" }] } },
   { method: "tree.mkdir", params: { path: "home/Studio/new" } },
   { method: "tree.symlink", params: { path: "home/Studio/link", target: "a" } },
   { method: "tree.transfer", params: { operation: "move", from: "home/Laptop1/p", to: "home/Studio/p", source: "Laptop1", destination: "Studio" } },
@@ -549,7 +569,7 @@ export async function verifySignedAnswer(
   if (card.options.find((o) => o.id === s.option)?.kind !== "approve") return "not-approve";
   if ((s.children ?? []).some((id) => !card.children?.some((x) => x.id === id))) return "not-approve";
   const device = c.devices.get(s.device);
-  // A program-signed answer (lane XC: a yes pressed in MOSS, MOSS Code or on the host's island) verifies with that
+  // A program-signed answer (lane XC: a yes pressed in MOSS, MOSS Code or on the host's own card) verifies with that
   // program's key on that device alone, over the input that names the program; one with no program, with the device's
   // single key, as before.
   if (s.program !== undefined) {

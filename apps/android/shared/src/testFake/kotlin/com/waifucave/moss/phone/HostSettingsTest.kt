@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone
 
+import com.waifucave.moss.phone.client.EngineClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
@@ -45,6 +46,20 @@ class HostSettingsTest {
         return client to model
     }
     private suspend fun FakeEngineClient.settle(kind: CardOption.Kind) { val card = cards().last(); answer(card, card.options.first { it.kind == kind }, emptyList()) }
+
+    @Test fun archiveAndBringBackKeepTheSameBot() = runTest {
+        val (client, model) = made()
+        val bot = client.bots().first()
+        val rows = model.botTabs("alpha").single { it.id == "conversation" }.entries.map { it.id }
+        assertTrue(rows.containsAll(listOf("bot:alpha.speed", "bot:alpha.effort")))
+        assertTrue(model.host.archive(bot))
+        model.host.refresh()
+        val archived = model.host.archivedBots.single { it.id == bot.id }
+        assertEquals(bot.name, archived.name)
+        model.host.restore(archived)
+        assertTrue(client.bots().any { it.id == bot.id })
+        assertTrue(model.host.archivedBots.isEmpty())
+    }
 
     @Test fun whatANewBotShouldDoIsItsInstructionsAndEmptyIsTheBotOfToday() = runTest {
         val c = FakeEngineClient(Scenario.quiet)
@@ -139,6 +154,8 @@ class HostSettingsTest {
         assertTrue(model.canEdit(severe))
         model.setToggle(severe, true)
         assertEquals(HostSettingsModel.CARD_NOTE, model.error(severe))
+        model.cardSettled()
+        assertNull(model.error(severe))
         val sent = client.hostCalls.last { it.first == "plugin.settings.set" }.second
         assertTrue(sent.contains("\"noSecret\":true") && sent.contains("\"key\":\"severeOnly\""))
         val speak = model.entry("plugin:moss/voice.speakReplies")!!
@@ -193,7 +210,19 @@ class HostSettingsTest {
         host.removePrivate(host.rules[0])
         assertEquals(listOf("~/Documents/taxes.pdf", "~/Journal"), host.rules.map { it.place })
         assertFalse(host.addPrivate("Journal"))
-        assertEquals("Type a folder or file, like ~/Private.", host.notes["reads.add"])
+        // The engine's own words for it.
+        assertEquals("Type a folder or file, like ~/Private", host.notes["reads.add"])
+    }
+
+    @Test fun aPrivateFolderThatNeverReachedTheEnvironmentIsNotCalledWronglyTyped() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val lost = object : EngineClient by fake {
+            override suspend fun <T> host(request: HostRequest<T>): T = if (request.method == "reads.deny") throw IllegalStateException("not reached") else fake.host(request)
+        }
+        val model = SettingsModel(lost, "1.0 (1)", PhoneApp.moss)
+        model.load(); model.host.refresh()
+        assertFalse(model.host.addPrivate("~/Journal"))
+        assertEquals("Private files may not have been changed. Look before you try again.", model.host.notes["reads.add"])
     }
 
     @Test fun aSavedSecretAndAProvidersFirstKeyAreSentOnceAndKeptNowhereHere() = runTest {
@@ -214,7 +243,7 @@ class HostSettingsTest {
         assertFalse(host.notes.values.any { value in it })
         client.offersHostPages = false
         assertFalse(host.saveSecret("mail", "Send", value))
-        assertEquals("The secret wasn't saved. Try again.", host.notes["secret"])
+        assertEquals("The secret may not have been saved. Look before you try again.", host.notes["secret"])
         val code = made(PhoneApp.code).second
         code.host.loadSecrets()
         assertNull("the bots' secrets are MOSS's", code.host.secrets)
@@ -302,6 +331,64 @@ class HostSettingsTest {
         return client
     }
     private fun press(vararg tags: String) = tags.forEach { compose.onNodeWithTag(it).performScrollTo().performClick(); compose.waitForIdle() }
+
+    private fun missingList(method: String) {
+        val engine = FakeEngineClient(Scenario.quiet)
+        var first = true
+        val client = object : EngineClient by engine {
+            override suspend fun <T> host(request: HostRequest<T>): T {
+                if (first && request.method == method && (method != "plugin.auth.list" || request.params.optString("id") == "moss/model-mistral")) {
+                    first = false
+                    throw SettingsRefused("That list is busy.")
+                }
+                return engine.host(request)
+            }
+        }
+        val model = SettingsModel(client, "1")
+        compose.setContent { MossTheme { SettingsScreen(model, "MOSS", {}, {}) } }
+        compose.waitForIdle()
+    }
+
+    @Test fun aPartialListKeepsTheRowsItHasAndCanBeReadAgain() {
+        missingList("plugin.auth.list")
+        press("settings-tab-keys", "settings-add-provider")
+        compose.onNodeWithText("That list is busy.").assertExists()
+        compose.onNodeWithTag("settings-provider-moss/model-mistral#0").assertDoesNotExist()
+        press("settings-read-again")
+        compose.onNodeWithTag("settings-provider-moss/model-mistral#0").assertExists()
+        compose.onNodeWithText("That list is busy.").assertDoesNotExist()
+    }
+
+    /** A list asked for before a change and answered after it doesn't put the old choice back. */
+    @Test fun anAnswerThatComesLateDoesntUndoAChoice() = runTest {
+        val engine = FakeEngineClient(Scenario.quiet)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var late = false
+        val client = object : EngineClient by engine {
+            override suspend fun <T> host(request: HostRequest<T>): T {
+                val answer = engine.host(request)
+                if (late && request.method == "tool.permissions") { late = false; gate.await() }
+                return answer
+            }
+        }
+        val host = HostSettingsModel(client, PhoneApp.moss)
+        late = true
+        val early = launch { host.loadTools() }
+        testScheduler.runCurrent()
+        assertFalse("its answer is on the way", late)
+        host.setTool("web", "WebFetch", ToolPermission.deny)
+        gate.complete(Unit)
+        early.join()
+        assertEquals(ToolPermission.deny, host.tools!!.first { it.server == "web" }.tools.first { it.name == "WebFetch" }.permission)
+    }
+
+    @Test fun toolsCanBeReadAgainAfterARefusal() {
+        missingList("tool.permissions")
+        press("settings-tab-tools")
+        compose.onNodeWithText("That list is busy.").assertExists()
+        press("settings-read-again")
+        compose.onNodeWithTag("settings-tools-web").assertExists()
+    }
 
     @Test fun removingAPluginShowsTheEnginesOneCardOverSettings() {
         show()
@@ -434,14 +521,14 @@ class HostSettingsTest {
         assertTrue(host.useSavedKey(provider))
         assertFalse(provider in host.providers!!)
         assertEquals(0, client.typedValuesTaken)
-        val entry = model.entry("keys.defaultModel")!!
+        val entry = model.entry("model.default")!!
         model.loadChoices(entry)
         val off = model.choices(entry).first { it.off != null }
         val on = model.choices(entry).first { it.detail != null }
         model.choose(entry, off.value, off)
-        assertFalse(model.entry("keys.defaultModel")!!.value == off.value)
+        assertFalse(model.entry("model.default")!!.value == off.value)
         model.choose(entry, on.value, on)
-        assertEquals(on.value, model.entry("keys.defaultModel")!!.value)
+        assertEquals(on.value, model.entry("model.default")!!.value)
     }
 
     @Test fun aStepsPageIsAWebAddressOrNothing() {

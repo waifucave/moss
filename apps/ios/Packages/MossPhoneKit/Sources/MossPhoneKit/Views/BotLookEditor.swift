@@ -30,10 +30,10 @@ struct BotLookEditor: View {
     @State private var tab = ""
     @State private var instructions: BotInstructionsModel?
     @State private var asking = false
+    @State private var archiving = false
     @State private var draft = ""
     @State private var pending: (key: String, value: String)?
     @State private var failure: String?
-    @State private var looks: OwnWorkListing?
     @FocusState private var naming: Bool
 
     private var tabs: [SettingsSectionGroup] { model.botTabs(bot.id).filter { $0.id != "look" } }
@@ -85,10 +85,14 @@ struct BotLookEditor: View {
                 }.scrollIndicators(.hidden)
             }
             if let failure {
-                Text(phoneText(failure)).font(.footnote).foregroundStyle(Theme.subtle)
+                Text(verbatim: failure).font(.footnote).foregroundStyle(Theme.subtle)
                     .padding(.horizontal).accessibilityIdentifier("look-error")
             }
             if !model.loadedSettings { Spacer(); DaybreakConnecting(loading: phoneText("Opening the bot’s look"), compact: true, retry: { await model.reloadSettings() }); Spacer() }
+            else if model.environments.isEmpty, model.waiting != nil, only || (shownTab != "memory" && shownTab != "instructions") {
+                Waits(model: model).padding(.horizontal)
+                Spacer()
+            }
             else if only {
                 #if DEBUG
                 if let sample = UserDefaults.standard.string(forKey: "materialSheet"),
@@ -106,9 +110,21 @@ struct BotLookEditor: View {
                     ForEach(group.entries) { entry in
                         SettingEntryRow(model: model, entry: entry, onHelp: { onHelp(entry) })
                     }
-                    if group.id == "conversation" { OwnWorkLooks(bot: bot, model: model, listing: looks) }
+                    if group.id == "conversation" {
+                        Section {
+                            Button(phoneText("Archive")) { archiving = true }
+                                .accessibilityIdentifier("archive-bot")
+                                .disabled(instructions?.changed == true || model.host.busy.contains("archive:" + bot.id))
+                                .confirmationDialog(phoneText("Archive {0}?", name), isPresented: $archiving, titleVisibility: .visible) {
+                                    Button(phoneText("Archive")) {
+                                        Task { if await model.host.archive(bot) { onDone() } }
+                                    }
+                                    Button("Cancel", role: .cancel) {}
+                                } message: { Text(phoneText("Bring it back with its conversation, memory and routines in Settings.")) }
+                            if let note = model.host.notes["archive:" + bot.id] { Text(phoneText(note)).cardNote() }
+                        }
+                    }
                 }
-                .task(id: bot.id + group.id) { if group.id == "conversation" { await OwnWorkLooks.follow(bot, model) { looks = $0 } } }
             }
         }
         .background(Color.cardsPage)
@@ -133,7 +149,7 @@ struct BotLookEditor: View {
             if let page = UserDefaults.standard.string(forKey: "botTab") { tab = page }
             #endif
         }
-        .onChange(of: name) { old, new in if draft == old && !naming { draft = new } }
+        .onChange(of: name) { old, new in if draft == old && !naming && failure == nil { draft = new } }
         .onChange(of: model.environments.map(\.computer), initial: true) { _, names in
             if let computer = bot.computer, names.contains(computer) { model.selectedEnvironment = computer }
             else if let owner = model.environments.first(where: { env in env.entries.contains { $0.section == "bot:" + bot.id } }) {
@@ -146,8 +162,12 @@ struct BotLookEditor: View {
         CardList {
             Section {
                 HStack {
-                    BotFaceView(name: name, face: face, mood: .listening, size: 78, tracksScroll: true)
-                        .padding(.trailing, 10)
+                    // (A bot with a character shows its picture here too, as in every place.)
+                    Group {
+                        if BotPortraits.picture(bot.portrait) != nil { BotPicture(bot: bot, size: 78) }
+                        else { BotFaceView(name: name, face: face, mood: .listening, size: 78, tracksScroll: true) }
+                    }
+                    .padding(.trailing, 10)
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Name").font(.footnote).foregroundStyle(Theme.subtle)
                         TextField("Name", text: $draft)
@@ -163,7 +183,8 @@ struct BotLookEditor: View {
                 }.padding(.vertical, 8)
             }
             if field("shape") == nil {
-                Text("Update MOSS on the environment to edit all face traits.").foregroundStyle(Theme.subtle).cardNote()
+                Text(model.olderMoss ? phoneText(model.olderMossLine) : model.olderEnvironmentText() ?? model.offlineAsOfText(now: Int64(Date().timeIntervalSince1970 * 1000)) ?? phoneText("No settings available here."))
+                    .foregroundStyle(Theme.subtle).cardNote()
             }
             ForEach(BotLook.traits, id: \.self) { key in
                 if let entry = field(key), let choices = entry.choices {
@@ -244,8 +265,7 @@ struct BotLookEditor: View {
                 onChange(key, text)
                 if close { onDone() }
             } else {
-                if key == "name" { draft = name }
-                failure = phoneText("Couldn’t save. Your previous look is back.")
+                failure = field(key).flatMap { model.error(for: $0) } ?? phoneText("Couldn’t save. Your previous look is back.")
             }
         }
     }
@@ -265,6 +285,9 @@ private struct BotInstructionsForm: View {
                         .disabled(model.saving)
                 } else if model.note == nil {
                     DaybreakConnecting(loading: phoneText("Reading the instructions"), compact: true, retry: { await model.load() })
+                } else {
+                    // What the line under it asks for.
+                    Button("Try again") { Task { await model.load() } }.accessibilityIdentifier("bot-instructions-again")
                 }
                 if model.saved != nil {
                     Button("Save instructions") { Task { await model.save() } }.disabled(!model.changed || model.saving)

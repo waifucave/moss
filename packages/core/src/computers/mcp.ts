@@ -1,3 +1,4 @@
+import { actorField, targetLevel } from "../tree/session-level";
 import { attachFirst } from "../tree/attach-first";
 // MCP tools across computers (spec §9.1 "MCP tools across computers", the owner's design of November 3; plan §4 J,
 // M2, with lane B). The MCP host itself (servers, sign-ins, the MCP block in the prompt) is lanes B's and D's; this
@@ -35,12 +36,14 @@ import { dirname, isAbsolute, join as joinPath, resolve as resolvePath, sep } fr
 import { fileURLToPath } from "node:url";
 import { FILE_EXT_BY_TYPE } from "@waifucave/moss-plugin-sdk";
 import { checkRoomToCopy, NoRoomToCopy } from "./copy-room";
+import { holdFile, putNew } from "./held-files";
 import type { HereJudge } from "../tree/here-judge";
 import { z } from "zod";
 import { FencingToken, Level, SessionId, SignedCardAnswer, type Caller, type TurnOrigin } from "@waifucave/moss-protocol";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { isTreePath, onAbort } from "../tree/tools";
+import { OpenCalls } from "../approvals/card-waits";
 import { askContextOf, judgePeer, withAnswer, type AnswerAsker, type Answers, type AskContext } from "../tree/judge";
 import { askedParam, type AskedOf, offlineAs } from "../tree/remote";
 import type { LocalHolder } from "../tree/holder";
@@ -54,6 +57,11 @@ export interface McpToolDef {
   name: string;
   description?: string;
   inputSchema: { type: "object"; properties?: Record<string, unknown>; required?: string[]; [k: string]: unknown };
+  /** A `host` server's tool: the tool of the same server that says what a call would do (`moss/cardLine`), and the input fields that hold the session's
+   *  files (`moss/inputFiles`), and whether a call spends money (`moss/costs`); from a local listing only (`runtime-sdk/turn-loop/plugin-extras.ts`). */
+  cardLine?: string;
+  costs?: true;
+  inputFiles?: readonly string[];
   /** MCP Apps (`mcp-apps/`): the tool's `_meta.ui` as the engine keeps it, from a local listing only (a remote computer's
    *  listing carries none): the page it names (`ui://`, checked) and who may call it. */
   ui?: ToolUi;
@@ -81,7 +89,12 @@ export interface McpServerPlacement {
   kind: "local" | "remote";
   /** Local servers: the computers that have it, the first first. */
   computers: readonly string[];
+  /** Used only from this computer, by the sessions that live on it (`plugin-place.ts`): `computers` is this one alone, wherever a session is attached. */
+  home?: true;
 }
+
+/** What another computer's call of a server that is used at home only is answered: that computer's session has its own. */
+export const usedAtHomeOnly = (server: string, self: string): string => `${server} on ${self} is used only by the bots and sessions that live there`;
 
 /** The fields a server's tools carry, as the prompt's list gave them. */
 export interface McpFields {
@@ -103,7 +116,7 @@ export interface McpResult {
 }
 
 /** Calls a tool of a server running on this computer (lanes B and D's MCP host). */
-export type McpCaller = (call: { server: string; tool: string; input: Record<string, unknown>; as: Caller; session: string; signal?: AbortSignal; sessionLevel?: Level; descriptionShown?: string; /** Who asks can be shown a tool's page (`mcp-apps/window-words.ts`). */ pages?: boolean }) => Promise<McpResult>;
+export type McpCaller = (call: { server: string; tool: string; input: Record<string, unknown>; as: Caller; session: string; /** The call's own id, as its card had it (`moss/fixed`). */ callId?: string; signal?: AbortSignal; sessionLevel?: Level; descriptionShown?: string; /** Who asks can be shown a tool's page (`mcp-apps/window-words.ts`). */ pages?: boolean }) => Promise<McpResult>;
 
 /** Each server's tools with the fields this placement gives them, and the names it used. */
 export function placementFields(server: McpServerPlacement, tools: readonly McpToolDef[]): { tools: McpToolDef[]; fields: McpFields } {
@@ -125,6 +138,8 @@ export function placementFields(server: McpServerPlacement, tools: readonly McpT
   return {
     fields: { saveTo: field },
     tools: tools.map((t) => {
+      // A plugin tool that says what a call would do, or is handed the session's files, stays with the session's environment: its own marks hold there alone.
+      if (t.cardLine !== undefined || t.inputFiles !== undefined || t.costs === true) return structuredClone(t);
       const s = structuredClone(t.inputSchema);
       s.properties = { ...(s.properties ?? {}), [field]: { type: "string", description: "A folder in the tree (home/<Environment>/…) for the files this returns; the environment that holds it makes the call." } };
       return { ...structuredClone(t), inputSchema: s };
@@ -144,10 +159,15 @@ export function parseMcpToolName(name: string): { server: string; tool: string }
 export const SAVED_FILE_EXT: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(FILE_EXT_BY_TYPE).map(([type, ext]) => [type, `.${ext}`]));
 
 /** A plain file name for a call's file: `<call id>-<n>[-<the resource's name>]<extension>`, each part from a safe set
- *  (letters, digits, `_` and `-`: no separator, no dot, so no leading dot and no extension of its own), bounded, and
- *  the extension by the declared MIME type only. */
+ *  (letters and digits of any language, `_` and `-`: no separator, no dot, so no leading dot and no extension of its own),
+ *  bounded, and the extension by the declared MIME type only. */
 export function savedFileName(callId: string, i: number, c: McpContent): string {
-  const safe = (s: string, n: number) => s.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, n);
+  // Bounded by its bytes: a letter can be three or four, and a disk takes 255 of them for a name.
+  const safe = (s: string, n: number) => {
+    let out = [...s.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}_-]/gu, "_")].slice(0, n).join("");
+    while (Buffer.byteLength(out) > n * 2) out = [...out].slice(0, -1).join("");
+    return out;
+  };
   const prefix = `${safe(callId, 80)}-${i}`;
   const link = c.type === "resource_link";
   const mime = c.type === "image" || link ? (c as { mimeType?: unknown }).mimeType : (c as { resource: { mimeType?: unknown } }).resource.mimeType;
@@ -166,6 +186,52 @@ export function savedFileName(callId: string, i: number, c: McpContent): string 
   const dot = base.lastIndexOf(".");
   base = safe(dot > 0 ? base.slice(0, dot) : base, 60);
   return `${prefix}${base ? `-${base}` : ""}${ext}`;
+}
+
+/** Pictures that are shown to the model and already saved: the savers below leave them as they are. */
+const shownOnly = new WeakSet<object>();
+
+/** A handed file its tool marked `moss/output` (a `host` server's alone: the caller's to hold to), moved into the session's outputs folder. The engine names it
+ *  and picks a free name there, so nothing is written over and no path comes from the plugin. A picture is shown to the model too, as `preview` makes it
+ *  small; the file stays whole. One that can't be put there is kept and said so, never removed (`held-files.ts`). Any other item is returned as it is. */
+export async function keepOutputFiles(result: McpResult, dir: { real: string; tree?: string }, o: { session: string; callId: string; preview(path: string): Promise<string | undefined>; kept?(path: string): void; put?: typeof putNew }): Promise<McpResult> {
+  const marked = (c: McpContent): boolean => handed.has(c) && (c as { _meta?: Record<string, unknown> })._meta?.["moss/output"] === true;
+  if (!(result.content ?? []).some(marked)) return result;
+  const out: McpContent[] = [];
+  let i = 0;
+  for (const c of result.content ?? []) {
+    if (!marked(c)) {
+      out.push(c);
+      continue;
+    }
+    const link = handed.get(c)!;
+    const name = savedFileName(o.callId, i++, c);
+    let at: string, said: string;
+    try {
+      const saved = await (o.put ?? putNew)(link.path, dir.real, name);
+      at = joinPath(dir.real, saved);
+      said = `Saved a file to ${dir.tree === undefined ? at : `${dir.tree.replace(/\/+$/, "")}/${saved}`}`;
+    } catch (e) {
+      at = await holdFile(link.path, o.session, name);
+      said = `A file was made but couldn't be put in the outputs folder: ${moveFailure(e)}. It is kept at ${at}, and is moved to the outputs folder once there is room. Don't make it again.`;
+    }
+    o.kept?.(at);
+    const small = /\.(png|jpe?g|webp|gif)$/i.test(at) ? await o.preview(at).catch(() => undefined) : undefined;
+    if (small !== undefined) {
+      const picture = { type: "image", data: small, mimeType: "image/jpeg" } as McpContent;
+      shownOnly.add(picture);
+      out.push(picture);
+    }
+    out.push({ type: "text", text: said });
+  }
+  return { ...result, content: out };
+}
+
+/** What a call made for a session that was deleted meanwhile: the files are removed, and the result says nothing of them. */
+export async function dropOutputFiles(result: McpResult): Promise<McpResult> {
+  const files = (result.content ?? []).filter((c) => handed.has(c));
+  await Promise.all(files.map((c) => unlink(handed.get(c)!.path).catch(() => {})));
+  return { ...result, content: (result.content ?? []).filter((c) => !handed.has(c)) };
 }
 
 /** The text that stands for a file link that was not taken. */
@@ -363,7 +429,7 @@ async function saveFilesInner(holder: LocalHolder, result: McpResult, folderOf: 
   // `inlineImages`: each picture also stays in the result as the picture (the model sees it, as a tool run with no node shows it),
   // within `INLINE_IMAGES_MAX_CHARS` in all.
   let inlineLeft = inlineImages ? INLINE_IMAGES_MAX_CHARS : 0;
-  const files = (result.content ?? []).filter((c) => c.type === "image" || handed.has(c) || (c.type === "resource" && (c as { resource?: { blob?: unknown; text?: unknown } }).resource !== undefined
+  const files = (result.content ?? []).filter((c) => (c.type === "image" && !shownOnly.has(c)) || handed.has(c) || (c.type === "resource" && (c as { resource?: { blob?: unknown; text?: unknown } }).resource !== undefined
     && ((c as { resource: { blob?: unknown; text?: unknown } }).resource.blob !== undefined || (c as { resource: { blob?: unknown; text?: unknown } }).resource.text !== undefined)));
   // The folder is named only when there is a file to save (a session's scratch folder may have no folder-tree name,
   // a MOSS home outside the user's home): a result of text alone never needs it.
@@ -412,6 +478,10 @@ async function saveFilesInner(holder: LocalHolder, result: McpResult, folderOf: 
     // A `file:` link nothing checked never goes on to the model.
     if (isFileLink(c)) {
       out.push(notSaved("this environment didn't take it from a plugin's own host half"));
+      continue;
+    }
+    if (shownOnly.has(c)) {
+      out.push(c);
       continue;
     }
     const file = c.type === "image" ? { data: (c as { data: string }).data, base64: true }
@@ -510,7 +580,11 @@ export class McpRouter {
     const self = this.#o.directory.self();
     if (placement.kind === "local") {
       if (placement.computers.length === 0) throw new ContractError("not_installed", `${server} isn't installed on any environment`);
-      if (ctx.at !== undefined) {
+      if (placement.home === true) {
+        // Used at home only: the session's own computer's copy, wherever it is attached and whatever an old call still names.
+        if (fields.computer) delete input[fields.computer];
+        target = placement.computers[0]!;
+      } else if (ctx.at !== undefined) {
         if (fields.computer) {
           const old = input[fields.computer];
           if (typeof old === "string" && old !== "") {
@@ -554,24 +628,26 @@ export class McpRouter {
     if (!c.online) throw new ContractError("computer_offline", `${c.name} is offline`, { computer: c.name });
     if (c.name === self) {
       const sessionLevel = ctx.sessionLevel;
-      const result = await this.#o.call({ server, tool, input, as: ctx.as, session: ctx.session, ...(ctx.signal ? { signal: ctx.signal } : {}), ...(sessionLevel === undefined ? {} : { sessionLevel }), ...(ctx.descriptionShown ? { descriptionShown: ctx.descriptionShown } : {}), ...(ctx.pages === true ? { pages: true } : {}) });
+      const result = await this.#o.call({ server, tool, input, as: ctx.as, session: ctx.session, callId: ctx.callId, ...(ctx.signal ? { signal: ctx.signal } : {}), ...(sessionLevel === undefined ? {} : { sessionLevel }), ...(ctx.descriptionShown ? { descriptionShown: ctx.descriptionShown } : {}), ...(ctx.pages === true ? { pages: true } : {}) });
       return { result: await saveFiles(this.#o.holder, result, () => saveTo ?? this.#o.scratch(ctx.session), ctx.callId, ctx.as, ctx.here, saveTo === undefined, undefined, { inlineImages: ctx.inlineImages === true }), computer: c.name };
     }
     // Another computer: `tool.run`, at this computer's level for it; it saves the files on its own disk.
     const device = this.#o.deviceOf(c.name);
     if (!device) throw new ContractError("computer_offline", `${c.name} can't be reached`, { computer: c.name });
-    const level = ctx.level ?? c.level;
+    const actor = actorField(ctx.as);
+    const level = ctx.level ?? targetLevel(c, actor.actor);
     // The folder rides under the tool's own field name (`saveTo`, or `mossSaveTo` when the tool has a `saveTo` of
     // its own), so the holder never takes a tool's own argument for it.
     const carried = { ...input, ...(saveTo && fields.saveTo ? { [fields.saveTo]: saveTo } : {}) };
     let off = () => {};
+    const open = this.#there.begin(`${device}\0${ctx.session}`);
     try {
       const link = await this.#o.transport.connect(device);
       if (ctx.signal?.aborted) throw new ContractError("cancelled", "the call was cancelled");
       // Ended here (the person's stop, the pause), it ends there too, as a command does.
       if (ctx.signal !== undefined) off = onAbort(ctx.signal, () => { void link.request("tool.cancel", { session: ctx.session, callId: ctx.callId, ...fenceParam(this.#o.fence) }).catch(() => {}); });
       const r = await withAnswer(ctx.answer ? undefined : this.#o.ask, askContextOf(ctx), (answer) => link.request<{ output: McpResult; isError: boolean }>("tool.run", {
-        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: mcpToolName(server, tool), input: carried, level, ...askedParam(this.#o.asked, ctx.as), ...fenceParam(this.#o.fence),
+        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: mcpToolName(server, tool), input: carried, level, ...actor, ...askedParam(this.#o.asked, ctx.as), ...fenceParam(this.#o.fence),
         // The pictures back as pictures (an older holder ignores it and answers saved-file lines, as before).
         ...(ctx.inlineImages === true ? { images: "inline" } : {}),
         // (An older one doesn't know the word: its server does the work itself, as before.)
@@ -583,8 +659,15 @@ export class McpRouter {
       throw offlineAs(c.name, e);
     } finally {
       off();
+      open.over();
     }
   }
+
+  /** The calls of this environment's sessions that run on another one now. */
+  readonly #there = new OpenCalls();
+  /** A card raised here for what a session's call does on `device` (`approvals/app-access-link.ts`), until what this gives is called: the call
+   *  waits for the person, not for time. */
+  cardFor(device: string, session: string): () => void { return this.#there.hold(`${device}\0${session}`); }
 
   /** The holder's side of another computer's MCP call (`tool.run` with an `mcp__` tool, already judged): runs it on
    *  this computer's host and saves its files here, in `saveTo` or the session's scratch folder. */
@@ -594,6 +677,7 @@ export class McpRouter {
     const placement = this.#o.placement(name.server, name.tool);
     const self = this.#o.directory.self();
     if (!placement || (placement.kind === "local" && !placement.computers.includes(self))) throw new ContractError("not_installed", `${name.server} isn't on ${self}`);
+    if (placement.home === true) throw new ContractError("not_installed", usedAtHomeOnly(name.server, self));
     const input = { ...((p.input ?? {}) as Record<string, unknown>) };
     // The folder, under the tool's own field name (its fields here, as the caller's router read them there).
     const field = placement.kind === "remote" ? this.#o.fields(name.server, p.session, name.tool).saveTo : undefined;

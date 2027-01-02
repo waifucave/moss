@@ -21,7 +21,7 @@ export interface EvidenceLine {
 }
 
 export const EVIDENCE_LINES: readonly EvidenceLine[] = [
-  { for: "a layer's connection to the core, and its closing", re: /^layers: \S+'s layer (?:connected to the core|connection closed)/, example: "layers: moss/island's layer connected to the core" },
+  { for: "a layer's connection to the core, and its closing", re: /^layers: \S+'s layer (?:connected to the core|connection closed)/, example: "layers: moss/pill's layer connected to the core" },
   { for: "a layer's connection closing when it no longer shows UI", re: /^layers: \S+'s layer connection closed/, example: "layers: acc-extra's layer connection closed (it no longer shows UI)" },
   { for: "a document loading again for a layer", re: /^layers: \S+(?: \(\S+\))? loads again/, example: "layers: doc_1 loads again to frame a layer installed after it was served" },
   { for: "a document load refused", re: /^layers: .*refused (?:a document load|a load of an address it replaced)/, example: "layers: m1 (acc-office): refused a document load (an address no mount holds; a fresh address went less than a second ago)" },
@@ -36,7 +36,7 @@ export const EVIDENCE_LINES: readonly EvidenceLine[] = [
   { for: "a surface put away, summoned or shown again", re: /^surface: \S+ /, example: "surface: moss/pill put away from the tray" },
   { for: "an answer to a sealed card, accepted or refused", re: /^sealed: answer (?:accepted|refused)/, example: "sealed: answer accepted for card_abc123" },
   { for: "a part's approve on a card with boxes opening MOSS Code's own card", re: /^sealed: review opened for \S+/, example: "sealed: review opened for card_abc123" },
-  { for: "a button press delivered before its frame closed", re: /^sealed: press on \S+ button:/, example: "sealed: press on card_abc123 button:approve in moss/island#island: received" },
+  { for: "a button press delivered before its frame closed", re: /^sealed: press on \S+ button:/, example: "sealed: press on card_abc123 button:approve in the main window: received" },
   { for: "a card's button showing, or covered", re: /^sealed: \S+ button:\S+ (?:not )?visible in /, example: "sealed: card_abc123 button:approve not visible in the main window" },
   { for: "a sealed press's fresh visibility report", re: /^sealed: press on \S+ .*: fresh report /, example: "sealed: press on card_abc123 approve in window 1: fresh report uncovered after 120 ms" },
   { for: "a plugin's command key ran, held, repeated, or the commands' keys bound", re: /^keys: /, example: "keys: acc.ping ran from its key" },
@@ -47,7 +47,7 @@ export const EVIDENCE_LINES: readonly EvidenceLine[] = [
   { for: "a plugin's background part started or stopped", re: /^background: \S+#\S+ (?:started|stopped)/, example: "background: acc-sound#ticker started" },
   { for: "sound muted, or not", re: /^audio: /, example: "audio: muted (a headless run or a test build)" },
   { for: "a notification the headless app did not show, and its closing", re: /^notify: /, example: "notify: a headless run shows no notification (acc-1)" },
-  { for: "a card's placement by the router", re: /^router: \S+ placed /, example: "router: card_abc123 placed island" },
+  { for: "a card's placement by the router", re: /^router: \S+ placed /, example: "router: card_abc123 placed strip (code main)" },
   { for: "the browser panel's frame and the host's tab shown", re: /^browser: (?:view \S+ (?:has a place in the window|shows the host's tab \S+)|the panel drew the host's tab \()/, example: "browser: view browser shows the host's tab tab_1" },
   { for: "the browser panel's viewport drawing", re: /^browser: the panel drew the host's tab \(/, example: "browser: the panel drew the host's tab (800x600)" },
   { for: "the answer key's registering", re: /^answer key: (?:registered|waiting|trying again|not registered)/, example: "answer key: registered (staged)" },

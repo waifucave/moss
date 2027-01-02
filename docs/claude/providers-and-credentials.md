@@ -12,6 +12,22 @@
 - With no provider at all, MOSS can answer with a small model of its own ([local-model.md](../local-model.md)).
 - MOSS's own coding agent and the bots take their credentials the same way as the sessions below. Another maker's agent uses that program's own sign-in, which MOSS never reads.
 
+## A conversation over one WebSocket
+
+- Four providers take the Responses API's WebSocket mode, by their catalog row (`websocket: "responses"`): `openai`, `xai`, `codex-oauth`, `azure-openai`. The runtime's adapter runs it (`responses-websocket.ts` in clover-sdk) and falls back to ordinary requests by itself.
+- **OpenAI and xAI** run in the session's own thread, on that thread's `WebSocket`. **Codex and Azure** run in their plugin, on the core's `net.socket`: `plugin-host/socket-daemon.ts` with `MODEL_SOCKET_LIMITS` (`socket-wire.ts`), which any plugin with a `models` entry gets. A refusal of MOSS's own carries status 403, which the adapter counts for that one turn alone; any other refusal counts against the provider.
+- **The switch** is the plugin setting `websocket` (`runtime-sdk/model-plugins/websocket-switch.ts`), generated into the manifest of each provider that takes the mode. A code plugin reads it for each turn (`overWebSocket`, `packages/plugin-sdk/src/api/model-socket.ts`). For the other two the sessions' catalog leaves the mode out, and with it `continuity`, without which the catalog is refused whole.
+- **The log** has one line for each change of a conversation, `[models] <provider>: conversation <id> goes over its WebSocket` or `goes as ordinary requests: <why>` (`turn-ways.ts`; from a session's thread, `turn-way-thread.ts`).
+- **A replaced key.** An open connection keeps the key it opened with. When the person replaces or removes a key, or signs in or out, that provider's connections close: the idle ones at once, a busy one after its answer (`model-plugins/key-replaced.ts`, which hears the key doors and the stores' writes, a key synced from another computer among them; `keyReplaced` on the plugin host and on the embedded host). A sign-in's own renewal leaves them open.
+- After the computer slept, a model's connection is not written to: the core (or the thread) ends it, and the next turn opens another.
+- A lost line keeps that one conversation on ordinary requests for a minute, then twice as long each time in a row, up to a quarter of an hour (the runtime's rule since 0.0.168). A provider that refuses the WebSocket twice in a row is left alone for an hour.
+
+## An address that takes a label from a setting
+
+- A `network:${setting:resource}…` entry of MOSS's own model plugins is filled with what the person typed (`model-plugins/setting-hosts.ts`), read at each call, and then allows that one host, in the router's gate and in the keyed fetch and socket behind it. An empty or malformed value allows nothing, and the refusal names the field. Another plugin's entry of this kind is never filled.
+- Only a plugin with host code asks through that gate (Azure OpenAI). Claude on Azure, Alibaba US, Snowflake Cortex and Cloudflare Workers AI have none: a session's own thread asks them, at the address `tenant.ts` makes of the same settings.
+- **No model is listed that nobody could use:** `canBeHad` (`keychain.ts`) asks whether a provider takes no key or has a place its key or sign-in is counted from, and `models.list` leaves out the others: `azure-ai`, `oci`, and Gemini on Google Cloud (`vertex`), which has no field for its project and place.
+
 ## Inventory (`packages/core/src/runtime-sdk/keychain.ts`)
 
 - `credentialInventory()` is DERIVED from the pinned catalog: every provider with `api-key` in `authKinds`, `risk.class` not `blocked`, no `requiresUserEndpoint` gets slot `<providerId>:default`. Four pinned rows first — `openai`, `codex-oauth`, `anthropic` (`anthropic:default`), `console` (`anthropic:console`); the order never selects a provider (it orders `credential.list` rows; the head is pinned by `keychain.test.ts`).

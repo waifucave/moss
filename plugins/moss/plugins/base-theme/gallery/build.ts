@@ -2,7 +2,7 @@
 // import of React, three and three-vrm resolves from this folder's node_modules, so the parts' sources
 // (each with its own dev install) share one copy in the bundle.
 
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { BunPlugin } from "bun";
 
@@ -57,6 +57,9 @@ for (const [from, to] of assets) {
   }
 }
 
+// The SDK's menu, as the app's window has it (the screen view's choice of sound).
+const menu = readFileSync(join(plugins, "..", "packages/plugin-sdk/src/ui/choice-menu/choice-menu.css"), "utf8");
+
 writeFileSync(
   join(dist, "index.html"),
   `<!doctype html>
@@ -65,6 +68,7 @@ writeFileSync(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MOSS lane G gallery</title>
+<style>${menu}</style>
 <style>
   html, body { margin: 0; background: #E9E9EE; color: #1C1B22; font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; }
   body:not([data-bare]) { padding: 24px 32px 64px; }

@@ -26,8 +26,8 @@ import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { followTerminal } from "@waifucave/moss-plugin-sdk/terminal-screen";
 import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
-import { failureEndWhenIdle, PRIVATE_HELP, PRIVATE_LINE } from "@waifucave/moss-plugin-sdk/session-words";
-import { botFaceLook, HelpMark, Spot, SpotHints, useApprovals, useBackendNames, useCore, useDrawing, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { failureEndWhenIdle, privateHelp, privateLine } from "@waifucave/moss-plugin-sdk/session-words";
+import { copyText, saidWords, botFaceLook, HelpMark, Spot, SpotHints, useApprovals, useBackendNames, useCore, useDrawing, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
@@ -36,6 +36,7 @@ import { ReplyLibrary } from "./openui/Block";
 import { library } from "./openui/library";
 import { codeLibrary } from "./openui/code/library";
 import { TurnLiveContext } from "./openui/press";
+import { SpeechTurns } from "./openui/block-context";
 import { SettingsFeed, type Feed, type LiveLookup, type Snapshot } from "./openui/code/connected";
 import { liveKindOfSecret } from "../src/live";
 import type { MemberLive, MessageSpotProps } from "./context";
@@ -192,7 +193,7 @@ export function pressRefusal(err: unknown): string {
   const text = err instanceof Error ? err.message : "";
   const at = text.indexOf(ENGINE_SAID);
   const said = at < 0 ? "" : text.slice(at + ENGINE_SAID.length).trim();
-  if (said !== "") return `${/[.!?…]$/.test(said) ? said : `${said}.`} ${PRESS_REFUSED.again}`;
+  if (said !== "") return `${saidWords(/[.!?…]$/.test(said) ? said : `${said}.`)} ${PRESS_REFUSED.again}`;
   return /isn't running/.test(text) ? PRESS_REFUSED.stopped : /key press or click/.test(text) ? PRESS_REFUSED.gesture : PRESS_REFUSED.other;
 }
 
@@ -201,7 +202,7 @@ export function sendOnRefusal(err: unknown): string {
   const text = err instanceof Error ? err.message : "";
   const at = text.indexOf(ENGINE_SAID);
   const said = at < 0 ? "" : text.slice(at + ENGINE_SAID.length).trim();
-  return said !== "" ? said : windowText("moss.conversation.dynamic.repeat");
+  return said !== "" ? saidWords(said) : windowText("moss.conversation.dynamic.repeat");
 }
 
 /** The commands of replies the person ran, whose terminals are there. */
@@ -211,7 +212,8 @@ const ranOf = (s: Pick<SessionView, "terminals">): RanLine[] => (s.terminals ?? 
 function pinRefusal(err: unknown): string {
   const text = err instanceof Error ? err.message : "";
   const at = text.indexOf(ENGINE_SAID);
-  return (at < 0 ? text.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:Error|LayerError|ContractError):\s*/, "") : text.slice(at + ENGINE_SAID.length)).trim() || S.actionFailed;
+  const said = (at < 0 ? text.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:Error|LayerError|ContractError):\s*/, "") : text.slice(at + ENGINE_SAID.length)).trim();
+  return said === "" ? S.actionFailed : saidWords(said);
 }
 
 interface NamedFile { exists?: boolean; size?: number; why?: string; on?: string; state?: "away" | "deleted" }
@@ -240,7 +242,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
       if ("path" in name) return { exists: false };
       throw err;
     });
-    if (got.why !== undefined) setPressNotice(got.why);
+    if (got.why !== undefined) setPressNotice(saidWords(got.why));
     else if ("path" in name && got.exists === false) setPressNotice(S.fileGone);
     return got;
   }, [core, props.session]);
@@ -266,14 +268,14 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
   // view says it; an archived one's can't be told, so its spots need both reads.
   /** The level the session goes on with once its plan is started; undefined: it doesn't plan. */
   const [planThen, setPlanThen] = useState<string | undefined>(undefined);
-  const [input, setInput] = useState<Pick<SessionView, "id" | "inputQuestion" | "needsYou">>();
-  const [kindOf, setKindOf] = useState<{ session: string; kind: string; computer?: string; /** Only listed here (`SessionView.listed`). */ listed?: boolean } | undefined>(undefined);
+  const [input, setInput] = useState<Pick<SessionView, "id" | "inputQuestion" | "needsYou" | "closing">>();
+  const [kindOf, setKindOf] = useState<{ session: string; kind: string; backend?: string; computer?: string; /** Only listed here (`SessionView.listed`). */ listed?: boolean } | undefined>(undefined);
   useEffect(() => {
     if (archived) return;
     let live = true;
     conv?.get?.(props.session).then((v) => {
       if (!live) return;
-      setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }), listed: v.listed === true });
+      setKindOf({ session: props.session, kind: String(v.kind), ...(typeof v.backend === "string" ? { backend: v.backend } : {}), ...(v.computer === undefined ? {} : { computer: v.computer }), listed: v.listed === true });
       setPlanThen(v.planning?.then);
       setInput(v);
       setChosen({ session: props.session, view: viewOf(v), ...(v.chat !== undefined ? { chat: true } : {}), ...(v.private === true ? { private: true } : {}) });
@@ -562,7 +564,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
   }), [events, cardEvents, names, nameOf, props.sessionKind, shownKind, archived]);
   // An open plan or question can predate the first page. Only a press reads further back for it.
   const [seeking, setSeeking] = useState<string>();
-  const missingCard = input?.id === props.session && (input.needsYou?.questions ?? 0) > 0 && !items.some((i) => i.kind === "question" && i.state === "pending");
+  const missingCard = input?.id === props.session && (input.needsYou?.questions ?? 0) > (input.closing?.ask === undefined ? 0 : 1) && !items.some((i) => i.kind === "question" && i.state === "pending");
   useEffect(() => {
     if (!seeking) return;
     if (seeking === props.session && missingCard && hasEarlier && !earlierFailed) { void loadEarlier(); return; }
@@ -671,10 +673,11 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
   return (
     <SpotHints.Provider value={hints}>
      <ReplyLibrary.Provider value={shownKind === "coding" ? codeLibrary : library}>
+     <SpeechTurns.Provider value={api.turns}>
      <SettingsFeed.Provider value={liveFeeds}>
      <TurnLiveContext.Provider value={turn?.running === true}>
       <div ref={frame} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
-      {isPrivate && <div className="cl-conv__notice cl-conv__private"><p>{PRIVATE_LINE}<HelpMark text={PRIVATE_HELP} /></p></div>}
+      {isPrivate && <div className="cl-conv__notice cl-conv__private"><p>{privateLine()}<HelpMark text={privateHelp()} /></p></div>}
       <ConversationView
         bot={props.bot}
         waitingStatus={props.waitingStatus === true}
@@ -723,6 +726,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
         renderToolResult={(call, standard): ReactNode => (
           <Inner name="tool.result" spotKey={call.name} props={{ ...at, tool: call.name, item: call, ctx: {} }} fallback={standard} />
         )}
+        {...(archived ? {} : { end: <Inner name="conversation.end" props={{ session: props.session, ...(kindOf?.session === props.session && nameOf(kindOf.backend) !== undefined ? { agent: nameOf(kindOf.backend)! } : {}) }} /> })}
         renderMessageExtra={(item) => <Inner name="conversation.message.extra" props={{ ...at, item, ctx: {} }} />}
         extraInline={extraInline}
         onAnswerQuestion={archived ? undefined : (callId: string, answer: QuestionAnswer) => api.conversation?.answer?.(props.session, callId, answer.answers)}
@@ -738,10 +742,10 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
         {...(archived || props.onBranch === undefined ? {} : { onBranch: props.onBranch, ...(props.branchFrom === undefined ? {} : { branchFrom: props.branchFrom }) })}
         {...(pinnable && pins?.session === props.session ? {
           pinned: pins.seqs,
-          onPin: (seq: number, on: boolean) => core.call("session.pin", { id: props.session, seq, on }).then(() => setPins((was) => {
+          onPin: (which: number | readonly number[], on: boolean) => core.call("session.pin", { id: props.session, ...(typeof which === "number" ? { seq: which } : { seqs: which }), on } as never).then(() => setPins((was) => {
             if (was?.session !== props.session) return was;
             const seqs = new Set(was.seqs);
-            if (on) seqs.add(seq); else seqs.delete(seq);
+            for (const seq of typeof which === "number" ? [which] : which) if (on) seqs.add(seq); else seqs.delete(seq);
             return { session: was.session, seqs };
           }), (err: unknown) => { throw new Error(pinRefusal(err)); }),
         } : {})}
@@ -771,7 +775,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
         {...(props.onReplyFile !== undefined || archived || core === undefined
           ? (props.onReplyFile !== undefined ? { onReplyFile: props.onReplyFile } : {})
           : { onReplyFile: openReplyFile })}
-        onCopy={(text) => void navigator.clipboard?.writeText(text)}
+        onCopy={copyText}
         {...(messageActions.length > 0 && core !== undefined ? { messageActions, onMessageAction: runAction } : {})}
         // Try again on a failed turn: the app's own door checks the session's log and sends the user's own words again.
         onTryAgain={archived || !core ? undefined : (action) => action === "shorten"
@@ -802,6 +806,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
       </div>
      </TurnLiveContext.Provider>
      </SettingsFeed.Provider>
+     </SpeechTurns.Provider>
      </ReplyLibrary.Provider>
     </SpotHints.Provider>
   );

@@ -45,7 +45,7 @@ describe("Read on another environment", () => {
     writeFileSync(join(laptop.home, "w", "bin.dat"), bytes);
     const r = await studio.node.tools.run("Read", { file_path: "home/Laptop1/w/bin.dat" }, ctx);
     expect(r.isError).toBe(true);
-    expect((r.output as { message: string }).message).toBe("home/Laptop1/w/bin.dat is not a text file (4096 bytes). To copy it to another computer use Bash: cp home/Laptop1/w/bin.dat home/<Environment>/…");
+    expect((r.output as { message: string }).message).toBe("home/Laptop1/w/bin.dat is not a text file (4096 bytes). To copy it to another environment, use Bash: cp home/Laptop1/w/bin.dat home/<Environment>/…");
     const e = await studio.node.tools.run("Edit", { file_path: "home/Laptop1/w/bin.dat", old_string: "a", new_string: "b" }, { ...ctx, callId: "c2" });
     expect(e.isError).toBe(true);
     expect(new Uint8Array(readFileSync(join(laptop.home, "w", "bin.dat")))).toEqual(bytes);
@@ -130,7 +130,7 @@ describe("Read on another environment", () => {
     expect(big.isError).toBe(true);
     expect(String(big.output)).toContain("-character limit per read -- reduce limit and retry");
     const one = String((await studio.node.tools.run("Read", { file_path: "home/Laptop1/oneline.txt" }, { ...ctx, callId: "c3" })).output);
-    expect(one).toContain("…[line truncated]");
+    expect(one).toContain("y [line truncated]");
     expect(one).toEndWith("\n[500 characters omitted beyond column 2000. Split long lines in a copy before reading it.]");
   });
 

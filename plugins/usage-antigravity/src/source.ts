@@ -23,9 +23,11 @@ const stateOf = (v: unknown): PlanState => {
   return s;
 };
 
-/** `agy --version`'s first line: what tells a changed binary from the one that was latched. "" when it says nothing. */
-async function versionOf(outside: Outside): Promise<string> {
+/** `agy --version`'s first line: what tells a changed binary from the one that was latched. "" when it says nothing, undefined when
+ *  it wasn't started (macOS still has to ask the person about it). */
+async function versionOf(outside: Outside): Promise<string | undefined> {
   const r = await runOutside(outside, "agy", ["--version"], { timeoutMs: 8_000 });
+  if (r.kind === "not-opened") return undefined;
   return r.kind === "exited" ? (r.stdout.split("\n")[0] ?? "").trim().slice(0, 80) : "";
 }
 
@@ -41,14 +43,17 @@ export async function plan(args: UsagePlanArgs, ctx: Pick<HandlerContext, "api">
     return { failure: "backoff", retryAfterMs: backoffMs - (args.now - state.timedOutAt) };
   }
   if (state.latched !== undefined) {
-    if (state.latched.version === (await versionOf(outside))) return { failure: "latched" };
+    const version = await versionOf(outside);
+    if (version === undefined) return { failure: "not-opened" };
+    if (state.latched.version === version) return { failure: "latched" };
     delete state.latched;
   }
   const r = await antigravityPlanFromCli(outside, { now: () => args.now, ...(o.timeoutMs === undefined ? {} : { timeoutMs: o.timeoutMs }) });
   if (r.failure === "not-installed") return { notInstalled: true };
+  if (r.failure === "not-opened") return { failure: "not-opened" };
   let retryAfterMs: number | undefined;
   if (r.failure === "guard") {
-    state.latched = { version: await versionOf(outside), reason: r.failure };
+    state.latched = { version: (await versionOf(outside)) ?? "", reason: r.failure };
     log.push("agy /usage did not come back as the read-only command; not asked again until Antigravity changes");
   } else if (r.failure === "timeout") {
     state.timedOutAt = args.now;

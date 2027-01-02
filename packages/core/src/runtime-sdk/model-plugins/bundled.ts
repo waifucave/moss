@@ -19,7 +19,7 @@
 // Their `host/` folders are hand-written; the generator writes and checks only `moss.json` and `catalog.json`.
 //
 // WHAT A PLUGIN ADDS ITSELF (`moss.own.json`): a folder may hold a hand-written file with more than the catalog knows: its `description`, `engines`, a `host`,
-// more `capabilities`, and entries for other points beside its `models` (OpenAI's, Google's, xAI's and OpenRouter's fill another plugin's point with the key
+// more `capabilities`, and entries for other points beside its `models` (OpenAI's, Google's, xAI's, OpenRouter's, StepFun's, Zhipu's, Alibaba Cloud's, Azure OpenAI's and Google Vertex AI's fill another plugin's point with the key
 // their models use). The generator merges it into `moss.json` and knows nothing of what it says. The models of an endpoint provider go on running on the
 // core's generic adapter whatever it adds, and stay when the other point isn't there (an entry whose point is missing waits alone).
 //
@@ -37,6 +37,9 @@ export const BUNDLED_CHILDREN_DIR = join(import.meta.dir, "..", "..", "..", ".."
 
 /** The folder (and child id) of a provider's plugin: `model-<provider>`. */
 export function modelPluginFolder(providerId: string): string {
+  // This child would otherwise be 41 characters. Keep its catalogue and
+  // credential identifiers intact and shorten only the folder name.
+  if (providerId === "tencent-tokenhub-intlsite-anthropic") return "model-tencent-intlsite-anthropic";
   return `model-${providerId}`;
 }
 
@@ -83,7 +86,7 @@ export const VERTEX_LOCATIONS: readonly string[] = [
 /** The seven providers whose adapter is their own, by provider id. */
 export const CODE_PLUGINS: Readonly<Record<string, CodePluginTemplate>> = {
   "azure-openai": {
-    capabilities: ["network:*.openai.azure.com", "network:*.cognitiveservices.azure.com"],
+    capabilities: ["network:${setting:resource}.openai.azure.com", "network:*.openai.azure.com", "network:*.cognitiveservices.azure.com"],
     auth: [{ method: "api-key", secret: API_KEY_SECRET, help: keyHelp("Azure OpenAI"), placement: { header: "api-key" } }],
   },
   google: {
@@ -126,7 +129,10 @@ export const CODE_PLUGINS: Readonly<Record<string, CodePluginTemplate>> = {
 };
 
 /** Messages hosts that document Bearer for a model API key, as the runtime's adapter sends it there. */
-const BEARER_MESSAGES: ReadonlySet<string> = new Set(["meta-anthropic", "zai-anthropic", "zai-coding-anthropic"]);
+const BEARER_MESSAGES: ReadonlySet<string> = new Set([
+  "meta-anthropic", "zai-anthropic", "zai-coding-anthropic", "moonshot-anthropic", "moonshot-cn-anthropic",
+  "xiaomi-anthropic", "xiaomi-token-plan-anthropic", "xiaomi-token-plan-cn-anthropic", "xiaomi-token-plan-eu-anthropic",
+]);
 
 /** The header each generic protocol's adapter puts an API key in: Bearer for the OpenAI shapes and the hosts above (the
  *  default, left unsaid), `x-api-key` for Messages. */

@@ -14,6 +14,7 @@ import { runLaterByName } from "../fence/sandbox-settings";
 import { secretPlaceOf, secretPlacesUnder } from "../fence/secret-reads";
 import { personReadDenied, personReadDeniedForGrant, type PersonReadRules } from "../fence/person-reads";
 import { namesNetworkPath } from "./bot-check";
+import { plainOpenUrls } from "../agent/reviewer";
 import { harmlessPowerShell } from "./harmless-powershell";
 
 export interface HarmlessScope {
@@ -190,6 +191,27 @@ const GH: Readonly<Record<string, ReadonlySet<string>>> = {
   search: words("repos issues prs code commits"), auth: words("status"), label: words("list"), gist: words("list view"),
 };
 
+/** macOS's own programs that only look, whatever they are given. */
+const MAC_LOOKS = words("ioreg system_profiler mdfind mdls vm_stat afinfo");
+/** And those that look in one mode and change something in another: whether these words are the looking one. */
+const MAC_MODES: Readonly<Record<string, (t: readonly string[]) => boolean>> = {
+  pmset: (t) => t[0] === "-g" && t.length <= 2 && (t[1] === undefined || /^(?:batt|ps|therm|custom|log|adapter|assertions|sched|cap|stats|systemstate|live|everything)$/.test(t[1])),
+  sysctl: (t) => t.length > 0 && t.every((x) => /^-[nah]+$/.test(x) || /^[a-z][A-Za-z0-9_.]*$/.test(x)),
+  log: (t) => t[0] === "show" || t[0] === "stats",
+  plutil: (t) => t[0] === "-p" || t[0] === "-lint",
+  fdesetup: (t) => t.length === 1 && (t[0] === "status" || t[0] === "isactive"),
+  csrutil: (t) => t.length === 1 && t[0] === "status",
+  top: (t) => t.includes("-l"),
+  diskutil: (t) => t[0] === "list" || t[0] === "info",
+  networksetup: (t) => /^-(?:list|get)/.test(t[0] ?? ""),
+  tmutil: (t) => t.length === 1 && /^(?:status|latestbackup|listbackups|destinationinfo)$/.test(t[0]!),
+  sips: (t) => /^(?:-g|--getProperty)$/.test(t[0] ?? "") && !t.some((x) => /^(?:-[szrcpeidxXEMo]|--(?!getProperty))/.test(x)),
+};
+/** ffmpeg's options that take no word behind them, and those that take one; any other isn't read here. */
+const FF_ALONE = words("-y -n -hide_banner -nostdin -an -vn -sn -dn -shortest -stats -nostats");
+const FF_VALUE = /^-(?:loglevel|v|ss|t|to|vf|af|filter:[va]|filter_complex|lavfi|(?:frames|q|b|c|codec|r|crf|qscale)(?::[va](?::\d+)?)?|vframes|pix_fmt|s|ar|ac|preset|map|update|start_number|vsync|fps_mode|threads|movflags|f)$/;
+const FF_FORMAT = /^(?:image2|mp4|mov|matroska|webm|gif|mp3|wav|flac|ogg|null)$/;
+
 /** Whether git's subcommand with these words only looks. */
 export function gitReads(sub: string, t: readonly string[]): boolean {
   if (t.some((x) => GIT_OPTION.test(x))) return false;
@@ -291,7 +313,7 @@ class Judge {
       // It fills a name, as a loop does; one a program reads can change what it does.
       case "read": return texts.every((t) => t === "" || !/^[A-Z][A-Z0-9_]*$/.test(t));
       case "export": return args.every((a) => ENV_OK.test(a.text.split("=")[0]!));
-      case "time": case "nohup": case "command": case "nice": return args.length > 0 && !texts[0]!.startsWith("-") && this.#command(args);
+      case "time": case "nohup": case "command": case "nice": return args.length > 0 && (name === "command" && /^-[vV]$/.test(texts[0]!) || !texts[0]!.startsWith("-") && this.#command(args));
       case "timeout": return args.length > 1 && /^\d+[smh]?$/.test(texts[0]!) && this.#command(args.slice(1));
       case "env": {
         const rest = args.findIndex((a) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(a.text));
@@ -309,7 +331,8 @@ class Judge {
       case "git": return this.#git(args);
       case "gh": return this.#gh(args);
       case "curl": return this.#curl(args);
-      case "mkdir": case "touch": return args.filter((a) => !a.text.startsWith("-")).every((a) => this.#writes(a));
+      case "mkdir": return args.filter((a) => !a.text.startsWith("-")).every((a) => this.#writes(a) || this.#plainFolder(a));
+      case "touch": return args.filter((a) => !a.text.startsWith("-")).every((a) => this.#writes(a));
       case "tee": return args.filter((a) => a.text !== "-a").every((a) => this.#writes(a));
       case "cp": { const to = args.filter((a) => !a.text.startsWith("-")); return to.length > 1 && !texts.some((t) => /^(?:-t|--target)/.test(t)) && (this.#writes(to.at(-1)!) || this.#root(to.at(-1)!)); }
       case "mv": { const all = args.filter((a) => !a.text.startsWith("-")); return all.length > 1 && !texts.some((t) => /^(?:-t|--target)/.test(t)) && all.slice(0, -1).every((a) => this.#writes(a)) && (this.#writes(all.at(-1)!) || this.#root(all.at(-1)!)); }
@@ -328,12 +351,52 @@ class Judge {
       case "dotnet": return this.#working() && DOTNET.has(texts[0] ?? "");
       case "mvn": case "mvnw": return this.#working() && args.every((a) => a.text.startsWith("-") || /^(?:clean|compile|test|test-compile|package|verify|validate|dependency:tree)$/.test(a.text));
       case "gradle": case "gradlew": case "make": case "gmake": case "just": case "rake": return this.#working() && args.every((a) => !a.dynamic && !SHIPS.test(a.text) && !/(?:^|:)install/i.test(a.text)) && !texts.some((t) => /^(?:-f|-C|--file|--directory|-I|--init-script|SHELL=)/.test(t));
+      case "pgrep": return this.o.os !== "windows";
+      case "getconf": return this.o.os !== "windows";
+      case "brew": return /^(?:list|ls|info|search|outdated|deps|uses|leaves|config|--prefix)$/.test(texts[0] ?? "") && !args[0]!.dynamic;
+      case "ffprobe": return !texts.some((t) => /^(?:-o|-report)$/.test(t) || /^[a-z][a-z0-9+.-]*:/i.test(t));
+      case "ffmpeg": return this.#ffmpeg(args);
       case "next": case "nuxt": case "astro": return this.#working() && /^(?:dev|build|lint|start|info|check|preview)$/.test(texts[0] ?? "");
+    }
+    if (this.o.os === "macos") {
+      if (MAC_LOOKS.has(name)) return true;
+      // (A word made at run time may be the one that changes something.)
+      if (Object.hasOwn(MAC_MODES, name)) return !args.some((a) => a.dynamic || a.glob) && MAC_MODES[name]!(texts);
+      // An app brought to the front or started, as the person would: with no file, no address and no setting of its own.
+      if (name === "open") return !args.some((a) => a.dynamic || a.glob || /'|~HOME~/.test(a.text)) && plainOpenUrls(["open", ...texts.map((t) => `'${t}'`)].join(" "))?.length === 0;
     }
     if (TOOLS.has(name)) return this.#working() && this.#tool(args);
     if (LOOKS.has(name)) return true;
     // The runtime's own rule for what only reads knows more commands than are listed here.
     return !ws.some((w) => w.dynamic) && isReadOnlyShellCommand(ws.map((w) => `'${w.text.replaceAll("~HOME~", this.#home).replaceAll("'", `'\\''`)}'`).join(" "));
+  }
+
+  /** A new folder among the person's ordinary ones: it changes nothing that is there. */
+  #plainFolder(w: Word): boolean {
+    const p = this.#path(w), rel = p === undefined || w.glob ? ".." : relative(this.#home, p);
+    return rel !== "" && !isAbsolute(rel) && !/^Library(?:$|[\\/])/.test(rel) && !rel.split(/[\\/]/).some((x) => x.startsWith("."));
+  }
+  /** Pictures and sound made from files, written into the session's folders: each word that is neither an option nor an option's is a file it writes. */
+  #ffmpeg(args: Word[]): boolean {
+    let made = 0;
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i]!;
+      if (!a.text.startsWith("-")) {
+        if (/^[a-z][a-z0-9+.-]*:/i.test(a.text) || !this.#writes(a)) return false;
+        made++;
+        continue;
+      }
+      if (a.dynamic) return false;
+      if (FF_ALONE.has(a.text)) continue;
+      const value = args[++i];
+      if (value === undefined) return false;
+      // (Several files for one input: the second would be one it writes over.)
+      if (a.text === "-i") { if (/^[a-z][a-z0-9+.-]*:/i.test(value.text) || value.text === "-") return false; continue; }
+      if (!FF_VALUE.test(a.text) || a.text === "-f" && !FF_FORMAT.test(value.text)) return false;
+      // A filter can read and write files of its own.
+      if (/^-(?:vf|af|filter|lavfi)/.test(a.text) && (value.dynamic || /file|movie|cmd|zmq|ladspa|lv2|frei0r|model/i.test(value.text))) return false;
+    }
+    return made > 0;
   }
 
   /** The folder a session works in itself, as where something is put. */
@@ -351,7 +414,7 @@ class Judge {
     if (args.some((a) => /^(?:-f|--file|-e|--expression)/.test(a.text)) || rest.length === 0) return false;
     const script = rest[0]!;
     rest = rest.slice(1);
-    if (script.dynamic || !script.text.split(";").every((s) => /^\s*(?:[0-9$,\s]*|\/[^/]*\/(?:,\/[^/]*\/)?)?(?:[pdq=]|s([/|#,])(?:(?!\1).)*\1(?:(?!\1).)*\1[gpI0-9]*)\s*$/.test(s))) return false;
+    if (script.dynamic || !script.text.split(";").every((s) => /^\s*(?:[0-9$,\s]*|\/[^/]*\/(?:,(?:\/[^/]*\/|\+?\d+))?)?(?:[pdq=]|s([/|#,])(?:(?!\1).)*\1(?:(?!\1).)*\1[gpI0-9]*)\s*$/.test(s))) return false;
     return !inPlace || (rest.length > 0 && rest.every((a) => this.#writes(a)));
   }
 

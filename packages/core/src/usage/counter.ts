@@ -4,7 +4,7 @@
 // Where the numbers come from, in order:
 // 1. A `turn_usage` event the runtime records in the turn (lane A's embedded runtime, one per model per turn):
 //    `{ type: "turn_usage", model, provider?, inputTokens, outputTokens, cacheReadTokens?, cacheWriteTokens?,
-//    costUsd? }`. `inputTokens` leaves out cache reads and writes, which have their own counts, as the inherited usage
+//    costUsd?, reportedUsd? }`. `inputTokens` leaves out cache reads and writes, which have their own counts, as the inherited usage
 //    database counts them. It never reaches clients (sessions/wire.ts).
 // 2. Otherwise the turn's own `TurnEnd.usage` (what ACP agents report, spike S5 §8), under the session's model.
 //
@@ -32,10 +32,15 @@ export interface TurnUsageEvent {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   costUsd?: number;
+  /** The part of it the provider itself reported. */
+  reportedUsd?: number;
 }
 
 /** A list price for tokens the runtime didn't price (the inherited `UsagePricer`, over the model catalogs). */
 export type Pricer = (row: { provider?: string; model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }) => number | undefined;
+
+/** Whether nobody bills this use, since it comes with a plan the person has: by its model's provider, or by the agent program that ran it. */
+export type InPlan = (of: { provider?: string; backend?: string }) => boolean;
 
 /** How many records one piece of the catch-up reads at most, and how many of them at a time from one log. */
 export const CATCH_UP_PIECE = 2_000;
@@ -50,6 +55,7 @@ export function isTurnUsage(event: { type: string; [key: string]: unknown }): ev
     && (event.cacheReadTokens === undefined || isCount(event.cacheReadTokens))
     && (event.cacheWriteTokens === undefined || isCount(event.cacheWriteTokens))
     && (event.costUsd === undefined || (typeof event.costUsd === "number" && Number.isFinite(event.costUsd) && event.costUsd >= 0))
+    && (event.reportedUsd === undefined || (typeof event.reportedUsd === "number" && event.reportedUsd >= 0 && typeof event.costUsd === "number" && event.reportedUsd <= event.costUsd))
     && (event.model === undefined || typeof event.model === "string")
     && (event.provider === undefined || typeof event.provider === "string");
 }
@@ -65,13 +71,54 @@ interface SessionInfo {
   private?: true;
   bot?: string;
   model?: string;
-  /** A side thread of a bot's look (bots/own-work.ts): all of it is counted as what the bot did by itself. */
+  /** The agent program of a session here, where another program than MOSS's runs it. */
+  backend?: string;
+  /** A side thread of one of the looks a bot had until 2026-12-29 (bots/own-work.ts): all of it is counted as what the bot did by itself. */
   own?: true;
 }
-const infoOf = (view: { bot?: string; model?: string; routine?: string; private?: boolean }): SessionInfo => ({
+/** `here`: this computer, for the agent program of a session of its own; left out where only whose the session is counts. */
+const infoOf = (view: { bot?: string; model?: string; backend?: string; computer?: string; routine?: string; private?: boolean }, here?: string): SessionInfo => ({
+  ...(view.backend === undefined || here === undefined || view.computer !== undefined && view.computer !== here ? {} : { backend: view.backend }),
   ...(view.private === true ? { private: true as const } : {}),
   ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.model === undefined ? {} : { model: view.model }), ...(isOwnWork(view.routine) ? { own: true as const } : {}),
 });
+
+/** The row for what one call of a plugin's tool cost, as the plugin estimates it (`moss/spend`): money with no tokens, and no sum where it couldn't say one. A
+ *  bot's and a private chat's are counted as their turns are. It is a service, as what a plugin reports itself is (`plugin-host/api/reports.ts`), so one with no
+ *  sum stands apart from the priced ones of its bot or session, whose line says that something isn't known. */
+export function toolSpendRow(view: Parameters<typeof infoOf>[0] | undefined, session: string, callId: string, spend: { provider: string; model: string; usd?: number }, at: number): LedgerRowInput {
+  const info = view === undefined ? {} : infoOf(view);
+  const row: LedgerRowInput = {
+    source: "moss", dedupe: `${session}:tool:${callId}`, at, session, ...(info.bot === undefined ? {} : { bot: info.bot }), ...(info.own === true ? { kind: "own" as const } : {}),
+    provider: `plugin:${spend.provider}`, model: spend.model, inputTokens: 0, outputTokens: 0, ...(spend.usd === undefined ? {} : { costUsd: spend.usd }),
+  };
+  return info.private === true ? { ...row, dedupe: `${PRIVATE_CHATS_USAGE}:tool:${callId}`, session: PRIVATE_CHATS_USAGE, at: new Date(at).setHours(0, 0, 0, 0) } : row;
+}
+
+/** What calls of plugins' tools cost, from the estimate written before the money is asked for to the sum of the answer. */
+export function toolSpends(ledger: Pick<UsageLedger, "add" | "settle" | "unspend" | "flushed">, viewOf: (session: string) => Parameters<typeof infoOf>[0] | undefined, now: () => number = Date.now) {
+  // Whose it is, as the call began: a chat that is private or was closed since is counted as it was then.
+  const open = new Map<string, LedgerRowInput>();
+  return async (session: string, callId: string, spend: { provider: string; model: string; usd?: number } | null, estimate: boolean): Promise<void> => {
+    const before = open.get(callId);
+    if (estimate) {
+      if (spend === null) return;
+      const row = toolSpendRow(viewOf(session), session, callId, spend, now());
+      ledger.add([{ ...row, estimate: true }]);
+      open.set(callId, row);
+      while (open.size > OPEN_SPENDS_MAX) open.delete(open.keys().next().value!);
+      await ledger.flushed();
+      return;
+    }
+    open.delete(callId);
+    if (spend === null) { if (before !== undefined) ledger.unspend(before); return; }
+    if (before === undefined) { ledger.add([toolSpendRow(viewOf(session), session, callId, spend, now())]); return; }
+    const { costUsd: _c, ...whose } = before;
+    ledger.settle({ ...whose, provider: `plugin:${spend.provider}`, model: spend.model, ...(spend.usd === undefined ? {} : { costUsd: spend.usd }) });
+  };
+}
+/** The most calls whose answer is still waited for; an older one keeps its estimate. */
+const OPEN_SPENDS_MAX = 1_000;
 
 /** A session the catch-up hasn't finished. */
 interface Behind {
@@ -95,6 +142,7 @@ export class MossUsageCounter {
   readonly #ledger: UsageLedger;
   readonly #host: DurableSessionHost;
   readonly #price: Pricer | undefined;
+  readonly #inPlan: InPlan | undefined;
   readonly #onChange: ((since: number) => void) | undefined;
   readonly #warn: (message: string) => void;
   /** Sessions whose current turn has its own `turn_usage` events. */
@@ -106,10 +154,11 @@ export class MossUsageCounter {
   readonly #behind = new Map<string, Behind>();
   #off: Unsubscribe | undefined;
 
-  constructor(opts: { ledger: UsageLedger; host: DurableSessionHost; price?: Pricer; onChange?: (since: number) => void; warn?: (message: string) => void }) {
+  constructor(opts: { ledger: UsageLedger; host: DurableSessionHost; price?: Pricer; inPlan?: InPlan; onChange?: (since: number) => void; warn?: (message: string) => void }) {
     this.#ledger = opts.ledger;
     this.#host = opts.host;
     this.#price = opts.price;
+    this.#inPlan = opts.inPlan;
     this.#onChange = opts.onChange;
     this.#warn = opts.warn ?? (() => {});
   }
@@ -120,14 +169,14 @@ export class MossUsageCounter {
     if (this.#off) return Promise.resolve();
     for (const view of this.#host.list()) {
       this.#behind.set(view.id, {
-        info: infoOf(view),
+        info: infoOf(view, this.#ledger.computer),
         ended: view.status === "stopped" || view.status === "failed",
       });
     }
     const off = this.#host.tap(({ record, view }) => {
       const behind = this.#behind.get(record.sessionId);
       if (behind !== undefined) { behind.ended = false; return; }
-      this.#count(record, infoOf(view));
+      this.#count(record, infoOf(view, this.#ledger.computer));
     }, { private: true });
     this.#off = off;
     this.#piece();
@@ -256,7 +305,8 @@ export class MossUsageCounter {
         ...(e.cacheReadTokens === undefined ? {} : { cacheReadTokens: e.cacheReadTokens }),
         ...(e.cacheWriteTokens === undefined ? {} : { cacheWriteTokens: e.cacheWriteTokens }),
         ...(e.costUsd === undefined ? {} : { costUsd: e.costUsd }),
-      })];
+        ...(e.reportedUsd === undefined ? {} : { reportedUsd: e.reportedUsd }),
+      }, info)];
     }
     if (record.type === "turn_ended") {
       const had = this.#turnHasUsage.has(record.sessionId);
@@ -269,18 +319,19 @@ export class MossUsageCounter {
         ...(info.model === undefined ? {} : { model: info.model }),
         ...(providerOf(info.model) === undefined ? {} : { provider: providerOf(info.model)! }),
         inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
-      })];
+      }, info)];
     }
     return [];
   }
 
-  #priced(row: LedgerRowInput): LedgerRowInput {
-    if (row.costUsd !== undefined || this.#price === undefined || row.model === undefined) return row;
-    const cost = this.#price({
+  #priced(row: LedgerRowInput, info: SessionInfo): LedgerRowInput {
+    if (row.costUsd !== undefined) return row;
+    const cost = row.model === undefined ? undefined : this.#price?.({
       ...(row.provider === undefined ? {} : { provider: row.provider }),
       model: row.model, inputTokens: row.inputTokens, outputTokens: row.outputTokens,
       cacheReadTokens: row.cacheReadTokens ?? 0, cacheWriteTokens: row.cacheWriteTokens ?? 0,
     });
-    return cost === undefined ? row : { ...row, costUsd: cost };
+    if (cost !== undefined) return { ...row, costUsd: cost };
+    return this.#inPlan?.({ ...(row.provider === undefined ? {} : { provider: row.provider }), ...(info.backend === undefined ? {} : { backend: info.backend }) }) === true ? { ...row, inPlan: true } : row;
   }
 }

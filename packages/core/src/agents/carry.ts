@@ -14,6 +14,7 @@
 // * Where the other computer has a clone of the same repository, the copy is a worktree of that clone (`placeWorktree`).
 import { randomBytes } from "node:crypto";
 import { copyFile, link, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { writeFileInPieces } from "../file-pieces";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
@@ -76,7 +77,7 @@ async function takeLineEnds(top: string, had: "every" | "text", signal?: AbortSi
     if (named === "" ? had !== "every" || (here.every && here.crlf) : here.crlf && !/eol=lf/.test(named)) continue;
     signal?.throwIfAborted();
     const at = join(top, path);
-    await writeFile(at, Buffer.from((await readFile(at)).toString("latin1").replaceAll("\r\n", "\n"), "latin1"));
+    await writeFileInPieces(at, Buffer.from((await readFile(at)).toString("latin1").replaceAll("\r\n", "\n"), "latin1"));
   }
 }
 
@@ -122,8 +123,10 @@ export async function packFolder(path: string, out: string, userHome: string, si
   await writeFile(join(git, "info", "attributes"), AS_IT_IS);
   let shallow: string | undefined;
   if (repo !== undefined) {
-    const common = (await readGit(top, ["rev-parse", "--path-format=absolute", "--git-common-dir"]))?.out.trim();
-    if (!common) throw refuse("Its repository couldn't be read.");
+    // (As seen from the folder, perhaps: a git before 2.31 can't be asked for its whole path.)
+    const named = (await readGit(top, ["rev-parse", "--git-common-dir"]))?.out.trim();
+    if (!named) throw refuse("Its repository couldn't be read.");
+    const common = resolve(top, named);
     b.common = common;
     for (const under of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_LOG"]) {
       if (await exists(join(repo.gitDir, under))) throw refuse("A merge or a rebase is under way in its folder. Finish it, or leave it, first.");
@@ -244,7 +247,7 @@ export async function placeWorktree(c: Carried, file: string, clone: string, und
   if (g?.head === undefined || g.shallow !== undefined || repo === undefined) throw refuse("That clone can't take a worktree.");
   const what = "The copy couldn't be written there.";
   const carrier = join(under, `.${c.name}.${randomBytes(4).toString("hex")}`);
-  const objects = (await must(repo.top, ["rev-parse", "--path-format=absolute", "--git-path", "objects"], { what })).trim();
+  const objects = resolve(repo.top, (await must(repo.top, ["rev-parse", "--git-path", "objects"], { what })).trim());
   await mkdir(under, { recursive: true });
   let top = "";
   let made: string | undefined;

@@ -9,6 +9,15 @@
     "entry": "host/index.ts",
     "runtime": "bun"
   },
+  "settings": {
+    "websocket": {
+      "type": "boolean",
+      "title": "Keep a connection open",
+      "description": "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own.",
+      "scope": "account",
+      "default": true
+    }
+  },
   "capabilities": [
     "network:api.grok.com"
   ],
@@ -40,6 +49,7 @@
         "price": "$0.10 an hour",
         "about": "It costs $0.10 an hour on your own xAI account, and what you say goes to xAI.",
         "speak": "speak",
+        "voices": "voices",
         "ownVoice": true,
         "models": [
           {

@@ -2,6 +2,8 @@
 // mirror of lane B's contract matches the core's. The Electron side runs in CI only (`browser.test.ts`).
 import { describe, expect, test } from "bun:test";
 import * as appContract from "../src/main/browser/contract";
+import { Writes } from "../src/main/browser/writes";
+import { PageLoads } from "../src/main/browser/page-loads";
 import { choosePopup, siteOf } from "../src/main/browser/popups";
 import { parseGdbusBool, parseMacVoiceOver, parseWindowsTasklist, ScreenReaderSwitch, type ScreenReaderProbe } from "../src/main/browser/screen-reader";
 import * as coreContract from "../../../packages/core/src/browser/contract";
@@ -32,6 +34,128 @@ describe("the contract mirrors", () => {
     for (const owner of [{ kind: "user" }, { kind: "bot", bot: "alpha" }, { kind: "bot", bot: "pack/luna" }, { kind: "session", session: "sess_1" }, { kind: "session", session: "a:b.c-d" }, { kind: "plugin", plugin: "acme/tool" }] as const) {
       expect(appContract.partitionFor(owner)).toBe(corePartitionFor(owner));
     }
+  });
+});
+
+describe("a page the network filter never answered", () => {
+  const CART = "http://shop.test/cart";
+  test("is loaded once more, whichever way it wasn't answered; a second failure is the tab's", () => {
+    for (const said of ["ERR_PROXY_CONNECTION_FAILED", "ERR_SOCKS_CONNECTION_FAILED"]) {
+      const log: string[] = [], loads = new PageLoads((_url, word) => word, (l) => log.push(l));
+      loads.asked("http://shop.test:80/cart");
+      expect([loads.again(CART, said), loads.again(CART, said)]).toEqual([true, false]);
+      expect(log).toEqual([`browser: a page didn't reach the network filter (${said}) and is loaded once more`]);
+    }
+  });
+  test("not one the filter answered, one that failed further on, or one at an address the page sent it on to", () => {
+    const refused = new PageLoads(() => "ERR_CONNECTION_REFUSED"), loads = new PageLoads((_url, word) => word);
+    refused.asked(CART);
+    loads.asked(CART);
+    expect([refused.again(CART, "ERR_SOCKS_CONNECTION_FAILED"), loads.again(CART, "ERR_CONNECTION_RESET"), loads.again("http://pay.test/", "ERR_PROXY_CONNECTION_FAILED")]).toEqual([false, false, false]);
+  });
+  test("not once a page is there, still loading its pictures: a form it sends to its own address and that fails is said, not made again as a read", () => {
+    const loads = new PageLoads((_url, word) => word);
+    loads.asked(CART);
+    loads.reached();
+    expect(loads.again(CART, "ERR_PROXY_CONNECTION_FAILED")).toBe(false);
+  });
+  test("not once the load is over, and not one another page has taken the place of", () => {
+    const loads = new PageLoads((_url, word) => word);
+    loads.asked(CART)();
+    expect(loads.again(CART, "ERR_PROXY_CONNECTION_FAILED")).toBe(false);
+    const over = loads.asked(CART);
+    loads.asked("http://news.test/");
+    over();
+    expect([loads.again(CART, "ERR_PROXY_CONNECTION_FAILED"), loads.again("http://news.test/", "ERR_PROXY_CONNECTION_FAILED")]).toEqual([false, true]);
+  });
+});
+
+describe("a request that must go out only once, as the pages' connections change", () => {
+  /** Old connections to these places; what ended is said in order, and what was given up. */
+  const start = (places: string[], waitMs = 10_000, goneMs = 20) => {
+    const writes = new Writes(), old = new Set(places), said: string[] = [];
+    return {
+      writes, said, old: () => [...old],
+      began: (id: number, url: string, method = "POST", ends = true, page: unknown = id) => writes.began(id, method, url, () => { said.push(`given up ${id}`); if (ends) queueMicrotask(() => writes.over(id)); }, page),
+      change: () => writes.settle((busy) => { for (const p of old) if (!busy(p)) { old.delete(p); said.push(`ended ${p}`); } return new Set(old); }, waitMs, goneMs),
+    };
+  };
+  const [SHOP, CHAT] = ["shop.test:443", "chat.test:443"];
+
+  test("only the connections to where one is on its way are kept; all others end at once, and a page's reads keep none", () => {
+    const t = start([SHOP, CHAT]);
+    t.began(1, "https://shop.test/pay");
+    t.began(2, "https://chat.test/", "GET");
+    t.change();
+    expect(t.said).toEqual([`ended ${CHAT}`]);
+    // One that begins after the change, to a place that is free, holds nothing.
+    t.began(3, "https://chat.test/say");
+    t.writes.answered(1);
+    expect(t.old()).toEqual([SHOP]);
+    t.writes.over(1);
+    expect(t.said).toEqual([`ended ${CHAT}`, `ended ${SHOP}`]);
+  });
+  test("they end once it is over there: answered, failed, or sent on to a page that only reads or to another place", () => {
+    const t = start([SHOP, CHAT]);
+    t.began(1, "https://shop.test/pay");
+    t.began(2, "https://shop.test/pay", "PUT");
+    t.began(3, "https://chat.test/say", "DELETE");
+    t.change();
+    t.writes.over(1);
+    expect(t.said).toEqual([]);
+    t.began(2, "https://shop.test/thanks", "GET");
+    expect(t.said).toEqual([`ended ${SHOP}`]);
+    t.began(3, "https://elsewhere.test/say", "DELETE");
+    expect(t.said).toEqual([`ended ${SHOP}`, `ended ${CHAT}`]);
+  });
+  test("after a while one with no answer is given up, before its connection ends; a long answer isn't waited for any more; one elsewhere is left alone", async () => {
+    const t = start([SHOP, CHAT], 20);
+    t.began(1, "https://shop.test/pay");
+    t.began(2, "https://chat.test/say");
+    t.began(3, "http://localhost:3000/build");
+    t.change();
+    t.writes.answered(2);
+    expect(t.said).toEqual([]);
+    await Bun.sleep(60);
+    expect(t.said).toEqual([`ended ${CHAT}`, "given up 1", `ended ${SHOP}`]);
+  });
+  test("one begun since is not given up with it: it has as long, and its page's older one waits for it", async () => {
+    const t = start([SHOP], 60);
+    t.began(1, "https://shop.test/hang", "POST", true, "a");
+    t.change();
+    await Bun.sleep(45);
+    t.began(2, "https://shop.test/pay", "POST", true, "b");
+    await Bun.sleep(30);
+    expect(t.said).toEqual(["given up 1"]);
+    t.writes.over(2);
+    expect(t.said).toEqual(["given up 1", `ended ${SHOP}`]);
+    const same = start([SHOP], 60);
+    same.began(1, "https://shop.test/hang", "POST", true, "a");
+    same.change();
+    await Bun.sleep(45);
+    same.began(2, "https://shop.test/pay", "POST", true, "a");
+    await Bun.sleep(30);
+    expect(same.said).toEqual([]);
+    same.writes.answered(2);
+    same.writes.over(2);
+    await Bun.sleep(5);
+    expect(same.said).toEqual(["given up 1", `ended ${SHOP}`]);
+  });
+  test("however many come after one another, all old connections end after twice the time", async () => {
+    const t = start([SHOP], 40, 10);
+    t.began(1, "https://shop.test/a", "POST", false);
+    t.change();
+    await Bun.sleep(30);
+    t.began(2, "https://shop.test/b", "POST", false);
+    await Bun.sleep(80);
+    expect(t.said).toEqual(["given up 1", "given up 2", `ended ${SHOP}`]);
+  });
+  test("one that can't be given up holds its connection no longer either", async () => {
+    const t = start([SHOP], 20);
+    t.began(1, "https://shop.test/pay", "POST", false);
+    t.change();
+    await Bun.sleep(80);
+    expect(t.said).toEqual(["given up 1", `ended ${SHOP}`]);
   });
 });
 

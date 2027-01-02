@@ -35,7 +35,7 @@ internal fun renderablePage(name: String) = name.substringAfterLast('.', "").low
 internal fun MadePage(file: File, close: () -> Unit) {
     val c = MossTheme.colors
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(color = c.background, modifier = Modifier.fillMaxSize()) {
+        Surface(color = c.background, modifier = Modifier.fillMaxSize().coversFaces()) {
             Column(Modifier.systemBarsPadding().padding(horizontal = 16.dp)) {
                 var source by remember(file) { mutableStateOf(false) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -108,7 +108,7 @@ internal fun NewLibraryItem(client: EngineClient, model: LibraryModel, close: ()
         if (file == null) {
             CodeField(phoneText("Name"), name, "new-file-name") { name = it.take(255) }
             NewLibraryFile.entries.forEach { option ->
-                SheetRow(option.title, null, kind == option, "new-" + option.extension, enabled = !op.busy) { kind = option }
+                SheetRow(phoneText(option.title), null, kind == option, "new-" + option.extension, enabled = !op.busy) { kind = option }
             }
             Button(enabled = name.isNotBlank() && !op.busy, onClick = {
                 val title = name.trim()

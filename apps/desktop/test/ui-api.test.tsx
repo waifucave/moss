@@ -68,7 +68,7 @@ function fakeBridge(views: Record<string, SpotView>) {
     composer: async (mount, op, args) => { calls.push({ op: "composer", args: [mount, op, args] }); return undefined; },
     entries: async (mount, spot, key) => {
       calls.push({ op: "entries", args: [mount, spot, key] });
-      return [{ ref: "moss/island#usage", id: "usage", pluginId: "moss/island", pluginName: "Island", bundled: true, fields: { title: "Usage" } }, { ref: "vn#tab", id: "tab", pluginId: "vn", pluginName: "VN", bundled: false, fields: { title: "VN" } }];
+      return [{ ref: "moss/pill#notes", id: "notes", pluginId: "moss/pill", pluginName: "Pill", bundled: true, fields: { title: "Notes" } }, { ref: "vn#tab", id: "tab", pluginId: "vn", pluginName: "VN", bundled: false, fields: { title: "VN" } }];
     },
     api: async (mount, method, params) => {
       calls.push({ op: "api", args: [mount, method, params] });
@@ -222,7 +222,7 @@ describe("the UI API in a layer", () => {
     const Sidebar = ({ props, entry }: { props: { route: string }; entry: { pluginId: string } }) => {
       const tokens = ui.useTokens();
       hooks.t = ui.useT();
-      const list = ui.useSpotEntries("island.tab");
+      const list = ui.useSpotEntries("pill.target");
       hooks.entries = () => list.entries;
       hooks.loaded = () => list.loaded;
       const q = ui.useQuestions();
@@ -432,6 +432,20 @@ describe("the UI API in a layer", () => {
     expect(holds()).toEqual([true, false]);
   });
 
+  test("useHoldAwake with kept tells that a copy is there, and that none is while any part holds without one", async () => {
+    const holds = () => fake.calls.filter((c) => c.op === "holdAwake").map((c) => c.args);
+    const before = holds().length;
+    const Holder = ({ on, kept }: { on: boolean; kept: boolean | "older" }) => { ui.useHoldAwake(on, { kept }); return null; };
+    const one = render(h(Holder, { on: true, kept: false }));
+    one.rerender(h(Holder, { on: true, kept: true }));
+    const other = render(h(Holder, { on: true, kept: false }));
+    other.unmount();
+    one.rerender(h(Holder, { on: true, kept: "older" }));
+    one.unmount();
+    // Beside one without a copy it is said that there is one, not that nothing is lost.
+    expect(holds().slice(before).filter((a, i, all) => JSON.stringify(a) !== JSON.stringify(all[i - 1]) && !(a[0] === true && a.length === 1 && i > 0))).toEqual([[true], [true, { kept: true }], [true, { kept: "older" }], [true, { kept: true }], [true, { kept: "older" }], [false]]);
+  });
+
   test("useHoldAwake with survivesQuit tells a hold that asks nothing, and one that asks while any part holds without it", async () => {
     const holds = () => fake.calls.filter((c) => c.op === "holdAwake").map((c) => c.args);
     const before = holds().length;
@@ -504,10 +518,10 @@ describe("the UI API in a layer", () => {
 
   test("a spot's entries for its declaring part, and one entry shown by its ref; questions; the moss tree's parts have useUserSend", async () => {
     await tick();
-    expect(hooks.entries!().map((e) => e.ref)).toEqual(["moss/island#usage", "vn#tab"]);
+    expect(hooks.entries!().map((e) => e.ref)).toEqual(["moss/pill#notes", "vn#tab"]);
     // Answered: a list that is empty before the first answer says so (`loaded` false), so a host does not read it as the spot being unfilled.
     expect(hooks.loaded!()).toBe(true);
-    expect(fake.calls).toContainEqual({ op: "entries", args: ["m2", "island.tab", undefined] });
+    expect(fake.calls).toContainEqual({ op: "entries", args: ["m2", "pill.target", undefined] });
     // The questions the core sends (to a plugin that may read them), kept current.
     expect(hooks.questions!()).toEqual([]);
     const q = { session: "s_alpha", callId: "c1", at: 1, questions: [{ question: "Which one?", options: [{ label: "A" }, { label: "B" }] }] };

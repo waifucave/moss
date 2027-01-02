@@ -1,5 +1,5 @@
 // The pin in her replies' row of actions (ui.pinReply, run by the conversation's message action with { session, seq }):
-// the reply read from her own log, its first sentence as plain text, cut on a word with an ellipsis, pinned to her stage
+// the reply read from her own log, its first sentence as plain text, cut on a word without dots, pinned to her stage
 // the way her pin_note tool pins a note; anything else, or a full stage, answers a note.
 import { afterEach, expect, test } from "bun:test";
 import * as server from "../index";
@@ -19,13 +19,13 @@ test("the gist is the first sentence, Markdown's marks left out", () => {
   expect(replyGist("a‮b\u0007c.")).toBe("a b c.");
 });
 
-test("a long reply: its first sentence cut on a word at 120 characters, with an ellipsis", () => {
+test("a long reply: its first sentence cut on a word at 120 characters, without dots", () => {
   const long = "Four things are still unchecked on your Kyoto list: the rail pass, a plug adapter for the hotel, the blue scarf and your camera charger, which people forget. The charger is the one.";
   const gist = replyGist(long);
-  expect(gist).toBe("Four things are still unchecked on your Kyoto list: the rail pass, a plug adapter for the hotel, the blue scarf and…");
+  expect(gist).toBe("Four things are still unchecked on your Kyoto list: the rail pass, a plug adapter for the hotel, the blue scarf and");
   expect(gist.length).toBeLessThanOrEqual(REPLY_GIST_MAX);
   // One word longer than the limit is cut inside it.
-  expect(replyGist("x".repeat(300))).toBe(`${"x".repeat(REPLY_GIST_MAX - 1)}…`);
+  expect(replyGist("x".repeat(300))).toBe("x".repeat(REPLY_GIST_MAX));
 });
 
 /** Her conversation's log as the conversation API reads it: `b_alpha` is hers, `b_luna` another bot's. */

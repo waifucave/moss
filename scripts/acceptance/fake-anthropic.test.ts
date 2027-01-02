@@ -42,7 +42,10 @@ describe("the strict fake's mid-conversation system message rules", () => {
   });
   test("a model the docs don't list for mid-conversation system messages refuses one with content", () => {
     expect(ask("claude-sonnet-5", [u(), added()], null)).toContain("takes no mid-conversation system messages");
-    expect(ask("claude-haiku-5-5", [effort, u(), added()])).toContain("takes no mid-conversation system messages");
+  });
+  test("Haiku 5.5 takes mid-conversation tool additions and still checks their placement", () => {
+    expect(ask("claude-haiku-5-5", [effort, u(), added()])).toBeUndefined();
+    expect(ask("claude-haiku-5-5", [effort, u(), a(), added()])).toContain("immediately follow a user turn");
   });
   test("one with content that doesn't follow a user turn, or that a user turn follows, is refused", () => {
     expect(ask("claude-sonnet-5-5", [effort, u(), a(), added()])).toContain("immediately follow a user turn");
@@ -81,6 +84,25 @@ describe("what the fake records as offered", () => {
       fake.close();
     }
   });
+});
+
+test("a wordless turn is an empty text block, whatever an earlier message asked for; what 0.0.174 sent after one is refused, and with the change after the next message it isn't", async () => {
+  const fake = startFakeAnthropic({ key: "dummy-key", writePath: "/nonexistent/lane-b", writeContent: "x" });
+  try {
+    const send = async (...messages: unknown[]) => {
+      const r = await fetch(`${fake.url}/v1/messages`, { method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json", "anthropic-beta": BETA }, body: JSON.stringify({ model: "claude-opus-5-5", max_tokens: 10, messages }) });
+      return { status: r.status, body: await r.json() as { content?: unknown; error?: { message: string } } };
+    };
+    const before = [effort, u("ACCEPTANCE-TAG-FIRST"), a()];
+    const quiet = await send(...before, u("ACCEPTANCE-WORDLESS"), added());
+    expect([quiet.status, quiet.body.content]).toEqual([200, [{ type: "text", text: "" }]]);
+    const refused = await send(...before, u("ACCEPTANCE-WORDLESS"), added(), u("ACCEPTANCE-TAG-NEXT"));
+    expect([refused.status, refused.body.error?.message]).toEqual([400, expect.stringContaining("precede an assistant turn")]);
+    const next = await send(...before, u("ACCEPTANCE-WORDLESS"), u("ACCEPTANCE-TAG-NEXT"), added());
+    expect([next.status, JSON.stringify(next.body.content)]).toEqual([200, expect.stringContaining("ACCEPTANCE-TAG-NEXT")]);
+  } finally {
+    fake.close();
+  }
 });
 
 describe("what the fake records as new", () => {

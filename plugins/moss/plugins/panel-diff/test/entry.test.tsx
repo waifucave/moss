@@ -24,6 +24,28 @@ describe("the diff entry", () => {
     expect(document.body.textContent).toContain("Offline");
   });
 
+  test("a comparison picked that can't be read says why over the one shown, and a mark that wasn't kept goes back and says why", async () => {
+    const core = fakeCore({
+      "session.diff": ({ target }) => { if (target !== undefined) throw new Error("That commit is gone."); return { base: "main", target: "working tree", targets: ["last commit"], files: FILES.map((f) => ({ ...f, mark: "m1" })) }; },
+      "session.markSeen": () => { throw new Error("The session was deleted."); },
+    });
+    const header = document.createElement("div");
+    document.body.append(header);
+    render(<TestLayer runtime={runtimeWith({ core: () => core })}><DiffEntry props={{ session: "code-1", header }} /></TestLayer>);
+    await act(() => settle());
+    const notice = () => document.querySelector(".cl-diff__notice")?.textContent;
+    expect(notice()).toBeUndefined();
+    const mark = () => screen.getAllByRole("button", { name: /^Mark .+ as (?:not )?seen$/ })[0]!, was = mark().getAttribute("aria-label");
+    fireEvent.click(mark());
+    await act(() => settle());
+    expect([mark().getAttribute("aria-label"), notice()]).toEqual([was, "The session was deleted."]);
+    fireEvent.change(within(header).getByRole("combobox", { name: "Compare with" }), { target: { value: "last commit" } });
+    await act(() => settle());
+    expect(notice()).toBe("The changes couldn't be read: That commit is gone.");
+    expect(document.querySelectorAll(".cl-diff-file").length).toBe(FILES.length);
+    header.remove();
+  });
+
   test("reads the diff, opens the first file, and asks again for another target", async () => {
     const core = fakeCore({ "session.diff": ({ target }) => ({ base: "main", target: target ?? "working tree", targets: ["last commit"], files: target ? FILES.slice(0, 1) : FILES }) });
     const header = document.createElement("div");

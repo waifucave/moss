@@ -38,9 +38,11 @@ interface Card { id: string; kind: string; change?: string; session?: string; pl
 
 export interface ExampleCtx {
   cdp: Cdp;
-  /** lane HS: the background host's DevTools when the run starts one: the island and the background parts are its documents
+  /** lane HS: the background host's DevTools when the run starts one: the pill and the background parts are its documents
    *  then; without it they are the window's own (`cdp`). */
-  islandCdp?: Cdp;
+  screenCdp?: Cdp;
+  /** What a four-finger tap does (no run reads a trackpad); only a run with the background host gives it. */
+  tap?: () => Promise<void>;
   rpc: MossClient;
   /** The daemon's home (the plugin stores, the plugins' folders). */
   home: string;
@@ -62,7 +64,7 @@ export interface ExampleCtx {
   /** Waits for a pending card `match` picks and presses its Approve in the window; its id. */
   pressCard(what: string, match: (card: Card) => boolean): Promise<string>;
   /** Approves a pending card over RPC, as the app's sealed frame does (the clean-up after a step, which no press may
-   *  hang on: a card left from a failed turn can hold the island). */
+   *  hang on: a card left from a failed turn can hold the window). */
   approveCard(id: string): Promise<void>;
   /** A turn whose cards are answered with "Always allow" over RPC (the browser row's kept answer); only the runs that need it give one. */
   alwaysTurn?: (session: string, text: string, ms?: number) => ReturnType<ExampleCtx["turn"]>;
@@ -72,7 +74,7 @@ export interface ExampleCtx {
   answerTurn?: (session: string, text: string, ms: number, pick: (card: Card) => string) => ReturnType<ExampleCtx["turn"]>;
   /** A turn whose cards are all answered no over RPC (a plugin's own question refused); only the runs that need it give one. */
   denyTurn?: (session: string, text: string, ms?: number) => ReturnType<ExampleCtx["turn"]>;
-  /** A turn that runs `inspect` while its card is pending (the island open), then presses the card as `turn` does; only the browser row's run gives one. */
+  /** A turn that runs `inspect` while its card is pending then presses the card as `turn` does; only the browser row's run gives one. */
   inspectTurn?: (session: string, text: string, ms: number, inspect: () => Promise<void>) => Promise<{ events: Ev[]; cards: string[]; changes: string[] }>;
   /** Answers a pending card no over RPC, as the app's sealed frame does (a step's clean-up of a card it left waiting). */
   denyCard(id: string): Promise<void>;
@@ -708,21 +710,8 @@ async function slashCommand(ctx: ExampleCtx, name: string, arg: string, pluginNa
     return undefined;
   }, () => frames(cdp));
   await sleep(500);
-  // The island folds away a moment after the card pressed just before is answered, and hiding that window takes the
-  // key focus from this one (the page gets a window blur and its text box loses the focus, ~100 ms after the island's
-  // `visible=false` in the app's log): text typed across that moment is lost, the "/" itself or what follows it. So type
-  // only once the island's page is hidden. Bounded, and nothing fails here: an island that never reports hidden leaves
-  // the step as it was.
-  const islandShowing = async () => {
-    for (const d of await cdp.documents()) {
-      if (!d.url.includes("surface=island")) continue;
-      if ((await cdp.evaluate(d.session, "document.visibilityState").catch(() => "gone")) === "visible") return true;
-    }
-    return false;
-  };
-  for (const end = Date.now() + 15_000; Date.now() < end && (await islandShowing()); ) await sleep(100);
   await sleep(300);
-  // A click in the box, as the user would: after the app's own key dialog (or a hidden island) the window's focus is not
+  // A click in the box, as the user would: after the app's own key dialog the window's focus is not
   // in the app's page, and text typed then never reaches the composer. Done again before each piece of typing, so a
   // piece never goes to a box that does not hold the focus.
   const focusBox = async () => {

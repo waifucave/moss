@@ -14,7 +14,9 @@ import type { ModelListing, PluginAuthView, PluginSummary, PointView, SetupState
 import { withSavedKey } from "@waifucave/moss-plugin-sdk/saved-key";
 import { SAFE_MODE_PLUGINS } from "./ui/model";
 import type { KeyTarget } from "./ui/tree-calls";
+import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { textIn } from "./ui/strings";
+import { CORE_STRINGS } from "./ui/core-strings";
 import { CLIENT_ERR, RpcCallError } from "./protocol/client";
 
 export interface PageClient {
@@ -102,7 +104,7 @@ export function guideOpens(state: Pick<SetupState, "ready" | "dismissed">): bool
 }
 
 /** Whether the core's page (the setup guide) steps aside: a pending card the engine's router placed in this program's main
- *  window (its conversation or its strip), or the old home's copy card waiting. A card placed elsewhere (the island,
+ *  window (its conversation or its strip), or the old home's copy card waiting. A card placed elsewhere (nowhere yet,
  *  another app) leaves it where it is. */
 export function guideStepsAside(o: {
   places: Iterable<readonly [string, { kind: string; program?: string; window?: string } | undefined]>;
@@ -164,6 +166,8 @@ export interface PageDeps {
   /** The sessions that wait for the person (waiting.ts), the first rows of the bell's list, and going to one of them. */
   waiting?(): readonly WaitingRow[];
   openSession?(id: string): void;
+  /** The app's own notices (lost-work.ts), beside the engine's, and one of them or all seen or put away: true for an id that is one of these. */
+  ownNotices?: { rows(): readonly { seen: boolean }[]; take(what: "seen" | "dismiss", id?: string): boolean };
   /** The bell's list was read: whether it holds anything (the shell leaves the bell room), and a notice nobody has seen. */
   noticesRead?(any: boolean, unseen: boolean): void;
   closePage(): void;
@@ -176,6 +180,8 @@ export interface PageDeps {
   unverified?(): boolean;
   /** The engine failed to start or could not be verified. */
   daemonDown?(): boolean;
+  /** How much the home's disk is short of what the engine needs to start: said as why it is down. */
+  noRoom?(): string | undefined;
   /** The engine went while the app was open, and none answers yet. */
   engineAway?(): boolean;
   /** What the app says about its release (release.ts): updating before it connects, offline, or waiting for work to finish. */
@@ -184,13 +190,19 @@ export interface PageDeps {
   switchNow?(): void;
   /** "Try again" after the new engine of a release switch did not answer. */
   retryEngine?(): void;
+  /** "Install" for the version they went back from, while the app is behind its engine. */
+  installUpdate?(): void;
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.shard", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss", "notices.open", "notices.reviewFolder"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.shard", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "release.install", "notices.list", "notices.seen", "notices.dismiss", "notices.open", "notices.reviewFolder"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
+
+/** The key dialog's own refusals, which its page shows as they are, in the window's language. */
+const refusal = (lang: string, why: "none-open" | "stale" | "empty" | "too-long" | "sign-in-takes-none" | "not-the-plugins"): Error =>
+  new Error(translate({ lang, strings: { ...CORE_STRINGS.en, ...CORE_STRINGS[lang] } }, `moss.core.key.refused.${why}`));
 
 /** A daemon error as the root sees it: its message, with anything the user typed taken out. */
 function scrub(err: unknown, secret?: string): Error {
@@ -217,7 +229,8 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   if (name === "registry.state") {
     const release = deps.releaseNotice?.();
     const environment = deps.environment?.();
-    return { ready: deps.registryReady(), ...(environment ? { environment } : {}), ...(deps.engineAway?.() === true ? { away: true } : {}), ...(deps.unverified?.() ? { unverified: true } : {}), ...(deps.daemonDown?.() === true ? { down: true } : {}), ...(release !== undefined ? { release } : {}) };
+    const down = deps.daemonDown?.() === true, full = down ? deps.noRoom?.() : undefined;
+    return { ready: deps.registryReady(), ...(environment ? { environment } : {}), ...(deps.engineAway?.() === true ? { away: true } : {}), ...(deps.unverified?.() ? { unverified: true } : {}), ...(down ? { down: true } : {}), ...(full !== undefined ? { full } : {}), ...(release !== undefined ? { release } : {}) };
   }
   if (name === "release.switchNow") {
     deps.switchNow?.();
@@ -225,6 +238,10 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   }
   if (name === "release.retry") {
     deps.retryEngine?.();
+    return { ok: true };
+  }
+  if (name === "release.install") {
+    deps.installUpdate?.();
     return { ok: true };
   }
   if (name === "page.close") {
@@ -242,11 +259,13 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   if (client === undefined) throw new Error("MOSS Code isn't running");
   // The engine's notices (the root's small pill): the person's own window, on the app's connection. An id is a short plain string; none means every notice.
   if (name === "notices.list") {
-    const answer = await client.request("notices.list", {});
-    const list = (answer as { notices?: unknown } | undefined)?.notices;
+    const said = await client.request("notices.list", {});
+    const engine = (said as { notices?: unknown } | undefined)?.notices, own = deps.ownNotices?.rows() ?? [];
+    const list = Array.isArray(engine) ? [...engine, ...own] : engine;
+    const answer = own.length === 0 || !Array.isArray(engine) ? said : { ...(said as object), notices: list };
     const waiting = deps.waiting?.() ?? [];
     if (Array.isArray(list)) deps.noticesRead?.(list.length + waiting.length > 0, list.some((n) => (n as { seen?: unknown } | null)?.seen !== true));
-    const windows = process.platform === "win32" && Array.isArray(list) && list.length > 0;
+    const windows = process.platform === "win32" && Array.isArray(engine) && engine.length > 0;
     return waiting.length === 0 && !windows ? answer : { ...(answer as object), ...(waiting.length ? { waiting } : {}), ...(windows ? { windows } : {}) };
   }
   if (name === "notices.reviewFolder") {
@@ -261,6 +280,7 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   }
   if (name === "notices.seen" || name === "notices.dismiss") {
     const nid = typeof p.id === "string" && p.id.length > 0 && p.id.length <= 64 ? p.id : undefined;
+    if (deps.ownNotices?.take(name === "notices.seen" ? "seen" : "dismiss", nid) === true) return { ok: true };
     return client.request(name, nid === undefined ? {} : { id: nid });
   }
   if (name === "welcome.skip") {
@@ -285,9 +305,14 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     const { computers } = await client.request<{ computers: { name: string; link?: string; level: string }[] }>("computer.list", {});
     const here = computers.find(c => c.link === "self");
     if (!here) throw new Error("This environment is unavailable.");
-    if (p.level === undefined) return { level: here.level };
-    if (p.level !== "ask-risky" && p.level !== "ask" && p.level !== "read-only") throw new Error("Review this level in Settings.");
-    if (here.level !== p.level) await client.request("computer.setLevel", { name: here.name, level: p.level });
+    const level = here.level === "automatic" ? "automatic" : "ask-risky";
+    if (p.level === undefined) return { level };
+    if (p.level !== "ask-risky" && p.level !== "automatic") throw new Error("Review this level in Settings.");
+    if (level !== p.level) {
+      const result = await client.request<{ applied: boolean; card?: string }>("computer.setLevel", { name: here.name, level: p.level });
+      if (!result.applied) return { ok: false, waiting: true, card: result.card, level,
+        message: deps.lang().startsWith("ja") ? "カードでの承認を待っています。" : "Waiting for your answer on the approval card." };
+    }
     return { ok: true };
   }
   if (name === "welcome.setup") {
@@ -343,7 +368,7 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
       const index = typeof p.index === "number" && Number.isInteger(p.index) && p.index >= 0 && p.index < 32 ? p.index : undefined;
       const key = typeof p.key === "string" && p.key.trim() !== "" ? p.key.trim() : undefined;
       if (id === undefined || index === undefined) throw new Error("which sign-in?");
-      if (key !== undefined && key.length > 8192) throw new Error("that key is too long");
+      if (key !== undefined && key.length > 8192) throw refusal(deps.lang(), "too-long");
       const account = p.account === "discord" || p.account === "google" ? p.account : undefined;
       let r: { state: string; authorizeUrl?: string };
       try {
@@ -383,10 +408,10 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     case "key.remove": {
       // The plugin and the key are main's (keyTarget), never the page's; the field must be a secret by the manifest.
       const open = deps.page() === "key" ? deps.keyTarget?.() : undefined;
-      if (open === undefined) throw new Error("no key is being entered");
+      if (open === undefined) throw refusal(deps.lang(), "none-open");
       const { target, session } = open;
       // The dialog that saves or removes is the one main opened for this key (a stale dialog's session is refused).
-      if (name !== "key.view" && p.session !== session) throw new Error("this key dialog is out of date: close it and open it again");
+      if (name !== "key.view" && p.session !== session) throw refusal(deps.lang(), "stale");
       const view = { session, ...(await keyView(client, target, deps.lang())) };
       if (name === "key.view") {
         open.shown = true;
@@ -400,8 +425,8 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
         return { session, ...(await keyView(client, target, deps.lang())) };
       }
       const value = typeof p.value === "string" ? p.value.trim() : "";
-      if (value === "") throw new Error("type or paste the key first");
-      if (value.length > 8192) throw new Error("that key is too long");
+      if (value === "") throw refusal(deps.lang(), "empty");
+      if (value.length > 8192) throw refusal(deps.lang(), "too-long");
       try {
         if ("key" in target) await client.request("plugin.settings.set", { id: target.id, key: target.key, value });
         else await client.request("plugin.auth.signIn", { id: target.id, index: target.index, key: value }, 30_000);
@@ -426,7 +451,7 @@ export async function keyView(client: PageClient, target: KeyTarget, lang: strin
   if ("index" in target) {
     const { auth } = await client.request<{ auth: PluginAuthView[] }>("plugin.auth.list", { id: target.id });
     const entry = auth.find((a) => a.index === target.index);
-    if (entry?.method !== "api-key") throw new Error("that sign-in doesn't take a key");
+    if (entry?.method !== "api-key") throw refusal(lang, "sign-in-takes-none");
     // One sign-in: the dialog names an empty label in its own words ("API key"). Several (a plugin's
     // own sources): the label is the entry's secret name in words, or every dialog would read alike.
     const label = withSavedKey(auth).length > 1 && entry.secret
@@ -435,7 +460,7 @@ export async function keyView(client: PageClient, target: KeyTarget, lang: strin
     return { plugin: name, label, set: entry.state === "signed-in" || entry.state === "refreshing" };
   }
   const field = ((plugin.manifest.settings ?? {}) as Record<string, { type?: unknown; title?: unknown }>)[target.key];
-  if (field?.type !== "secret") throw new Error("that isn't one of the plugin's keys");
+  if (field?.type !== "secret") throw refusal(lang, "not-the-plugins");
   const { settings } = await client.request<{ settings: { key: string; set?: boolean }[] }>("plugin.settings.get", { id: target.id });
   return { plugin: name, label: textIn(field.title, lang) || target.key, set: settings.find((x) => x.key === target.key)?.set === true };
 }

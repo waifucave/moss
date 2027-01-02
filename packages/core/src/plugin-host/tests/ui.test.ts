@@ -201,11 +201,12 @@ describe("plugin.ui and plugin.layer.api", () => {
     const routed: unknown[] = [];
     const asked: unknown[] = [];
     const wrote: unknown[] = [];
+    const hands: boolean[] = [];
     const states: Record<string, { enabled: boolean; state: string }> = { luna: { enabled: true, state: "running" }, "luna/panel": { enabled: true, state: "waiting" }, sol: { enabled: true, state: "stopped" }, off: { enabled: false, state: "running" } };
     const registry = { list: () => [], entries: () => [], get: (id: string) => states[id], watch: () => () => {} } as never;
     const ui = pluginUi({
       registry, router: async (call) => (routed.push(call.path), null), emit: () => {},
-      settings: { layerView: async (id, key, bot) => (asked.push(bot === undefined ? [id, key] : [id, key, bot]), key === undefined ? { greeting: "hi", token: { set: true } } : "hi"), layerSet: (id, key, value, bot) => void wrote.push(bot === undefined ? [id, key, value] : [id, key, value, bot]) },
+      settings: { layerView: async (id, key, bot) => (asked.push(bot === undefined ? [id, key] : [id, key, bot]), key === undefined ? { greeting: "hi", token: { set: true } } : "hi"), layerSet: (id, key, value, bot, byHand) => void (hands.push(byHand === true), wrote.push(bot === undefined ? [id, key, value] : [id, key, value, bot])) },
     });
     try {
       const own = ui.methods[PLUGINS_METHODS.pluginLayerCall.name]!;
@@ -225,11 +226,17 @@ describe("plugin.ui and plugin.layer.api", () => {
       await own({ call: "settings.get", args: ["nick", { bot: "alpha" }] }, as("luna"));
       expect(asked.at(-1)).toEqual(["luna", "nick", "alpha"]);
       asked.pop();
+      // Several at once: every setting by key, a bot's own among them.
+      await own({ call: "settings.get", args: [null, { bot: "alpha" }] }, as("luna"));
+      expect(asked.pop()).toEqual(["luna", undefined, "alpha"]);
       // A change: its own, a key and a value; at most LAYER_SETTING_WRITES_PER_MINUTE a minute per plugin.
       expect(await own({ call: "settings.set", args: ["order", "oldest"], pluginId: "sol" }, as("luna"))).toEqual({ result: null });
       for (const args of [["order"], [1, "x"], ["order", "x", "y"], ["order", "x", { bot: "alpha", id: "sol" }]]) expect(((await own({ call: "settings.set", args }, as("luna")).catch((x: unknown) => x)) as Error).message).toContain("settings.set takes");
       expect(await own({ call: "settings.set", args: ["nick", "Lu", { bot: "alpha" }] }, as("luna"))).toEqual({ result: null });
       expect(wrote.at(-1)).toEqual(["luna", "nick", "Lu", "alpha"]);
+      // The app's word that the person's own press was behind it.
+      await own({ call: "settings.set", args: ["shows", true], byHand: true }, as("luna"));
+      expect(hands).toEqual([false, false, true]);
       expect(((await own({ call: "settings.set", args: ["order", "x"] }, as("sol")).catch((x: unknown) => x)) as Error).message).toContain("isn't running");
       let capped: Error | undefined;
       for (let i = 0; i < LAYER_SETTING_WRITES_PER_MINUTE + 5 && capped === undefined; i++) {
@@ -255,7 +262,7 @@ describe("plugin.ui and plugin.layer.api", () => {
   });
 
   test("layers: the whole moss tree shares `moss`; any other id writes `/` as `--`", () => {
-    expect([layerOf("moss"), layerOf("moss/island"), layerOf("luna"), layerOf("luna/tarot-panel"), layerOf("mossish")]).toEqual(["moss", "moss", "luna", "luna--tarot-panel", "mossish"]);
+    expect([layerOf("moss"), layerOf("moss/pill"), layerOf("luna"), layerOf("luna/tarot-panel"), layerOf("mossish")]).toEqual(["moss", "moss", "luna", "luna--tarot-panel", "mossish"]);
   });
 
   test("files that come with a point's entries reach the view (a word-list point, nothing about figures): the folder of each active entry's path, the declared kinds, a cap over the kind's ceiling clamped; a data plugin with no UI still shows", () => {

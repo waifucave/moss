@@ -135,6 +135,7 @@ export interface IngestAnswer {
   estimates?: SourceRecord[];
   more: boolean;
   notInstalled: boolean;
+  failure?: string;
   /** `"keep"`: the stored state stays. */
   state: unknown | "keep";
   history?: Record<string, unknown>;
@@ -219,11 +220,12 @@ export function cleanIngestReply(raw: unknown): IngestAnswer {
       replace.push({ from, to, records: cleanRecords(s.records, MAX_RECORDS_PER_CALL) });
     }
   }
+  const failure = str(o.failure, 80);
   const history = isObj(o.history) ? (cappedState(o.history) as Record<string, unknown> | null) ?? undefined : undefined;
   return {
     records: cleanRecords(o.records, MAX_RECORDS_PER_CALL), replace,
     ...(Array.isArray(o.estimates) ? { estimates: cleanRecords(o.estimates, MAX_ESTIMATES) } : {}),
-    more: o.more === true, notInstalled: o.notInstalled === true,
+    more: o.more === true, notInstalled: o.notInstalled === true, ...(failure === undefined ? {} : { failure }),
     state: "state" in o ? cappedState(o.state) : "keep",
     ...(history === undefined ? {} : { history }), log: logLines(o.log),
   };
@@ -240,12 +242,14 @@ export function priceRecord(pricer: UsagePricer, source: string, r: SourceRecord
   if (r.noPrice === true) return { ...base, costBasis: "unknown" };
   const priceProvider = r.priceAs?.provider ?? r.provider;
   const priceModel = r.priceAs?.model ?? (r.provider !== undefined && r.model.startsWith(`${r.provider}/`) ? r.model.slice(r.provider.length + 1) : r.model);
+  // A past record is priced at its own time's rates.
+  const at = new Date(r.at);
   if (r.costUsd !== undefined) {
-    return { ...base, costUsd: r.costUsd, costBasis: "reported", cacheSavingsUsd: pricer.savingsFor(priceProvider, priceModel, r.cacheRead) };
+    return { ...base, costUsd: r.costUsd, costBasis: "reported", cacheSavingsUsd: pricer.savingsFor(priceProvider, priceModel, r.cacheRead, at) };
   }
   const priced = pricer.price(priceProvider, priceModel, {
     input: r.input, output: r.output, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, ...(r.cacheWrite1h === undefined ? {} : { cacheWrite1h: r.cacheWrite1h }),
-  });
+  }, at);
   if (priced !== undefined) return { ...base, costUsd: priced.costUsd, costBasis: "estimate", cacheSavingsUsd: priced.cacheSavingsUsd };
   if (r.usdPerToken !== undefined) {
     return { ...base, costUsd: r.usdPerToken * (r.input + r.output + r.cacheRead + r.cacheWrite), costBasis: "estimate", cacheSavingsUsd: 0 };

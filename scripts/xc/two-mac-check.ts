@@ -404,6 +404,7 @@ async function main(): Promise<number> {
   const cards = async (cl: MossClient) => (await cl.request<{ cards: Card[] }>("card.list")).cards;
   const approve = async (cl: MossClient, card: Card) => {
     const option = card.options.find((x) => x.kind === "approve") ?? fail(`card ${card.kind} has no approve option`);
+    await cl.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] }).catch(() => undefined);
     const frame = await cl.request<{ channel: string }>("card.frame", { id: card.id });
     const r = await cl.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option: option.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
     if (!r.accepted) fail(`card.answer refused: ${r.reason ?? "no reason"}`);
@@ -619,7 +620,7 @@ async function main(): Promise<number> {
     type Out = { tool: string; input: Record<string, unknown>; text: string; isError: boolean; length: number; tail: string; callTs: number; resTs: number; images: { mediaType: string; bytes: number; sha256: string }[]; after: string };
     /** One model round of these calls (`ACCEPTANCE-CALLS`), each result on its own call, with its times from the session. */
     const roundOn = async (calls: { tool: string; input: Record<string, unknown> }[], bound = 240_000, answer = yes, session = bot, showing = "alpha") => {
-      // MOSS's window in front, said again before each round: a card goes to the island when MOSS's presence is stale,
+      // MOSS's window in front, said again before each round: a card waits with no window when MOSS's presence is stale,
       // and only a card in MOSS's window takes MOSS's signed press. The window shows the bot whose turn this is.
       await mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: showing } }] });
       const asked = fake!.requests.length;
@@ -686,7 +687,7 @@ async function main(): Promise<number> {
       // A binary file on Beta, read from Alpha: the holder refuses it before decoding and names the way that copies it.
       await bash("Beta", "head -c 307200 /dev/urandom > bin-b.dat && echo made");
       const there = await one("Read", { file_path: "home/Beta/work/bin-b.dat" });
-      const want = "home/Beta/work/bin-b.dat is not a text file (307200 bytes). To copy it to another computer use Bash: cp home/Beta/work/bin-b.dat home/<Computer>/…";
+      const want = "home/Beta/work/bin-b.dat is not a text file (307200 bytes). To copy it to another environment, use Bash: cp home/Beta/work/bin-b.dat home/<Computer>/…";
       if (!there.isError || !there.text.includes(want)) fail(`a Read of a binary file on Beta: ${there.isError ? "an error" : "returned"} "${short(there.text, 200)}"`);
       // Alpha's own file, read by the runtime's own Read here (not a tree call) and written to Beta through Write: what
       // the bot is handed and what lands on Beta.
@@ -773,7 +774,7 @@ async function main(): Promise<number> {
       const pdfBeta = said[0]!.split("from Beta")[1] ?? "";
       if (!pdfBeta.includes(`text "[PDF: home/Beta/work/doc.pdf (`) || said[0]!.includes(".remote-reads")) fail(`a PDF on Beta: ${said[0]}`);
       const zipBeta = said[1]!.split("from Beta")[1] ?? "";
-      if (!/not a text file \(\d+ bytes\)\. To copy it to another computer use Bash: cp/.test(zipBeta)) fail(`a zip on Beta: ${said[1]}`);
+      if (!/not a text file \(\d+ bytes\)\. To copy it to another environment, use Bash: cp/.test(zipBeta)) fail(`a zip on Beta: ${said[1]}`);
       return said.join("; ");
     });
 

@@ -56,6 +56,11 @@ export const CRASH_WINDOW_MS = 10 * 60_000;
 export const crashStopReason = (last: string): string => `crashed ${CRASH_LIMIT} times in 10 minutes: ${last}`;
 /** Whether a stop is the crash rules' (never the user's stop, a removal or a plugin switched off). */
 export const isCrashStop = (reason: string | undefined): boolean => reason !== undefined && reason.startsWith(crashStopReason(""));
+/** Where the person reads why a hosted plugin crashed. */
+export const WHY_ON_PAGE = "why is on its page in Settings, Plugins";
+/** A hosted plugin's stop reason as an error may say it. What follows a crash is what the plugin threw or printed: the person
+ *  reads that on its page (`HostedStatus.reason`), and no error repeats it, for a tool's answer is read from errors. */
+export const stopSaid = (reason: string | undefined): string => (isCrashStop(reason) ? `crashed ${CRASH_LIMIT} times in 10 minutes; ${WHY_ON_PAGE}` : reason ?? "stopped");
 export const HEARTBEAT_TIMEOUT_MS = 30_000;
 /** How long calls in flight get when a worker is replaced (§5.1 "a grace period"); lane B's choice. */
 export const RELOAD_GRACE_MS = 5_000;
@@ -255,5 +260,8 @@ export interface PluginHost {
   openMcp(pluginId: string, server: string): Promise<McpChannel>;
   status(pluginId: string): HostedStatus;
   serveApi(router: ApiRouter): void;
+  /** The person replaced or removed the key this plugin's models are reached with, or signed out: the connections open
+   *  with it close, the idle ones now and a busy one after its answer. Says how many of each. */
+  keyReplaced?(pluginId: string): { closed: number; after: number };
   watch(fn: (status: HostedStatus) => void): Unsubscribe;
 }

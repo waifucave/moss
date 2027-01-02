@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { DIFF_LINES_MAX, type SessionDiff, type SessionDiffFile } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { convertsLineEnds, readGit as git } from "./work/git";
-import { comparisonOf, repoOf, TARGETS, WORKING_TREE, type Comparison, type Repo } from "./work/repo";
+import { comparisonOf, repoOf, whyNoRepo, TARGETS, WORKING_TREE, type Comparison, type Repo } from "./work/repo";
 
 export const DIFF_FILES_MAX = 300;
 export const DIFF_FILE_MAX_LINES = 2_000;
@@ -49,25 +49,48 @@ function parseNumstat(out: string): { path: string; from?: string; added: number
   return rows;
 }
 
-/** The patch's sections, one per file in git's order: whether it's new, deleted or a rename, binary, and its hunks. */
-function parsePatch(out: string): { status: SessionDiffFile["status"] | undefined; binary: boolean; hunks: Hunk[]; bytes: number; lines: number }[] {
-  const sections: { status: SessionDiffFile["status"] | undefined; binary: boolean; hunks: Hunk[]; bytes: number; lines: number }[] = [];
-  let cur: (typeof sections)[number] | undefined;
+/** One file of the patch: whether it's new, deleted or a rename, binary, and its hunks. */
+interface Section { status: SessionDiffFile["status"] | undefined; binary: boolean; hunks: Hunk[]; bytes: number; lines: number }
+
+/** A name in the patch's headings: in quotes, with git's escapes, where it holds a quote, a backslash or a control character. */
+function unquoted(name: string): string {
+  if (!name.startsWith('"')) return name;
+  const as: Record<string, string> = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+  return name.slice(1, -1).replace(/\\(?:([0-7]{3})|(.))/g, (_all, octal: string | undefined, c: string) => (octal === undefined ? as[c] ?? c : String.fromCharCode(Number.parseInt(octal, 8))));
+}
+
+/** The file a heading `diff --git a/<name> b/<name>` is about; undefined where the two differ: a rename's own lines say its new name. */
+function headed(line: string): string | undefined {
+  const both = line.slice("diff --git ".length), half = (both.length - 1) / 2;
+  const [a, b] = [unquoted(both.slice(0, half)).slice(2), unquoted(both.slice(half + 1)).slice(2)];
+  return a === b ? a : undefined;
+}
+
+/** The patch's files by their names, never by their places: a file that became a link has two headings there and one line of counts, and one
+ *  with a conflict the other way round. */
+function parsePatch(out: string): Map<string, Section> {
+  const sections = new Map<string, Section>();
+  let cur: Section | undefined;
   let hunk: Hunk | undefined;
+  let again = false;
   let oldNo = 0;
   let newNo = 0;
   for (const line of out.split("\n")) {
     if (line.startsWith("diff --git ")) {
-      cur = { status: undefined, binary: false, hunks: [], bytes: 0, lines: 0 };
-      sections.push(cur);
+      const path = headed(line), had = path === undefined ? undefined : sections.get(path);
+      // Away and new again under the same name, as another kind of file: one change.
+      cur = had ?? { status: undefined, binary: false, hunks: [], bytes: 0, lines: 0 };
+      again = had !== undefined;
+      if (path !== undefined) sections.set(path, cur);
       hunk = undefined;
       continue;
     }
     if (cur === undefined) continue;
     if (hunk === undefined) {
-      if (line.startsWith("new file mode")) cur.status = "added";
-      else if (line.startsWith("deleted file mode")) cur.status = "deleted";
+      if (line.startsWith("new file mode")) cur.status = again ? "modified" : "added";
+      else if (line.startsWith("deleted file mode")) cur.status = again ? "modified" : "deleted";
       else if (line.startsWith("rename from ")) cur.status = "renamed";
+      else if (line.startsWith("rename to ")) sections.set(unquoted(line.slice("rename to ".length)), cur);
       else if (line.startsWith("Binary files ") || line === "GIT binary patch") cur.binary = true;
     }
     const at = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
@@ -166,10 +189,10 @@ const untrackedIn = async (dir: string, c: Comparison, spec = "."): Promise<stri
  *  separates them by an empty field (a rename has two nonempty names). A combined
  *  answer over the limit still gets the full, separate budgets for each part. */
 async function changesIn(dir: string, args: string[], paths: string[]) {
-  if (!paths.length) return { rows: [], sections: [] };
+  if (!paths.length) return { rows: [], sections: new Map<string, Section>() };
   const both = await git(dir, [...args, "--numstat", "-z", "--patch", "--unified=3", "--", ...paths], PATCH_MAX_BYTES);
   if (both && !both.cut) {
-    if (!both.out) return { rows: [], sections: [] };
+    if (!both.out) return { rows: [], sections: new Map<string, Section>() };
     const split = both.out.indexOf("\0\0");
     if (split >= 0) return { rows: parseNumstat(both.out.slice(0, split)), sections: parsePatch(both.out.slice(split + 2)) };
   }
@@ -229,11 +252,12 @@ export async function folderDiffLines(dir: string, o: { path: string; base?: str
 export async function folderDiff(dir: string, allowed?: (path: string) => Promise<boolean>, asked: { base?: string; target?: string } = {}): Promise<SessionDiff> {
   const empty = (notice: string, base = ""): SessionDiff => ({ base, target: WORKING_TREE, targets: [], files: [], notice });
   const repo = await repoOf(dir);
-  if (repo === undefined) return empty("This folder isn't a git repository, so there are no changes to compare.");
+  if (repo === undefined) return empty(await whyNoRepo(dir) ?? "This folder isn't a git repository, so there are no changes to compare.");
   const c = await comparisonOf(dir, repo, asked);
   if (c === undefined) return folderDiff(dir, allowed).then((d) => ({ ...d, notice: [`${asked.base ?? asked.target} isn't there to compare with now, so this is the usual comparison.`, d.notice].filter(Boolean).join(" ") }));
   const label = c.base;
-  const diffArgs = [...diffOf(c), "-M", "--relative", "--no-ext-diff", "--no-textconv", "--no-color"];
+  // (The form said outright, whatever the repository's own config has: the patch is read by it.)
+  const diffArgs = [...diffOf(c), "-M", "--relative", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/"];
   // A phone can ask for the session, never a pathspec. Compare only approved literal paths.
   // This keeps a denied file out of rename detection and out of the patch itself.
   const paths: string[] = allowed ? [] : ["."];
@@ -257,10 +281,10 @@ export async function folderDiff(dir: string, allowed?: (path: string) => Promis
   let total = 0;
   let pastTotal = 0;
   let pastFile = 0;
-  for (const [i, row] of rows.entries()) {
+  for (const row of rows) {
     if (files.length >= DIFF_FILES_MAX) break;
     if (allowed && (!await allowed(row.path) || (row.from !== undefined && !await allowed(row.from)))) continue;
-    const sec = sections?.[i];
+    const sec = sections?.get(row.path);
     const status: SessionDiffFile["status"] = row.from !== undefined && row.from !== row.path ? "renamed" : (sec?.status ?? "modified");
     const file: SessionDiffFile = { path: row.path, status, ...(row.from !== undefined && row.from !== row.path ? { from: row.from } : {}), added: row.added, removed: row.removed };
     if (row.binary || sec?.binary) file.binary = true;

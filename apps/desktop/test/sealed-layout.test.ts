@@ -12,6 +12,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as codePages from "../src/main/sealed-pages";
+import { redrawRun } from "./sealed-redraw";
+import { CASES, SIZES, sightRun } from "./card-in-sight";
+import { closingRun } from "./card-closing";
 import * as mossPages from "../../moss/src/main/sealed-pages";
 
 const root = join(import.meta.dir, "..");
@@ -42,8 +45,8 @@ const LABELS: Record<string, string> = {
 };
 const FONTS: Record<string, string | undefined> = { default: undefined, small: "11px", large: "40px" };
 
-interface Case { name: string; kind: "button" | "own"; html: string }
-function cases(app: "MOSS Code" | "MOSS", { buttonPage, ownCardPage }: typeof codePages): Case[] {
+interface Case { name: string; kind: "button" | "own" | "field"; html: string }
+function cases(app: "MOSS Code" | "MOSS", { buttonPage, ownCardPage, summaryFieldPage }: typeof codePages): Case[] {
   const out: Case[] = [];
   for (const [ln, label] of Object.entries(LABELS)) {
     for (const [fn, size] of Object.entries(FONTS)) {
@@ -57,14 +60,21 @@ function cases(app: "MOSS Code" | "MOSS", { buttonPage, ownCardPage }: typeof co
   const options = [{ id: "allow_once", kind: "approve" as const, label: "Allow once" }, { id: "always", kind: "approve" as const, label: "Always allow", remember: "always" as const }, { id: "deny", kind: "deny" as const, label: "Deny" }];
   out.push({ name: "own card, short", kind: "own", html: ownCardPage({ cardId: "card_x", token: TOKEN, origin: "user", issuedAt: 0, expiresAt: null, fields: { title: { type: "text", text: "Run a command?" } }, options }) });
   out.push({ name: "own card, long labels", kind: "own", html: ownCardPage({ cardId: "card_x", token: TOKEN, origin: "user", issuedAt: 0, expiresAt: null, fields: { title: { type: "text", text: "Run a command?" } }, options: options.map((o) => ({ ...o, label: LABELS.long! })) }) });
+  out.push({ name: "own card, a plugin's", kind: "own", html: ownCardPage({ cardId: "card_x", token: TOKEN, origin: "user", issuedAt: 0, expiresAt: null, who: { pluginId: "deck" }, fields: { title: { type: "text", text: "Add this plugin?" }, what: { type: "list", items: ["Its name: Deck", "It runs no code."] }, source: { type: "text", text: "It was found on disk." } }, options: [{ id: "approve", kind: "approve", label: "Turn on" }, { id: "deny", kind: "deny", label: "Don't" }] }) });
   // A very long unbroken word (a path, a hash, a URL with no break) in the title, a field and a label: it wraps, never widens the card.
   const word = "x".repeat(600);
   out.push({ name: "own card, a very long unbroken word", kind: "own", html: ownCardPage({ cardId: "card_x", token: TOKEN, origin: "user", issuedAt: 0, expiresAt: null, fields: { title: { type: "text", text: `Open ${word}?` }, command: { type: "code", code: `cat /${word}/${word}`, language: "sh" }, detail: { type: "text", text: `https://example.com/${word}` } }, options: options.map((o, i) => (i === 0 ? { ...o, label: word.slice(0, 200) } : o)) }) });
   out.push({ name: "own card, taller than its window", kind: "own", html: ownCardPage({ cardId: "card_x", token: TOKEN, origin: "user", issuedAt: 0, expiresAt: null, fields: { title: { type: "text", text: "Run a command?" }, command: { type: "code", code: Array.from({ length: 120 }, (_, i) => `echo line ${i}`).join("\n"), language: "sh" }, detail: { type: "text", text: "word ".repeat(600) } }, options }) });
+  // A tool card's fields with a command that holds a path: at some length its last word just fits, and a bar that takes width wraps it.
+  for (let n = 0; n < 24; n++) {
+    const path = `/home/Zoë O'Brien/${"m".repeat(n)}/notes`, summary = { who: "Alpha", verb: "run a command", shortened: true, preview: { kind: "lines" as const, lines: [`mv "${path}" "${path}-old"`], hidden: 0, mono: true, shell: true as const } };
+    out.push({ name: `field preview, a path of ${path.length}`, kind: "field", html: summaryFieldPage({ cardId: "card_x", token: TOKEN, field: "preview", summary }) });
+    out.push({ name: `field always, a path of ${path.length}`, kind: "field", html: summaryFieldPage({ cardId: "card_x", token: TOKEN, field: "always", always: `Always allow commands that change files in ${path}` }) });
+  }
   return out.map((c) => ({ ...c, name: `${app}: ${c.name}` }));
 }
 
-interface Measured { name: string; classic: boolean; error?: string; frame: { width: number; height: number }; scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number; innerWidth: number; innerHeight: number; buttons: { left: number; top: number; right: number; bottom: number }[] }
+interface Measured { name: string; classic: boolean; error?: string; frame: { width: number; height: number }; scrollWidth: number; clientWidth: number; moved?: boolean; reports?: number; scrollHeight: number; clientHeight: number; innerWidth: number; innerHeight: number; buttons: { left: number; top: number; right: number; bottom: number }[] }
 
 describe.if(enabled)("a sealed page never overflows its frame and never shows a scroll bar (real Electron, offscreen)", () => {
   test("every button kind, label, language and font size; the own card; with and without classic scroll bars", () => {
@@ -96,6 +106,11 @@ describe.if(enabled)("a sealed page never overflows its frame and never shows a 
         if (m.error !== undefined) { faults.push(`${at}: ${m.error}`); continue; }
         // No scroll bar takes any room, either way.
         if (m.clientWidth !== m.innerWidth || m.clientHeight !== m.innerHeight) faults.push(`${at}: a scroll bar takes room (client ${m.clientWidth}x${m.clientHeight} of ${m.innerWidth}x${m.innerHeight})`);
+        // A field's height stands still: a page that says another one again and again makes its card jump, and no button on it can be pressed.
+        if ((m.reports ?? 0) > 0) faults.push(`${at}: its size doesn't settle (${m.reports} more in 0.4 s)`);
+        // A card's answers stand still when a press is told something, and a plugin's card ends at them (three answers leave its words no room beside them: a line under them is kept for those).
+        if (m.moved === true) faults.push(`${at}: its answers move when a press is told something`);
+        if (m.name.includes("a plugin's") && m.innerHeight - Math.max(...m.buttons.map((b) => b.bottom)) > 16) faults.push(`${at}: it doesn't end at its answers (${JSON.stringify(m.buttons)} of ${m.innerHeight})`);
         // Nothing overflows sideways.
         if (m.scrollWidth > m.clientWidth) faults.push(`${at}: overflows sideways (${m.scrollWidth} > ${m.clientWidth})`);
         // A button page fits its frame whole; an own card may run taller than its window (the window's own cap), never wider.
@@ -165,4 +180,44 @@ describe.if(enabled)("a waiting card's page has the card's ground while the look
       rmSync(dir, { recursive: true, force: true });
     }
   }, 180_000);
+});
+
+// A button that comes into its place as the app looks whether it shows (a card sliding in on a busy machine) is not taken away for a fifth of a second; one
+// that is covered, and one whose frame has no room, are hidden and shown again as they were.
+describe.if(ci)("a card's button that hasn't said it shows yet (real Electron, offscreen)", () => {
+  test("one that is about to is left alone and never goes again; a covered one and one with no room have their frame shown again", async () => {
+    const got = await redrawRun(electron(), 30);
+    const seen = `${got.printed}\n${JSON.stringify(got.rounds.slice(0, 6))}`;
+    expect([got.signal, got.status, got.rounds.length], seen).toEqual([null, 0, 30]);
+    const of = (kind: string) => got.rounds.filter((r) => r.kind === kind);
+    expect(of("slides").filter((r) => !["reads itself", "settled"].includes(r.did) || r.went || !r.said.at(-1)!.endsWith("shows")), seen).toEqual([]);
+    for (const kind of ["covered", "no room"]) expect(of(kind).filter((r) => r.did !== "hidden" || r.back !== "" || r.said.some((x) => x.endsWith("shows"))), seen).toEqual([]);
+  }, 200_000);
+});
+
+// The app's own card window is put away (its card's buttons are in sight again) while it is about to be shown: at once, a few milliseconds before, or as its
+// contents go. `isDestroyed()` is still false then. On CI alone: these windows are really shown.
+describe.if(ci)("a card window put away as it comes (real Electron)", () => {
+  test("the app lives, a window put away is never shown, and a card that isn't put away is, as tall as its page", async () => {
+    const got = await closingRun(electron(), 240);
+    const seen = `the last thing written: ${got.last}\n${got.printed}`;
+    expect([got.signal, got.status], seen).toEqual([null, 0]);
+    expect(got.rounds, seen).toHaveLength(240);
+    expect(got.rounds.filter((r) => r.ended !== true), seen).toEqual([]);
+    expect(got.rounds.filter((r) => r.when !== "stays" && (r.shown === true || r.known !== ""))).toEqual([]);
+    expect(got.rounds.filter((r) => r.when === "stays" && (r.shown !== true || r.visible !== true || r.height !== 330))).toEqual([]);
+  }, 260_000);
+});
+
+// A card that asks has its question and its answers in the window, whatever else waits: the newest one, in Settings and over the window, in both apps.
+describe.if(enabled)("a card's answers are in sight (real Electron, offscreen)", () => {
+  test("alone or with others that wait, in a large and the smallest window, also once its height changes: from its question to its answers it is in the window, and a press there reaches it", async () => {
+    const got = await sightRun(electron());
+    expect([got.signal, got.status, got.seen.length], got.printed).toEqual([null, 0, CASES.length * SIZES.length]);
+    const faults = got.seen.filter((p) => p.error !== undefined || !p.asked.includes(p.cards.at(-1)!.id) || p.top < 0 || p.bottom - p.top < 60 || p.bottom > p.window || !p.reached)
+      .map((p) => `${p.app}, ${p.layer}, ${p.size.join("x")}, ${p.cards.map((c) => `${c.id} ${c.high.join(" then ")}`).join(" + ")}: ${p.error ?? `asked ${p.asked.join()}, from ${Math.round(p.top)} to ${Math.round(p.bottom)} of ${p.window}, ${p.reached ? "reached" : "not reached"}`}`);
+    expect(faults, faults.join("\n")).toEqual([]);
+    // MOSS Code asks one at a time.
+    expect(got.seen.filter((p) => p.app === "code" && p.asked.length !== 1)).toEqual([]);
+  }, 300_000);
 });

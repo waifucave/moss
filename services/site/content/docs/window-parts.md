@@ -50,7 +50,7 @@ Each change is one entry under `contributes`, `ui`. It names a `spot`, a `key` f
 | `component` | Your own React component, from the plugin's `client` entry, in your plugin's own frame. In a list spot it is added beside the others, placed by `order` (lower first; 500 when left out). |
 | `web` | A web page in its place: an address (`url`) or a page in the folder (`entry`), with storage of its own (`partition`). |
 
-`when` limits an entry to some systems (`os`), a setting's value, or kinds of session. `moss plugin new ui my-part` writes a plugin to start from, with a section of its own in Settings.
+`when` limits an entry to some systems (`os`), a setting's value, or kinds of session; a window that floats can open while any one of several switches is on (`anySetting`). `moss plugin new ui my-part` writes a plugin to start from, with a section of its own in Settings.
 
 This restyles the composer:
 
@@ -110,7 +110,7 @@ const { msg } = await ch.request({ type: "save" }, docBytes, { timeoutMs: 20_000
 
 A frame that has been away from the screen for a minute goes to sleep: its page is dropped, and built again when it comes back, so whatever the page kept only in memory is lost. While a part holds unsaved work, call `useHoldAwake(true)` and its frame isn't put to sleep. Pass `false`, or unmount the part, and the usual timer applies again. Closing the part still closes it, so save when the person leaves the document too.
 
-While a part holds, MOSS asks before its panel closes, its tab is left, or the app quits or restarts. Pass `useHoldAwake(true, { survivesQuit: true })` when the work is on disk and comes back by itself the next time the panel opens, without the person doing anything: the frame still stays awake, and nothing is asked.
+While a part holds, MOSS asks before its panel closes, its tab is left, or the app quits or restarts. Pass `useHoldAwake(true, { survivesQuit: true })` when the work is on disk and comes back by itself the next time the panel opens, without the person doing anything: the frame still stays awake, and nothing is asked. Pass `useHoldAwake(true, { kept: true })` when the work isn't saved but a recent copy of it is, which your part offers or brings back the next time it opens: MOSS still asks, and doesn't say the work is lost when the part stops. When the copy has fallen behind the work, pass `{ kept: "older" }`: MOSS then says that the changes are lost.
 
 ### A panel's tab title
 
@@ -118,7 +118,7 @@ Each part a `panel` entry fills is a tab in the panel's row, titled with the ent
 
 ### Big downloads
 
-Files your pages need that are too big for the plugin's folder, such as a web build or a WebAssembly engine, go in the manifest's `downloads` field ([The manifest](/docs/manifest/)): each with its https `url`, the archive's `sha256` and exact `size` (at most 256 MiB), and how to unpack it (`zip`, `tar.gz` or `none`). At most 8.
+Files your pages need that are too big for the plugin's folder, such as a web build or a WebAssembly engine, go in the manifest's `downloads` field ([The manifest](/docs/manifest/)): each with its https `url`, the archive's `sha256` and exact `size` (at most 256 MiB), and how to unpack it (`zip`, `tar.gz` or `none`). At most 8 for each system.
 
 - **Nothing is fetched when the plugin is installed.** It is fetched when your plugin first calls `api.downloads.fetch(name)`, from either half. MOSS checks the size and the hash before it unpacks anything, and a download that doesn't match is refused.
 - **Your pages load the files** from the address the call resolves with, `/_x/<plugin id>/<name>/`, on your plugin's own origin, read only: scripts, styles, JSON, pictures, fonts, sound, video and WebAssembly, never HTML. A page's `fetch` waits as long as the download takes.
@@ -131,18 +131,20 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | Spot | What fills it |
 | :- | :- |
 | `app.root` | The whole window: the shell, which holds every other spot. In a window given to one session (a session dragged out of MOSS Code's tab bar), its `session` prop names that session. |
-| `app.surface` | Windows of their own that float, such as the island. |
+| `bot.head` | What stands at the top of a bot's chat in MOSS, in a circle in the place of its face, such as a character. `size` names the setting that says how large. |
+| `app.surface` | Windows of their own that float, such as the message pill. |
 | `app.background` | A part with no place in the window, which runs while MOSS is open. |
 | `app.tray` | A line in the menu-bar menu. |
 | `sidebar` | The sidebar, the same on every tab. |
 | `sidebar.app` | Buttons in the sidebar, each opening a page or a panel. |
 | `main` | The main area, keyed by page: `agent`, `settings`, `plugins`, `app` and `start`, the start page. |
 | `page.bar` | A page's own line and controls on the window's top bar. |
-| `panel` | The panels, keyed `session`, `terminal`, `diff`, `files`, `browser` and `agent`, each a plugin of its own. Another key adds a panel of your own, with its own button. |
+| `panel` | The panels, keyed `session`, `terminal`, `diff`, `files`, `browser`, `agent`, `tasks`, `members` and `project`, each one replaceable. Another key adds a panel of your own, with its own button. |
 | `panel.view` | A place inside each panel, keyed by the panel. |
 | `settings.section` | A section of Settings. |
 | `status` | The status bar. |
 | `conversation` | A session's conversation. |
+| `conversation.end` | The end of a session's conversation, under the last message. It needs the `sessions.read` capability. |
 | `session.corner` | Small controls in a session tab's top corner. |
 | `composer` | Where you write a message. Filling or hiding it needs the `conversation.post` capability. |
 | `composer.action` | The composer's buttons, keyed `attach`, `model`, `level`, `send` and `stop`. Another key adds a button of your own. |
@@ -150,9 +152,10 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | `conversation.message.extra` | Something of your own under every message, each in a frame of its own. For a button, use the next spot. |
 | `conversation.message.action` | A small button in a message's row of actions, beside copy and speak: a `title`, an `icon`, and a `call` to a handler of your plugin. |
 | `tool.result` | A tool's result, keyed by the tool's name. |
+| `conversation.end` | A part below the agent’s activity line in an active conversation. It receives `session` and, when available, the agent’s display name in `agent`. It needs `sessions.read`. Render nothing when there’s no activity to show. Give your element `data-closes-round` to take the activity line into one box with it, the line on top. |
 | `file.preview` | A file's preview, keyed by its media type: an exact type such as `application/pdf`, or a prefix such as `image/*`. The Files panel sends pictures, PDFs and Office documents here. |
 | `file.open` | A way to open a file in a panel of your own, for the file extensions you name. An entry has a `title`, which is the title of one of your plugin's own panels, and `extensions` (lower case, no dot, such as `ai`). The Files panel offers each matching entry as "Open in" and the title: your component draws the button, opens your panel and hands it the file. A file no preview or text view can show gets these as its only way in. |
 | `file.view` | A file shown where it is only looked at, such as beside the library's list, for the `extensions` an entry names (lower case, without the dot). It gets the file's bytes, or with `text` set its text, never its path, and needs the `files` capability. |
 | `file.edit` | An editor for a file of the person's own outside a session: the library's New. An entry has a `title`, the `extensions` it opens, and in `makes` the one a new file gets. It needs the `files` capability. |
-| `island.tab` | A tab of the island. |
+| `island.tab` | Accepted, and shown nowhere: MOSS has no island any more. |
 | `pill.target` | Something the Dispatch pill can send a message to. |

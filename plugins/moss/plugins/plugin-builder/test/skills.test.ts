@@ -211,8 +211,8 @@ describe("what the skills say about programs, skill names and the bundle", () =>
   test("a host half runs programs only with host.programs; the fence, the rules and the OK line are the build's", () => {
     const daemonHost = readFileSync(join(ROOT, "packages/core/src/plugin-host/daemon-host.ts"), "utf8");
     const validate = readFileSync(join(ROOT, "packages/plugin-sdk/src/manifest/validate.ts"), "utf8");
-    expect(daemonHost).toContain("write: [o.data, o.tmp, ...o.programs.write], exec: \"any\", tools: true, network: o.network,");
-    expect(daemonHost).toContain("write: [o.data, o.tmp], exec: \"plugin\", execs: [o.execBun], fork: false, network: o.network,");
+    expect(daemonHost).toContain("write: [o.data, o.tmp, ...o.programs.write, ...(o.outsideWrites ?? [])], exec: \"any\", tools: true, network: o.network,");
+    expect(daemonHost).toContain("write: [o.data, o.tmp, ...(o.outsideWrites ?? [])], exec: \"plugin\", execs: [o.execBun], fork: false, network: o.network,");
     // The rule is the downloads API's too (`downloads.program`): one function, which the plugin host calls.
     const downloadsApi = readFileSync(join(ROOT, "packages/core/src/plugin-downloads/api.ts"), "utf8");
     expect(downloadsApi).toContain("return host?.process === \"own\" && hostProgramsDeclared(host.programs);");
@@ -282,7 +282,7 @@ describe("plugin-ui's \"Fitting the space you get\" matches the runtime", () => 
     expect(read("packages/plugin-sdk/src/ui/bridge.ts")).toContain("window: { narrow: boolean };");
     const figure = read("plugins/moss/plugins/character/client/figure.tsx");
     for (const v of AVATAR_FRAMING) expect({ v, read: figure.includes(`"${v}"`) }).toEqual({ v, read: true });
-    expect(figure).toContain("export interface FigureFraming { mode?: \"full\" | \"bust\" | \"waist\"; crop?: number; headroom?: number }");
+    expect(figure).toContain("export interface FigureFraming { mode?: \"full\" | \"bust\" | \"face\" | \"waist\"; crop?: number; headroom?: number }");
     expect(figure).toContain("return { mount, src: c.src, file: c.src, format: c.format, name: c.name,");
     const flat = text("plugin-ui").replace(/\s+/g, " ");
     expect(flat).toContain("`useMountContext().window.narrow` says so, and changes live");
@@ -333,25 +333,13 @@ test("the screenshot tool's sizes and targets are the core's", () => {
   expect(loop).toContain("take the screenshot tool of it (`app:<your plugin id or page key>`) both `\"wide\"` and `\"narrow\"`");
 });
 
-// Sending an island line (plugin-ui, "Putting a line on the island"): the point is the catalog's, and the limits the skill
-// states are the island's own (its model), so the text can't drift from what the island enforces.
-test("plugin-ui's island line section matches the island's rules", async () => {
-  const { LINE_BACKOFF_MS, LINE_CALL_MS, LINE_FAILS_BEFORE_BACKOFF, LINE_ICONS, LINE_POLL_MS, LINE_TEXT_MAX, LINES_PER_PLUGIN, LINES_SHOWN } =
-    await import("../../island/src/model/lines");
-  const section = text("plugin-ui").replace(/\s+/g, " ");
-  expect(section).toContain("## Putting a line on the island");
-  expect(section).toContain('"island.line": [{ "id": "render", "handler": "islandLine" }]');
-  for (const icon of LINE_ICONS) expect(section).toContain(`\`${icon}\``);
-  expect(section).toContain(`at most ${LINE_TEXT_MAX} characters`);
-  expect(section).toContain("at most four, two from one plugin");
-  expect([LINES_SHOWN, LINES_PER_PLUGIN]).toEqual([4, 2]);
-  expect(section).toContain(`every ${LINE_POLL_MS / 1000 === 2 ? "two" : "?"} seconds`);
-  expect(section).toContain(`more than ${LINE_CALL_MS / 1000} seconds`);
-  expect(section).toContain(`fails ${LINE_FAILS_BEFORE_BACKOFF === 3 ? "three times" : "?"} running is left alone for ${LINE_BACKOFF_MS / 1000} seconds`);
-  // The point is in the generated catalog block, and the island declares it with the catalog's name.
-  expect(text("plugin-catalog")).toContain("island.line");
-  const island = JSON.parse(readFileSync(join(ROOT, "plugins/moss/plugins/island/moss.json"), "utf8"));
-  expect(Object.keys(island.contributes.ui[0].declares)).toContain("island.line");
+// The island's two points stay in the catalog as names a manifest may fill; the skills say that nothing shows them, with the check's code.
+test("the skills say the island's points are shown nowhere, with the check's own code", () => {
+  const entry = text(ENTRY);
+  expect(entry).toContain("`island.line` or `island.tab`");
+  const r = validateManifest({ manifest: 1, id: "ex-line", name: "Line", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts" }, contributes: { "island.line": [{ id: "render", handler: "line" }] } });
+  const code = r.issues.map((i) => i.code).find((c) => entry.includes(`\`${c}\``));
+  expect(code).toBe("point_unshown");
 });
 
 // The plug rule as the skills teach it (spec §5.5's first block): held to the offer list, the never list, the check's
@@ -384,7 +372,7 @@ describe("the skills teach the plug rule as built", () => {
       manifest: 1, id: "luna", name: "Luna", engines: { moss: "^1.0.0" }, client: { entry: "client/index.ts" }, host: { entry: "host/index.ts" },
       contributes: {
         bot: { name: "Luna", instructions: "bot/instructions.md" },
-        ui: [{ spot: "composer", id: "side", component: "Side" }, { spot: "island.tab", id: "day", title: "Luna's day", component: "Day", app: true }],
+        ui: [{ spot: "composer", id: "side", component: "Side" }, { spot: "sidebar.app", id: "day", title: "Luna's day", component: "Day", icon: "art/day.svg", opens: "view", app: true }],
         mcpServers: { stage: { type: "host", scope: "own-bot" } },
         skills: [{ path: "skills/*/SKILL.md", scope: "own-bot" }],
         agents: [{ id: "helper", name: "Helper", backend: "moss-code", instructions: "agents/helper.md", scope: "own-bot" }],

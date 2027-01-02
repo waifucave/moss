@@ -7,6 +7,7 @@ import { fencedSpawn, pluginFenceAvailable, realOrResolved, toolFence } from "..
 import { checkRunFiles } from "../plugin-host/run-file";
 import type { NewSessionEvent } from "@waifucave/moss-protocol";
 import { blocking } from "../loop-watch";
+import { PS_ENV, sameProcessStart } from "../platform/process-start";
 
 /**
  * PluginSupervisor — process lifecycle for Tier-2 (`platform`) plugins (design spec §3, plan
@@ -121,7 +122,7 @@ function defaultSignal(pid: number, signal: NodeJS.Signals): void {
  *  a `null` result rather than assume liveness implies identity. */
 function defaultProcessStartedAt(pid: number): string | null {
   try {
-    const result = blocking("process start time (child process)", () => Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)]));
+    const result = blocking("process start time (child process)", () => Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { env: { ...process.env, ...PS_ENV } }));
     if (result.exitCode !== 0) return null;
     const out = result.stdout.toString().trim();
     return out.length > 0 ? out : null;
@@ -410,7 +411,7 @@ export class PluginSupervisor {
       this.log(`plugin ${id}: ${logPrefix}cannot verify pid ${pid} identity (start-time check unavailable) — removed without signalling (fail-safe)`);
       return "cleaned";
     }
-    if (actualStartedAt !== parsed.startedAt) {
+    if (!sameProcessStart(actualStartedAt, parsed.startedAt)) {
       // Recorded vs. actual start time mismatch — the OS almost certainly recycled this PID to
       // an unrelated process since our plugin last ran. Never signal it.
       this.removePidFile(id);

@@ -72,6 +72,10 @@ const SidebarStub: EntryComponent = ({ props }) => (
 );
 
 let browserHost: PageHost | undefined;
+let closeTerminal: (() => Promise<void>) | undefined;
+afterEach(() => { closeTerminal = undefined; });
+/** Called as the second stand-in editor is about to let go of its changes, the last of the two to do so. */
+let docsLetGo: (() => void) | undefined;
 const COMPONENTS: Record<string, EntryComponent> = {
   Shell: Shell as EntryComponent,
   AgentTab: AgentTab as EntryComponent,
@@ -80,7 +84,15 @@ const COMPONENTS: Record<string, EntryComponent> = {
   Composer: stub("composer"),
   Column: stub("panel:session"),
   // A plugin frame (its mount is how the core tells the shell it holds unsaved work).
-  Terminal: (p) => <>{stub("panel:terminal")(p)}<iframe data-moss-mount="m-term" title="terminal frame" /></>,
+  Terminal: (p) => {
+    const control = (p.props.single as { control?: { current: unknown } } | undefined)?.control;
+    useEffect(() => {
+      if (!control || !closeTerminal) return;
+      control.current = { close: closeTerminal };
+      return () => { control.current = null; };
+    }, [control]);
+    return <>{stub("panel:terminal")(p)}<iframe data-moss-mount="m-term" title="terminal frame" /></>;
+  },
   Changes: ({ props }) => <button type="button" onClick={() => (props.onOpenFile as ((p: string) => void) | undefined)?.("src/a.ts")}>open the file</button>,
   Files: stub("panel:files"),
   ChangesAsked: stub("panel:diff"),
@@ -131,6 +143,16 @@ const COMPONENTS: Record<string, EntryComponent> = {
     }, []);
     return <div data-stub="panel:browser-pages" />;
   },
+  // A second one beside it.
+  KeptDocs: ({ props }) => {
+    useEffect(() => { if (props.closing === true) setTimeout(() => { docsLetGo?.(); emitLayerMessage({ type: "child-hold", child: "m-docs", held: false }); }, 60); }, [props.closing]);
+    return <iframe data-moss-mount="m-docs" title="another editor" data-closing={props.closing === true || undefined} />;
+  },
+  // An editor whose changes have a copy: told that the person closes it, it lets the copy go and holds nothing any more.
+  KeptSheets: ({ props }) => {
+    useEffect(() => { if (props.closing === true) setTimeout(() => emitLayerMessage({ type: "child-hold", child: "m-kept", held: false }), 20); }, [props.closing]);
+    return <iframe data-moss-mount="m-kept" title="an editor" data-tab={String(props.tab)} data-private={String(props.privateChat)} data-closing={props.closing === true || undefined} />;
+  },
   Notes: stub("panel:notes"),
   StartPage: stub("main:start"),
   NewPage: stub("main:new"),
@@ -175,8 +197,10 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
     settings: startSettings,
     sessions: { list: async () => { await listGate; return sessions; }, get: async (id: string) => sessions.find((x) => x.id === id)!, watch: (l: (v: SessionView) => void) => { onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, ...sessionsApi } as never,
   });
+  let notifyWidth: (() => void) | undefined;
   let notifyShard: (() => void) | undefined;
   api.settings.watch = (key, listener) => {
+    if (key === "panelWidth") notifyWidth = () => listener("panelWidth");
     if (key === "appearance.shard") notifyShard = () => listener("appearance.shard");
     return () => {};
   };
@@ -198,7 +222,7 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
   await act(() => settle(20));
   /** The window's `act` prop arriving after it has drawn (what a plugin frame's `shell.openPanel` becomes). */
   const send = async (extraProps: Record<string, unknown>) => { rendered.rerender(tree(extraProps)); await act(() => settle(20)); };
-  return { core, approvals, send, api, changedShard: () => notifyShard?.() };
+  return { core, approvals, send, api, changedWidth: () => notifyWidth?.(), changedShard: () => notifyShard?.() };
 }
 
 /** The shown tab's name: the selected tab of the strip in the title bar. */
@@ -369,6 +393,37 @@ describe("where the window starts, with no bots in it", () => {
       expect(document.querySelector(".cl-window__dialog")).toBeNull();
       expect(stubText("conversation")).toContain('"session":"code-1"');
       expect(tabs()).toEqual(strip);
+    } finally {
+      COMPONENTS.Shell = was;
+    }
+  });
+
+  test("with a window up over the page no key of the window's leaves the page, closes it or opens the search; hidden, they act again", async () => {
+    const was = COMPONENTS.Shell!;
+    COMPONENTS.Shell = WindowShell as EntryComponent;
+    try {
+      await mount();
+      fireEvent.click(screen.getByRole("button", { name: "go older" }));
+      await act(() => settle(20));
+      const over = document.querySelector(".cl-window")!.appendChild(document.createElement("div"));
+      over.innerHTML = '<div class="cl-over" role="dialog"></div>';
+      const primary = onMac() ? { metaKey: true } : { ctrlKey: true };
+      const down = (init: KeyboardEventInit) => async () => { fireEvent.keyDown(document.body, init); await act(() => settle(20)); };
+      const asked = (name: string, args: Record<string, string> = {}) => async () => { await act(async () => { emitLayerMessage({ type: "command", name, args }); await settle(20); }); };
+      const keys: [string, () => Promise<void>][] = [
+        ["Ctrl+Tab", down({ key: "Tab", ctrlKey: true })], ["Back", down({ key: "[", ...primary })], ["Search", down({ key: "k", ...primary })],
+        ["New tab", asked("tab-key", { chord: "new" })], ["Next tab", asked("tab-key", { chord: "next" })], ["Close tab", asked("tab-key", { chord: "close" })], ["New session", asked("open-new-session")],
+      ];
+      const now = () => JSON.stringify([stubText("conversation"), stubText("sidebar"), document.querySelector(".cl-window__bar .cl-tab[data-selected]")?.getAttribute("data-tab") ?? "none",
+        document.querySelectorAll(".cl-window__bar .cl-tab[data-tab]").length, document.querySelectorAll('[role="dialog"]').length]);
+      const moved: string[] = [];
+      for (const [name, press] of keys) { const before = now(); await press(); if (now() !== before) moved.push(name); }
+      expect(moved).toEqual([]);
+      // (A window set aside for a card, or kept hidden in Settings, holds nothing back.)
+      over.hidden = true;
+      const before = now();
+      await keys[1]![1]();
+      expect(now()).not.toBe(before);
     } finally {
       COMPONENTS.Shell = was;
     }
@@ -1100,6 +1155,40 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(stubText("panel:diff")).toContain('"openChanges":{"files":["src/a.ts","src/b.ts"],"file":"src/b.ts","made":[{"call":"c1","path":"src/b.ts"}],"n":2}');
   });
 
+  test("the shell leaves a refused browser tab open until another close succeeds", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);
+    await openOption("browser");
+    act(() => browserHost!.onPage(browserHost!.tab!, "p1"));
+    let busy = true;
+    browserHost!.control.current = { close: async () => { if (busy) throw new Error("The page is busy."); } };
+    const close = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Close Browser" }));
+      await act(() => settle());
+    };
+    await close();
+    expect(screen.getByText("The page is busy.")).toBeTruthy();
+    expect(frontView()).toBe("browser");
+    busy = false;
+    await close();
+    expect(screen.queryByText("The page is busy.")).toBeNull();
+    expect(tabRow()).toEqual([]);
+  });
+
+  test("a page dismissed after a second refusal stays closed when the browser reports it again", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);
+    await openOption("browser");
+    act(() => browserHost!.onPage(browserHost!.tab!, "p1"));
+    const host = browserHost!;
+    host.control.current = { close: async () => { throw new Error("The page is busy."); } };
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByRole("button", { name: "Close Browser" }));
+      await act(() => settle());
+    }
+    act(() => host.onList(["p1"]));
+    expect(tabRow()).toEqual([]);
+    expect(screen.queryByText("The page is busy.")).toBeNull();
+  });
+
   test("a browser tab the person opens asks for its address line's focus, once; the ask doesn't outlive the window", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);
     await openOption("browser");
@@ -1195,6 +1284,52 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(tabRow()).toEqual([]);
     await opened.send({ act: { n: 5, act: { kind: "panel", view: "terminal", to: "toggle" } } });
     expect(tabRow()).toEqual(["Terminal"]);
+  });
+
+  test("an editor hears which tab it is in and whether its chat is private; \"Close anyway\" tells it before it goes, so that its copy of the changes goes too", async () => {
+    const chats = SESSIONS.map((x) => (x.id === "code-1" ? { ...x, private: true } : x)) as SessionView[];
+    const opened = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("sheets", "sheets", "Sheets", { component: "KeptSheets" })], chats);
+    await opened.send({ act: { n: 1, act: { kind: "panel", view: "sheets#sheets", to: "open" } } });
+    const editor = () => document.querySelector<HTMLElement>('[data-moss-mount="m-kept"]');
+    expect({ ...editor()!.dataset }).toMatchObject({ tab: "code-1/sheets#sheets", private: "true" });
+    await act(async () => emitLayerMessage({ type: "child-hold", child: "m-kept", held: true, kept: true }));
+    await opened.send({ act: { n: 2, act: { kind: "panel", view: "sheets#sheets", to: "closed" } } });
+    expect(screen.getByRole("alertdialog").textContent).toContain("Close Sheets? It has changes that aren't saved.");
+    act(() => screen.getByRole("button", { name: "Close anyway" }).click());
+    expect([editor()?.dataset.closing, tabRow()]).toEqual(["true", ["Sheets"]]);
+    await act(() => Bun.sleep(120));
+    expect([editor(), tabRow()]).toEqual([null, []]);
+  });
+
+  test("closing the chat's own tab with \"Close anyway\" tells the editor too; leaving the tab lets its copy be", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] }, [added("sheets", "sheets", "Sheets", { component: "KeptSheets" })]);
+    await openOption("sheets#sheets");
+    const editor = () => document.querySelector<HTMLElement>('[data-moss-mount="m-kept"]');
+    await act(async () => emitLayerMessage({ type: "child-hold", child: "m-kept", held: true, kept: "older" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close The panels" }));
+    act(() => screen.getByRole("button", { name: "Close anyway" }).click());
+    expect(editor()?.dataset.closing).toBe("true");
+    await act(() => Bun.sleep(120));
+    expect(editor()).toBeNull();
+  });
+
+  test("closing a chat with two unsaved panels names both, and \"Close anyway\" tells both before they go", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] }, [added("sheets", "sheets", "Sheets", { component: "KeptSheets" }), added("docs", "docs", "Documents", { component: "KeptDocs" })]);
+    await openOption("sheets#sheets");
+    await openOption("docs#docs");
+    const editors = () => ["m-kept", "m-docs"].map((m) => document.querySelector<HTMLElement>(`[data-moss-mount="${m}"]`));
+    for (const child of ["m-kept", "m-docs"]) await act(async () => emitLayerMessage({ type: "child-hold", child, held: true, kept: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Close The panels" }));
+    expect(screen.getByRole("alertdialog").textContent).toContain("Sheets, Documents");
+    // Both stand until the last has let go, however long that takes here.
+    let stood: boolean[] | undefined;
+    docsLetGo = () => { stood = editors().map((e) => e !== null); };
+    try {
+      act(() => screen.getByRole("button", { name: "Close anyway" }).click());
+      expect(editors().map((e) => e?.dataset.closing)).toEqual(["true", "true"]);
+      await waitFor(() => expect(editors()).toEqual([null, null]), { timeout: 3_000 });
+      expect(stood).toEqual([true, true]);
+    } finally { docsLetGo = undefined; }
   });
 
   test("a panel hidden with the panel button comes back with its tabs; a hidden panel whose tab holds unsaved work asks before it goes", async () => {
@@ -1821,8 +1956,21 @@ describe("the session tabs in the top bar", () => {
     expect(toggles()).toContain("Terminal");
   });
 
-  test("two open sessions use one default shard and change together on a settings event", async () => {
-    const { api, changedShard } = await mount({ route: { route: "agent", params: { session: "code-1" } }, tabs: ["code-1", "code-0"] });
+  test("a session uses the mark and dark variant from its backend, with a letter for an unknown agent", async () => {
+    const icon = { mediaType: "image/png", data: "YQ==", at: 1 };
+    const iconDark = { ...icon, data: "Yg==" };
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, tabs: ["code-1", "code-0"] }, [],
+      [s("code-1", { kind: "coding", backend: "sample" }), s("code-0", { kind: "coding", backend: "unknown" })],
+      undefined, {}, { "agent.backends": () => ({ backends: [{ id: "sample", name: "Sample", icon, iconDark }] }) });
+    const tab = document.querySelector('[data-tab="code-1"]')!;
+    await waitFor(() => expect(tab.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,YQ=="));
+    expect(tab.querySelector("source")?.getAttribute("srcset")).toBe("data:image/png;base64,Yg==");
+    expect(document.querySelector('[data-tab="code-0"] [data-agent-mark=letter]')?.textContent).toBe("U");
+    expect(document.querySelector("[data-tab] [data-shard]")).toBeNull();
+  });
+
+  test("both MOSS backends use one default shard and change together on a settings event", async () => {
+    const { api, changedShard } = await mount({ route: { route: "agent", params: { session: "code-1" } }, tabs: ["code-1", "code-0"] }, [], SESSIONS.map(row => row.id === "code-1" ? { ...row, backend: "moss" } : row));
     const seeds = () => [...document.querySelectorAll(".cl-tab[data-tab] [data-shard]")].map((node) => node.getAttribute("data-shard"));
     expect(seeds()).toEqual(["session-5", "session-5"]);
     await act(async () => {
@@ -1847,7 +1995,7 @@ describe("the session tabs in the top bar", () => {
   });
 
   test("a turn blocked on a card shows needs-you on the tab's mark, though the engine keeps it at prompting; after the answer the mark clears", async () => {
-    const working = [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The panels", backend: "Codex", startedAt: 5, status: "prompting" })];
+    const working = [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The panels", backend: "moss-code", startedAt: 5, status: "prompting" })];
     const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [], working);
     const shard = () => document.querySelector('.cl-tab[data-tab="code-1"] [data-shard="session-5"]');
     const badge = () => shard()?.querySelector("[data-shard-badge]")?.getAttribute("data-status") ?? null;
@@ -1886,6 +2034,41 @@ describe("the tab keys follow the row you are in (the app takes ⌘/Ctrl+T, ⌘/
   const key = async (opened: Awaited<ReturnType<typeof mount>>, n: number, chord: "new" | "close" | "next" | "prev", where?: "panel") => { await opened.send({ tabKey: { n, chord, ...(where !== undefined ? { where } : {}) } }); };
   const OPEN = { route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] };
   const withSheets = [entry("sheets", "panel", "Sheets", { key: "sheets", id: "panel-sheets", source: "installed", fields: { title: "Sheets" } })];
+
+  for (const way of ["key", "middle click"]) test("a refused terminal closes on the second " + way, async () => {
+    let calls = 0;
+    closeTerminal = async () => { calls++; throw new Error("The terminal is busy."); };
+    const opened = await mount(OPEN);
+    const close = async (n: number) => {
+      if (way === "key") await key(opened, n, "close", "panel");
+      else {
+        const tab = document.querySelector('[data-panel-tab="terminal"]')!;
+        fireEvent.mouseDown(tab, { button: 1 });
+        fireEvent(tab, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+        await act(() => settle());
+      }
+    };
+    await close(1);
+    expect(screen.getByText("The terminal is busy.")).toBeTruthy();
+    expect(rowsPanel()).toEqual(["Terminal"]);
+    await close(2);
+    expect(calls).toBe(2);
+    expect(screen.queryByText("The terminal is busy.")).toBeNull();
+    expect(rowsPanel()).toEqual([]);
+    expect(sessionTabs()).toEqual(["code-1"]);
+  });
+
+  test("closing a session's tab closes no terminal of it: what runs there goes on", async () => {
+    let calls = 0;
+    closeTerminal = async () => { calls++; };
+    await mount(OPEN);
+    const tab = document.querySelector('.cl-tab[data-tab="code-1"]')!;
+    fireEvent.mouseDown(tab, { button: 1 });
+    fireEvent(tab, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+    await act(() => settle());
+    expect(sessionTabs()).toEqual([]);
+    expect(calls).toBe(0);
+  });
 
   test("with the focus in the panel: new shows the options page, next and previous move between its tabs, close closes the front one; the session strip is left alone", async () => {
     const opened = await mount(OPEN, withSheets);
@@ -2103,6 +2286,38 @@ describe("the side panel's kept width", () => {
     await act(() => settle(5));
     expect(w.hasAttribute("data-panel-sized")).toBe(false);
     expect(api.stored.get("panelWidth") ?? null).toBeNull();
+  });
+
+  test("the latest width from another window wins even when the previous read comes last", async () => {
+    lay(1440);
+    const { api, changedWidth } = await mount(code);
+    const old = Promise.withResolvers<number>();
+    let n = 0;
+    const get = api.settings.get;
+    api.settings.get = (async (key: string) => key !== "panelWidth" ? get(key) : ++n === 1 ? old.promise : 510) as typeof get;
+    changedWidth();
+    changedWidth();
+    await act(() => settle(5));
+    await act(async () => { old.resolve(420); await settle(5); });
+    expect(document.querySelector<HTMLElement>(".cl-window")?.style.getPropertyValue("--cl-panel-w")).toBe("510px");
+  });
+
+  test("a refused width leaves a quiet line until the next try", async () => {
+    lay(1440);
+    const { api } = await mount(code);
+    const edge = document.querySelector(".cl-panel-resizer")!;
+    const set = api.settings.set;
+    api.settings.set = async () => { throw new Error("The engine is away."); };
+    const resize = async () => {
+      fireEvent.keyDown(edge, { key: "ArrowLeft" });
+      fireEvent.keyUp(edge, { key: "ArrowLeft" });
+      await act(() => settle(5));
+    };
+    await resize();
+    expect(screen.getByText("The engine is away.")).toBeTruthy();
+    api.settings.set = set;
+    await resize();
+    expect(screen.queryByText("The engine is away.")).toBeNull();
   });
 
   test("a width set with the keys is written once, on release, as the one app-wide value", async () => {

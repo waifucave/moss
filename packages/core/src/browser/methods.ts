@@ -10,13 +10,15 @@
 // What the daemon registers from here (`daemon-parts.ts`): `browserViewerHandlers` (`browser.watchable` and
 // `browser.stream`, for a phone's link and `peer.call`, so another of the person's devices can watch a tab) and
 // `browserStreamDataHandlers` (`browser.stream.data`, the app's encoded chunks, from the pages' owner only).
-import { BROWSER_METHODS, MOSS_ERR, ERR, type Caller } from "@waifucave/moss-protocol";
+import { BROWSER_METHODS, BROWSER_POINT_PICTURE_B64_MAX, MOSS_ERR, ERR, type Caller } from "@waifucave/moss-protocol";
 import { decodeStrictBase64 } from "../agent/stage-image";
 import { MossRpcError, type MossConn, type MossHandler } from "../ipc/moss";
 import { handler, MethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
 import { MAX_VIEWPORT_PIXELS, type AppTabEvent, type StreamChunk } from "./contract";
 import { onlyHere, viewerOf } from "../links/through-here";
 import { BrowserError, type BrowserErrorCode } from "./policy";
+import type { DeviceViews } from "./device-view";
+import { PagePoints } from "./point-page";
 import type { RemoteTake } from "./remote-take";
 import { browserCallerOf, type BrowserCaller, type BrowserService, type ProtocolCaller } from "./service";
 
@@ -56,7 +58,7 @@ const asked = (o: Pick<BrowserMethodOptions, "self">, p: { computer?: string }):
 export function browserMethodHandlers(o: BrowserMethodOptions): Record<string, MethodHandler> {
   const { service } = o;
   const caller = (ctx: MethodContext): BrowserCaller => browserCallerOf(ctx.caller as ProtocolCaller, o.servingToolCall?.(ctx));
-  // A viewer's two calls (`browser.watchable`, `browser.stream`): the person on their phone is the person (their link
+  // A viewer's calls (`browser.watchable`, `browser.picture`, `browser.stream`): the person on their phone is the person (their link
   // says so), and so is the person at another of their computers (`peer.call`'s `as.kind: "user"`, from the device the
   // link authenticated): all of this computer's tabs, a bot's, a coding session's and their own. Another computer's
   // session (`as.kind: "session"`) is held to its own tabs, as for every other call of a peer.
@@ -89,6 +91,7 @@ export function browserMethodHandlers(o: BrowserMethodOptions): Record<string, M
   add(M.browserScreenshot.name, handler(M.browserScreenshot, async (p, ctx) => run(() => service.screenshot(caller(ctx), p.id, { ...(p.format !== undefined ? { format: p.format } : {}), ...(p.quality !== undefined ? { quality: p.quality } : {}) }))));
   add(M.browserCdp.name, handler(M.browserCdp, async (p, ctx) => ({ result: await run(() => service.cdp(caller(ctx), p.id, p.method, p.params, p.viewport !== undefined ? { viewport: p.viewport } : {})) })));
   add(M.browserWatchable.name, handler(M.browserWatchable, async (p, ctx) => { asked(o, p); return { tabs: service.tabs(viewer(ctx)), ...(o.self === undefined ? {} : { computer: o.self() }) }; }));
+  add(M.browserPicture.name, handler(M.browserPicture, async (p, ctx) => { asked(o, p); return run(() => service.picture(viewer(ctx), p.id, p.after)); }));
   add(M.browserStream.name, handler(M.browserStream, async (p, ctx) => {
     const device = o.deviceOf?.(ctx) ?? viewerOf(ctx);
     if (device === undefined) throw new MethodError(MOSS_ERR.ROLE_REFUSED, "a stream goes to a device: this call didn't come on a device's link");
@@ -106,12 +109,12 @@ export function browserMethodHandlers(o: BrowserMethodOptions): Record<string, M
   return handlers;
 }
 
-/** The two calls another device of the person makes to watch a tab, and nothing else of `browser.*` (the app's and the
- *  layers' calls have their own doors, `rpc-handlers.ts` and `app-port.ts`): `browser.watchable` and `browser.stream`,
+/** The calls another device of the person makes to watch a tab, and nothing else of `browser.*` (the app's and the
+ *  layers' calls have their own doors, `rpc-handlers.ts` and `app-port.ts`): `browser.watchable`, `browser.picture` and `browser.stream`,
  *  for a phone's link and for `peer.call`. Register them by these names, never the whole record. */
 export function browserViewerHandlers(o: BrowserMethodOptions): Record<string, MethodHandler> {
   const all = browserMethodHandlers(o);
-  const names = [BROWSER_METHODS.browserWatchable.name, BROWSER_METHODS.browserStream.name];
+  const names = [BROWSER_METHODS.browserWatchable.name, BROWSER_METHODS.browserPicture.name, BROWSER_METHODS.browserStream.name];
   return Object.fromEntries(names.map((n) => [n, all[n]!]));
 }
 
@@ -119,7 +122,7 @@ export function browserViewerHandlers(o: BrowserMethodOptions): Record<string, M
  *  tab they are watching, and gives it back. Only the person's own call: a session's, a plugin's or the core's (here, or on the
  *  calling computer) is refused, and the device is the one the authenticated link says, never a param. `giveBack` is also the
  *  layer's (`rpc-handlers.ts`), which hands every other role to this one. */
-export function browserTakeHandlers(o: { take: RemoteTake } & Pick<BrowserMethodOptions, "deviceOf" | "self">): Record<"browser.take" | "browser.giveBack", MethodHandler> {
+export function browserTakeHandlers(o: { take: RemoteTake; views?: DeviceViews } & Pick<BrowserMethodOptions, "deviceOf" | "self"> & Partial<Pick<BrowserMethodOptions, "service">>): Record<"browser.take" | "browser.giveBack" | "browser.device" | "browser.point", MethodHandler> {
   const M = BROWSER_METHODS;
   const person = (ctx: MethodContext): string => {
     const c = ctx.caller as Caller;
@@ -129,7 +132,27 @@ export function browserTakeHandlers(o: { take: RemoteTake } & Pick<BrowserMethod
     if (device === undefined) throw new MethodError(MOSS_ERR.ROLE_REFUSED, "a take comes from a device: this call didn't come on a device's link");
     return device;
   };
+  const points = new PagePoints();
   return {
+    // The person shows a tab they watch as a phone's or a tablet's page (`device-view.ts`).
+    [M.browserDevice.name]: handler(M.browserDevice, async (p, ctx) => {
+      const device = person(ctx);
+      asked(o, p);
+      if (o.views === undefined) throw new MethodError(ERR.INVALID_REQUEST, "this environment shows no page as a device", { code: "refused" });
+      await run(() => o.views!.show(device, p.id, p.stream, p.device));
+      return { ok: true as const };
+    }),
+    // The person points at a part of a page from their phone: the desktop panel's reading, with the picture they point in.
+    [M.browserPoint.name]: handler(M.browserPoint, async (p, ctx) => {
+      person(ctx);
+      asked(o, p);
+      const service = o.service;
+      if (service === undefined) throw new MethodError(ERR.INVALID_REQUEST, "this environment has no browser", { code: "refused" });
+      return run(async () => {
+        const said = await points.point((tab, method, params) => service.cdp({ kind: "user" }, tab, method, params), p.id, p.of);
+        return p.of === undefined ? { ...said, picture: await pictureFor(service, p.id) } : said;
+      });
+    }),
     [M.browserTake.name]: handler(M.browserTake, async (p, ctx) => {
       const device = person(ctx);
       asked(o, p);
@@ -142,7 +165,16 @@ export function browserTakeHandlers(o: { take: RemoteTake } & Pick<BrowserMethod
       await run(() => o.take.giveBack(device, p.id));
       return { ok: true as const };
     }),
-  } as Record<"browser.take" | "browser.giveBack", MethodHandler>;
+  } as Record<"browser.take" | "browser.giveBack" | "browser.device" | "browser.point", MethodHandler>;
+}
+
+/** The page's picture for a phone, as good as one frame of its link takes. */
+async function pictureFor(service: Pick<BrowserService, "screenshot">, tab: string): Promise<{ format: "jpeg"; data: string }> {
+  for (const quality of [80, 60, 40, 20]) {
+    const shot = await service.screenshot({ kind: "user" }, tab, { format: "jpeg", quality });
+    if (shot.format === "jpeg" && shot.data.length <= BROWSER_POINT_PICTURE_B64_MAX) return { format: "jpeg", data: shot.data };
+  }
+  throw new BrowserError("page_failed", "The page is too large to point at from the phone. Choose a smaller size for it.");
 }
 
 /** `browser.stream.data`: the encoded chunks of a streamed tab, from the connection that runs the browser's pages (the

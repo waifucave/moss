@@ -20,6 +20,7 @@ const vector = appById("vectorcraft")!;
 const pdf = appById("pdfcraft")!;
 
 class StubEditor implements EditorLike {
+  async givesCopies() { return true; }
   status: EditorStatus = "idle";
   dirty = false;
   name?: string;
@@ -143,6 +144,8 @@ describe("the unsaved dot follows the editor's report", () => {
     expect(document.querySelector("[data-creative-dirty]")).toBeNull();
     await act(async () => { editor.dirty = true; editor.tell(); await settle(); });
     expect(document.querySelector("[data-creative-dirty]")).not.toBeNull();
+    // No copy yet: the hold says that there will be one, so that the panel is told when it is closed with its changes.
+    expect(bridgeCalls("holdAwake").at(-1)!.args).toEqual([true, { kept: "older" }]);
     await act(async () => { editor.dirty = false; editor.tell(); await settle(); });
     expect(document.querySelector("[data-creative-dirty]")).toBeNull();
   });
@@ -469,6 +472,11 @@ describe("Save pressed outside the editor of a file of the person's own (the lib
         await wait(() => names.length === 1);
         expect([names, [...fs.store.keys()], editor.dirty, editor.drawn]).toEqual([[other], [other], true, "three"]);
         expect([await save(5), textOf(fs.store.get(other))?.includes("three"), fs.store.size]).toEqual([{ dirty: false, saved: 5 }, true, 1]);
+        // Drawn while that save was being written: the page is told that something is unsaved, so leaving after the save waits.
+        await act(async () => editor.draw("four"));
+        const saved = editor.saved.bind(editor);
+        editor.saved = async () => { editor.saved = saved; await saved(); editor.draw("five"); };
+        expect([await save(6), textOf(fs.store.get(other))?.includes("four"), editor.dirty]).toEqual([{ dirty: true, saved: 6 }, true, true]);
         // A name that is taken is said, and nothing moves.
         fs.store.set(path, new Uint8Array([1]));
         await rename("Logo");

@@ -19,6 +19,7 @@
 // Beta away the card says so. The person talks with it aloud from there too, and with Beta away the talk says so and ends. Before that, a bot: it runs on the main environment of the two, and its card is shown and pressed in MOSS's window on the other one.
 // A chat moves through the window with its files. Once Beta is off, another goes on here in a copy with only its words.
 // With --relay the two links have only the product's default relay between them (a few megabytes go through it): the smaller video.
+import { personName } from "./person";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -99,9 +100,9 @@ const logOf = (name: string): string => { try { return readFileSync(join(logs, `
 interface Engine { name: string; home: string; user: string; env: Record<string, string>; app: MossClient; words: string[][]; /** Its engine's process, which leads a group of its own: its link and what it runs are in it. */ proc: ChildProcess; /** Starts it again on the same home, once it ended. */ again(): Promise<void> }
 
 async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, settings: object): Promise<Engine> {
-  const user = join(root, name, "user"), tmp = join(root, name, "tmp"), keychain = join(root, name, "k.keychain-db");
+  const user = join(root, name, personName()), tmp = join(root, name, "tmp"), keychain = join(root, name, "k.keychain-db");
   // Chats have their folders beside MOSS's home, inside the person's.
-  const home = SESSIONS && !OUTPUT ? join(user, ".moss") : join(root, name, "home");
+  const home = SESSIONS && !OUTPUT ? join(user, ".moss") : join(root, name, `${personName()} home`);
   for (const d of [home, user, tmp]) mkdirSync(d, { recursive: true, mode: 0o700 });
   spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, keychain]);
   spawnSync("security", ["set-keychain-settings", keychain]);
@@ -332,7 +333,8 @@ async function sound(page: string, engines: Engine[]): Promise<void> {
   if (played.status !== 0) { row("sound_not_judged", `this runner plays nothing: ${played.stderr.trim().slice(0, 200)}`); return; }
   const pitch = heard.seconds > 0 ? heard.swings / heard.seconds : 0;
   check("a_tone_there_is_heard_here", heard.seconds > 3 && Math.abs(pitch - 440) < 15, `${heard.seconds.toFixed(2)} s at ${pitch.toFixed(0)} Hz`);
-  await press("Mute", "[data-screen-sound=on]");
+  await press("whose sound is heard", "[data-screen-sound=on]");
+  await press("no sound", "[data-menu-item=none]");
 }
 
 /** MOSS Code offscreen on an engine; its DevTools port. */
@@ -814,15 +816,20 @@ async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
     check("the_panel_says_where_it_runs", await until("the line", 20_000, async () => (await line()).startsWith("This page runs on Beta.")).catch(() => false), await line());
     check("its_picture_is_drawn_here", await until("the picture", 30_000, () => /the panel drew the host's tab \((\d+)x(\d+)\)/.test(logOf("app"))).catch(() => false), /the panel drew the host's tab \([^)]*\)/.exec(logOf("app"))?.[0] ?? "no picture");
     // The field stands at 600..900 by 380..440 in the page's own points; the panel shows the page smaller.
-    writeFileSync(pressFile, "750,410,typedfromhere");
-    const landed = await until("the press at the page", 20_000, () => said.presses[0]).catch(() => undefined);
+    // The first press only takes the page over: it was made on a picture of it.
+    writeFileSync(pressFile, "750,410,early");
+    check("the_panel_says_the_person_has_it", await until("the line", 20_000, async () => (await line()).includes("You have it now")).catch(() => false), await line());
+    await sleep(1_000);
+    check("the_first_press_only_takes_over", said.presses.length === 0 && said.typed === "", J(said));
+    const landed = await until("the press at the page", 20_000, () => { if (said.presses[0] === undefined) writeFileSync(pressFile, "750,410"); return said.presses[0]; }, 1_000).catch(() => undefined);
     check("a_press_lands_where_it_was_made", landed !== undefined && Math.abs(landed.x - 750) <= 3 && Math.abs(landed.y - 410) <= 3, J(landed ?? null));
+    await sleep(500);
+    writeFileSync(pressFile, "750,410,typedfromhere");
     check("typing_reaches_the_page", await until("the typing", 15_000, () => said.typed === "typedfromhere").catch(() => false), said.typed);
-    check("the_panel_says_the_person_has_it", await until("the line", 10_000, async () => (await line()).includes("You have it now")).catch(() => false), await line());
     const told = async (): Promise<string> => J(await beta.app.request("session.history", { id: session, limit: 100 }));
     check("its_agent_is_told", await until("the notes", 20_000, async () => { const t = await told(); return t.includes(`The person opened a new tab in your browser, at http://localhost:${port}/`) && t.includes("The person took over the browser tab"); }).catch(() => false));
     await press("Give back", ".cl-browser__give-back");
-    check("given_back", await until("the line", 10_000, async () => (await line()).includes("Press in it to take over")).catch(() => false), await line());
+    check("given_back", await until("the line", 10_000, async () => (await line()).includes("until you take over")).catch(() => false), await line());
     check("its_agent_hears_that_too", await until("the notice", 20_000, async () => (await told()).includes("The person gave the tab back")).catch(() => false));
   } catch (e) {
     row("window_text", (await windowText().catch(() => "(unread)")).slice(0, 4000));

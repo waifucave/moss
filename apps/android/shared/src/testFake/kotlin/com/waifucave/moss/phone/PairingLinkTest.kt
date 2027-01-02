@@ -9,8 +9,20 @@ import com.waifucave.moss.phone.vm.message
 import android.content.Intent
 import android.net.Uri
 import com.waifucave.moss.phone.ui.takePairingLink
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.runtime.CompositionLocalProvider
+import com.waifucave.moss.phone.ui.LocalStill
+import com.waifucave.moss.phone.ui.MossTheme
+import com.waifucave.moss.phone.ui.PairingLinkEffect
+import com.waifucave.moss.phone.ui.PairingScreen
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,6 +39,19 @@ class PairingLinkTest {
     private val raw = "clover-pair:1:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QA"
     private fun link(app: String, code: String) = "https://moss.waifucave.com/pair/$app#$code"
     private fun fake() = FakeEngineClient(Scenario.unpaired)
+
+    @Test fun pairingEndingsHaveDifferentInstructions() {
+        val endings = listOf(PairingError.computerDeclined, PairingError.cancelledThere, PairingError.expired, PairingError.connectionLost)
+        assertEquals(4, endings.map { it.message }.distinct().size)
+        assertTrue(PairingError.connectionLost.message.contains("Connection lost"))
+    }
+
+    @Test fun shortCodeExplainsHowToCopyThePhoneText() = runTest {
+        val model = PairingModel(fake(), PhoneApp.moss)
+        model.scanned("ABCD-2345-6789-ABCD-2345-6789")
+        val failed = model.step as PairingModel.Step.Failed
+        assertTrue(failed.error.message.contains("Copy pairing text"))
+    }
 
     // ---- Reading
 
@@ -110,27 +135,79 @@ class PairingLinkTest {
         assertTrue(m.step is PairingModel.Step.Confirming)
     }
 
-    @Test fun anOpenedLinkAsksFirstAndDialsNothingUntilTheTap() = runTest {
+    @Test fun anOpenedLinkGoesOnLikeAScanWithNothingAsked() = runTest {
         val c = fake()
         val m = PairingModel(c, PhoneApp.moss)
         m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
-        assertEquals(PairingModel.Step.AskingLink, m.step)
-        assertEquals("opened by a link: nothing is dialled before the tap", 0, c.pairingDials)
-        // A second link still dials nothing; a no leaves the scanner and the code is gone.
-        m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc2")
-        m.declineLink()
-        assertEquals(PairingModel.Step.Scanning, m.step)
-        m.goOn()
-        assertEquals("a no dials nothing, and goOn after it has nothing to dial", 0, c.pairingDials)
-        // A yes dials once, and the words are the same as a scan's.
-        m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
-        m.goOn()
         assertEquals(1, c.pairingDials)
         val scan = PairingModel(fake(), PhoneApp.moss)
         scan.scanned("moss-pair:abc")
-        assertEquals((scan.step as PairingModel.Step.Confirming).proposal, (m.step as PairingModel.Step.Confirming).proposal)
+        assertEquals("which environment, and the same words, as after a scan",
+            (scan.step as PairingModel.Step.Confirming).proposal, (m.step as PairingModel.Step.Confirming).proposal)
         m.confirm()
         assertEquals(PairingModel.Step.Paired(PairedComputer("Studio", "Phone")), m.step)
+    }
+
+    @Test fun nothingIsPairedUntilTheEnvironmentConfirms() = runTest {
+        val c = fake().also { it.waitingForComputer = true }
+        val m = PairingModel(c, PhoneApp.moss)
+        m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
+        val asked = launch { m.confirm() }
+        testScheduler.runCurrent()
+        assertTrue(m.step is PairingModel.Step.Confirming)
+        assertNull(c.pairedComputer())
+        c.pairingAnswer!!.complete(true)
+        asked.join()
+        assertEquals(PairingModel.Step.Paired(PairedComputer("Studio", "Phone")), m.step)
+        assertNotNull(c.pairedComputer())
+    }
+
+    @Test fun cancelWhileTheEnvironmentIsAskedPairsNothingUnlessItsYesCameFirst() = runTest {
+        for (yesFirst in listOf(false, true)) {
+            val c = fake().also { it.waitingForComputer = true }
+            val m = PairingModel(c, PhoneApp.moss)
+            m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
+            val asked = launch { m.confirm() }
+            testScheduler.runCurrent()
+            if (yesFirst) c.pairingAnswer!!.complete(true)
+            m.cancel()
+            asked.join()
+            assertEquals(if (yesFirst) PairingModel.Step.Paired(PairedComputer("Studio", "Phone")) else PairingModel.Step.Scanning, m.step)
+            assertFalse(m.cancelling)
+            assertEquals(yesFirst, c.pairedComputer() != null)
+        }
+    }
+
+    @Test fun cancelInTheMomentTheWordsAppearSendsNothingMore() = runTest {
+        val c = fake().also { it.waitingForComputer = true }
+        val m = PairingModel(c, PhoneApp.moss)
+        m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
+        val asked = launch { m.confirm() }
+        m.cancel()
+        asked.join()
+        assertEquals(PairingModel.Step.Scanning, m.step)
+        assertEquals(0, c.confirmationCount)
+        assertFalse(m.cancelling)
+    }
+
+    @Test fun aLinkKeepsWhatWasTypedOfACodeUntilThePhoneIsPaired() = runTest {
+        val m = PairingModel(fake(), PhoneApp.moss)
+        m.typedCode = "ABCD-EF"
+        m.opened("https://moss.waifucave.com/pair/moss#moss-pair:expired")
+        assertEquals(PairingModel.Step.Failed(PairingError.expired), m.step)
+        m.retry()
+        assertEquals("ABCD-EF", m.typedCode)
+        m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
+        m.confirm()
+        assertEquals("", m.typedCode)
+    }
+
+    @Test fun aLinkIsLeftAloneOnAPhoneThatIsPaired() = runTest {
+        val c = FakeEngineClient(Scenario.idle)
+        val m = PairingModel(c, PhoneApp.moss)
+        assertFalse(m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc"))
+        assertEquals(PairingModel.Step.Scanning, m.step)
+        assertEquals(0, c.pairingDials)
     }
 
     @Test fun theOtherAppsLinkNeverPairsAndSaysWhereToOpenIt() = runTest {
@@ -157,7 +234,7 @@ class PairingLinkTest {
             scanned.scanned(text)
             assertEquals(text, PairingModel.Step.Failed(PairingError.unreadableCode), scanned.step)
         }
-        assertEquals("That isn't a MOSS pairing code. Scan the code your environment shows.", PairingError.unreadableCode.message)
+        assertEquals("A phone needs the full pairing text. Scan the QR code or choose Copy pairing text beside it and paste it here.", PairingError.unreadableCode.message)
         assertEquals(0, c.pairingDials)
     }
 
@@ -166,8 +243,6 @@ class PairingLinkTest {
         for (text in listOf("moss-pair:abc", "clover-pair:1:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QA", "http://moss.waifucave.com/pair/moss#moss-pair:abc")) {
             val m = PairingModel(c, PhoneApp.moss)
             m.opened(text)
-            assertEquals(text, PairingModel.Step.Failed(PairingError.unreadableCode), m.step)
-            m.goOn()
             assertEquals(text, PairingModel.Step.Failed(PairingError.unreadableCode), m.step)
         }
         assertEquals(0, c.pairingDials)
@@ -183,7 +258,6 @@ class PairingLinkTest {
         assertEquals(PairingModel.Step.Failed(PairingError.expired), scanned.step)
         val opened = PairingModel(fake(), PhoneApp.moss)
         opened.opened("https://moss.waifucave.com/pair/moss#moss-pair:expired")
-        opened.goOn()
         assertEquals(PairingModel.Step.Failed(PairingError.expired), opened.step)
         assertEquals("That code has expired. Show a new one on your environment.", PairingError.expired.message)
     }
@@ -198,17 +272,47 @@ class PairingLinkTest {
         m.opened("https://example.com")
         assertEquals(PairingModel.Step.Failed(PairingError.unreadableCode), m.step)
         m.opened("https://moss.waifucave.com/pair/moss#moss-pair:three")
-        assertEquals(PairingModel.Step.AskingLink, m.step)
+        assertTrue("the new link replaces the failed try", m.step is PairingModel.Step.Confirming)
     }
 }
 
-/** The activity's handoff, as `MainActivity` does it: the link in a VIEW Intent reaches the confirm screen and is cleared from the Intent. */
+/** The activity's handoff, as `MainActivity` does it: the link in a VIEW Intent reaches the words and is cleared from the Intent. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PairingLinkIntentTest {
+    @get:Rule val compose = createComposeRule()
+
+    /** The link leaves the inbox at once and its pairing goes on: the screen shows the words of the environment and a Cancel, and no question. */
+    @Test fun aLinkFromTheInboxGoesOnToTheWordsWithACancelAndNoQuestion() {
+        val c = FakeEngineClient(Scenario.unpaired).also { it.waitingForComputer = true; it.dialsUntil = CompletableDeferred() }
+        val inbox = PairingLinkInbox()
+        val m = PairingModel(c, PhoneApp.moss)
+        compose.setContent {
+            CompositionLocalProvider(LocalStill provides true) {
+                MossTheme(dark = false) {
+                    PairingLinkEffect(inbox, false, m, "MOSS")
+                    PairingScreen(m, "MOSS", sampleCode = "moss-pair:sample") {}
+                }
+            }
+        }
+        compose.runOnIdle { inbox.offer(view) }
+        compose.waitForIdle()
+        assertNull("the link was taken", inbox.pending)
+        assertEquals("and its environment dialled", 1, c.pairingDials)
+        assertEquals(PairingModel.Step.Checking, m.step)
+        compose.runOnIdle { c.dialsUntil!!.complete(Unit) }
+        compose.waitForIdle()
+        assertTrue("the words: ${m.step}", m.step is PairingModel.Step.Confirming)
+        compose.onNodeWithText("Waiting for Studio").assertExists()
+        compose.onNodeWithTag("pair-cancel").performClick()
+        compose.waitForIdle()
+        assertEquals(PairingModel.Step.Scanning, m.step)
+        assertEquals(1, c.pairingDials)
+    }
+
     private val view = "https://moss.waifucave.com/pair/moss#moss-pair:abc"
 
-    @Test fun openedByIntentTheConfirmScreenAppearsAndTheIntentIsCleared() = runTest {
+    @Test fun openedByIntentTheWordsAppearAndTheIntentIsCleared() = runTest {
         val c = FakeEngineClient(Scenario.unpaired)
         val inbox = PairingLinkInbox()
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(view))
@@ -218,8 +322,8 @@ class PairingLinkIntentTest {
         assertNull(intent.dataString)
         val m = PairingModel(c, PhoneApp.moss)
         m.opened(inbox.pending!!)
-        assertEquals(PairingModel.Step.AskingLink, m.step)
-        assertEquals("nothing is dialled before the tap", 0, c.pairingDials)
+        assertTrue(m.step is PairingModel.Step.Confirming)
+        assertEquals(1, c.pairingDials)
     }
 
     @Test fun onlyAViewIntentIsReadAnythingElseIsLeftAlone() {

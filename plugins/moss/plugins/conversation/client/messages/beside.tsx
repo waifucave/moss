@@ -1,33 +1,30 @@
 // What stands beside a session, from its replies (the owner, 2026-12-23): a new session that goes on from one, and in a side chat the way
 // back: a reply, or the words marked in it, sent to the main conversation as the person's message. Nothing goes there by itself.
+import { errorWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type { MessageContext } from "../context";
 import { IconCheck, IconPin, IconSendOn } from "../icons";
 import { S } from "../strings";
 import type { ConversationItem } from "../types";
 
-/** The replies a new session can go on from. A running turn's own replies aren't finished; an agent that copies its conversation only as
- *  it stands goes on from the last one, once it is at rest. */
+/** Which of the replies that end a turn (`BotItem.ends`) a new session can go on from: any of them, or, for an agent that copies its
+ *  conversation only as it stands, the last one once it is at rest. */
 export function branchableOf(items: readonly ConversationItem[], running: boolean, from: "answer" | "end" = "answer"): NonNullable<MessageContext["branchable"]> {
-  if (from === "end") {
-    const last = running ? undefined : items.findLast((i) => i.kind === "bot");
-    return { only: last?.kind === "bot" && last.seq !== undefined ? last.seq : -1 };
-  }
-  if (!running) return {};
-  const asked = items.findLast((i) => i.kind === "user");
-  return { before: asked?.kind === "user" && asked.seq !== undefined ? asked.seq : -1 };
+  if (from !== "end") return {};
+  const last = running ? undefined : items.findLast((i) => i.kind === "bot");
+  return { only: last?.kind === "bot" && last.seq !== undefined ? last.seq : -1 };
 }
 
-export function canBranch(b: MessageContext["branchable"], seq: number | undefined): boolean {
-  if (b === undefined || seq === undefined) return false;
-  return (b.only === undefined || b.only === seq) && (b.before === undefined || seq < b.before);
+export function canBranch(b: MessageContext["branchable"], item: { seq?: number; ends?: true }): boolean {
+  if (b === undefined || item.seq === undefined || item.ends !== true) return false;
+  return b.only === undefined || b.only === item.seq;
 }
 
 /** Pins an answer, to find it again in the session's overview, or takes the pin off. */
 export function Pin({ seq, on, pin, onNote }: { seq: number; on: boolean; pin: (seq: number, on: boolean) => Promise<unknown>; onNote: (note: string | undefined) => void }) {
   const press = () => {
     onNote(undefined);
-    pin(seq, !on).catch((err: unknown) => onNote(err instanceof Error && err.message !== "" ? err.message : S.actionFailed));
+    pin(seq, !on).catch((err: unknown) => onNote(err instanceof Error && err.message !== "" ? errorWords(err) : S.actionFailed));
   };
   return <button type="button" className="cl-conv-action" data-pin="" aria-pressed={on} aria-label={on ? S.unpin : S.pin} title={on ? S.unpin : S.pin} onClick={press}><IconPin selected={on} /></button>;
 }
@@ -44,7 +41,7 @@ export function SendOn({ text, send, onNote, onSent }: { text: () => string; sen
     onNote(undefined);
     send(words).then(
       () => { if (live.current) { setState("sent"); onSent?.(); } },
-      (err: unknown) => { if (live.current) { setState(undefined); onNote(err instanceof Error && err.message !== "" ? err.message : S.actionFailed); } },
+      (err: unknown) => { if (live.current) { setState(undefined); onNote(err instanceof Error && err.message !== "" ? errorWords(err) : S.actionFailed); } },
     );
   };
   return (

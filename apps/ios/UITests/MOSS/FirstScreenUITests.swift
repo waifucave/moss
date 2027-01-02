@@ -155,6 +155,7 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertTrue(opened.waitForExistence(timeout: 15))
     }
 
+    @MainActor
     func testSearchOpensTheMessageItFound() {
         let app = launch(["-screen", "home"])
         XCTAssertTrue(app.buttons["drawer-open"].waitForExistence(timeout: 30))
@@ -171,8 +172,8 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertTrue(match.waitForExistence(timeout: 20))
         match.tap()
         let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
-        XCTAssertTrue(bubble.waitForExistence(timeout: 15))
-        XCTAssertTrue(bubble.isHittable)
+        // The transcript can contain the match before it has scrolled from the end to that message.
+        XCTAssertTrue(bubble.wait(for: \.isHittable, toEqual: true, timeout: 15))
     }
 
     func testNoBotsOffersCreation() {

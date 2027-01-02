@@ -13,12 +13,13 @@ import kotlin.math.roundToInt
 data class PlanRow(val title: String, val part: Double?, val status: String, val detail: String = "", val note: String? = null, val quiet: Boolean = false)
 
 /** `usage.plans`: the windows running now; the last known ones that are over, and the apps that are there and whose plan was never read, neither of
- *  which an environment from before them tells. */
-data class PlansRead(val readings: List<PlanAmount>, val last: List<PlanAmount> = emptyList(), val unread: List<String> = emptyList()) {
+ *  which an environment from before them tells. [waits]: the apps that wait for something; one never read is in [unread] too. */
+data class PlansRead(val readings: List<PlanAmount>, val last: List<PlanAmount> = emptyList(), val unread: List<String> = emptyList(), val waits: List<PlanWait> = emptyList()) {
     /** The fullest window first, a stale one after the fresh ones, what everybody together uses after the person's own; then the windows that are over,
-     *  the latest read first; then the apps never read. None when nothing was read of any app. */
+     *  the latest read first; then the apps that wait for something and those never read. None when nothing was read of any app and none waits. */
     internal fun rows(now: Long, zone: ZoneId = ZoneId.systemDefault()): List<PlanRow> {
-        if (readings.isEmpty() && last.isEmpty()) return emptyList()
+        val waiting = waits.mapNotNull { w -> w.words(now)?.let { w.source to PlanRow(planSource(w.source), null, it, quiet = true) } }
+        if (readings.isEmpty() && last.isEmpty() && waiting.isEmpty()) return emptyList()
         val running = readings.map { r ->
             val age = r.readAt?.let { now - it } ?: 0
             val stale = age > STALE
@@ -34,13 +35,24 @@ data class PlansRead(val readings: List<PlanAmount>, val last: List<PlanAmount> 
             val time = TimeText.divider(at, now, zone)
             PlanRow(r.title, null, if (day(at) == day(now)) phoneText("{0}% at {1}", r.percent.roundToInt(), time) else "${r.percent.roundToInt()}% · $time", quiet = true)
         }
-        return running + ended + unread.map { PlanRow(planSource(it), null, phoneText("Not read yet"), quiet = true) }
+        return running + ended + waiting.map { it.second } + unread.filter { id -> waiting.none { it.first == id } }.map { PlanRow(planSource(it), null, phoneText("Not read yet"), quiet = true) }
     }
     private companion object {
         /** A reading older than this is the last known one, and says its age. */
         const val AGED = 3_600_000L
         /** From here on it is quieter, and only its age is said. */
         const val STALE = 6 * AGED
+    }
+}
+
+/** An app with nothing new to show, and why: `not-opened`, macOS still has to ask about it before its first start; `slow`, it ran out of time again and
+ *  again and is asked again at [nextAt]. */
+data class PlanWait(val source: String, val computer: String, val why: String, val nextAt: Long? = null) {
+    /** As a sentence; none for a reason this app doesn't know. */
+    internal fun words(now: Long): String? = when {
+        why == "not-opened" -> phoneText("macOS asks about {0} before its first start. Open it once on {1}, then its usage shows here.", planSource(source), computer)
+        why == "slow" && nextAt != null -> phoneText("{0} didn’t answer in time. MOSS asks it again {1}.", planSource(source), TimeText.relative(maxOf(nextAt, now + 60_000), now))
+        else -> null
     }
 }
 

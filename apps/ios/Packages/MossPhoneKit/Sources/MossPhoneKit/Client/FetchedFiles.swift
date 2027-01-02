@@ -19,7 +19,19 @@ public enum FetchedFiles {
     /// A file's name as one of a folder's: an engine's words never make a path.
     static func safe(_ name: String) -> String {
         let last = name.split(whereSeparator: { $0 == "/" || $0 == "\\" || $0 == ":" || $0 == "\0" }).last.map(String.init) ?? ""
-        return last.isEmpty || last.allSatisfy({ $0 == "." }) ? "file" : String(last.suffix(180))
+        if last.isEmpty || last.allSatisfy({ $0 == "." }) { return "file" }
+        // The phone's file system (APFS) takes 255 UTF-16 units of a name, whatever they weigh in bytes: a Japanese letter is one, most
+        // emoji are two. The end of a longer one's stem goes, never the ending.
+        let kind = (last as NSString).pathExtension
+        let ending = kind.isEmpty || kind.utf16.count > 20 ? "" : "." + kind
+        var stem = String(last.dropLast(ending.count))
+        // Counted as the disk gets it, taken apart: が is two units, 한 three, é two.
+        func taken(_ s: String) -> Int { s.decomposedStringWithCanonicalMapping.utf16.count }
+        var units = taken(stem)
+        while !stem.isEmpty, units + taken(ending) > 255 { units -= taken(String(stem.removeLast())) }
+        // (One letter with hundreds of marks on it goes whole, and may leave nothing, or dots alone.)
+        let cut = stem + ending
+        return cut.allSatisfy({ $0 == "." }) ? "file" : cut
     }
     private static func place(_ id: String) -> URL { folder.appendingPathComponent(safe(id), isDirectory: true) }
     private static let part = "part"

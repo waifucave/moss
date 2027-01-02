@@ -9,7 +9,8 @@
 //   * face: no pins at all (or only the look her name gives, stored since: face.ts) gets the default's look.
 // The step is recorded in `user-layers/moved/default-bot.json` (beside the move's journal, in the fenced folder) the first
 // time her live record is looked at, whatever it changed, so it never runs twice: a person who later un-pins a trait or
-// renames her is never overruled at the next start. A home where she is archived or absent is not marked: she is
+// renames her is never overruled at the next start. Her instructions alone are looked at on every start: a text that is still,
+// word for word, an earlier default's was changed by nobody, so new words reach a home the step ran in long ago. A home where she is archived or absent is not marked: she is
 // refreshed at the start after the person brings her back, if she is still untouched. Only the earlier defaults' hashes are
 // kept here, to recognise them.
 import { createHash } from "node:crypto";
@@ -58,7 +59,13 @@ const OLD_INSTRUCTIONS = new Set([
   "5ca7ad28abbc3599", "39892f50c1799862", "718da5ebb6b5bc07", "dd710010569ae5f2", "a4b9409ba7f222ce", "6855e8ea00979d75", "51918ae507e4b90d",
   // Until 2026-12-26: its line about reminders.
   "59ba9d8ab353a133",
+  // Until 2026-12-29: its setup in a fixed order.
+  "1c6d75c73dcf29ee",
+  // Until 2026-12-30: its line about asking before what is hard to undo.
+  "4da57399b185b0ba",
 ]);
+/** Whether these are the default bot's words as this build or an earlier one wrote them. */
+export const defaultInstructions = (text: string): boolean => { const h = hash(text); return h === hash(DEFAULT_BOT_INSTRUCTIONS) || OLD_INSTRUCTIONS.has(h); };
 /** Likewise the greetings (the engine's, and the plugin's `bot/greeting.md`). */
 const OLD_GREETINGS = new Set(["17c9dece97ca5f00", "9adeec30946d0684", "eff1932000077e54", "6f261b7d51371a99"]);
 
@@ -122,8 +129,7 @@ export function refreshPatch(record: BotRecord, instructions: string, layer: { n
 export function untouchedDefaultBot(record: BotRecord, instructions: string): boolean {
   if (record.madeBy.kind !== "default") return false;
   if (record.name !== DEFAULT_BOT_NAME && record.name !== OLD_NAME) return false;
-  const h = hash(instructions);
-  if (h !== hash(DEFAULT_BOT_INSTRUCTIONS) && !OLD_INSTRUCTIONS.has(h)) return false;
+  if (!defaultInstructions(instructions)) return false;
   if (record.greeting !== undefined && hash(record.greeting) !== hash(DEFAULT_BOT_GREETING) && !OLD_GREETINGS.has(hash(record.greeting))) return false;
   const face = record.face ?? {};
   // A build's face: the default's pins, those pins with the rest stored from her name (face.ts), or the look her name
@@ -135,18 +141,20 @@ export function untouchedDefaultBot(record: BotRecord, instructions: string): bo
   return record.visualAnswers === undefined && record.ownWork === undefined;
 }
 
-/** Runs the step once. Returns the fields it changed, or undefined when it didn't run (already done, her record isn't
- *  there, or it isn't the default's own). */
+/** Runs the step once, and after that for her instructions alone. Returns the fields it changed, or undefined when it had nothing
+ *  to do (done already, her record isn't there, or it isn't the default's own). */
 export async function refreshDefaultBot(o: { home: string; store: RefreshStore; layers: Pick<UserLayerStore, "get">; now: () => number; warn?: (m: string) => void }): Promise<string[] | undefined> {
   // Everything here is inside the guard: a fault in this step is a line in the log, never a start that fails.
   try {
-    if (defaultBotRefreshed(o.home)) return undefined;
+    const before = defaultBotRefreshed(o.home);
     const record = o.store.record(DEFAULT_BOT_ID);
     // Hers only: made by the default, or moved from her plugin; a bot of the person's own that took the id is theirs.
     if (record === undefined || !(record.madeBy.kind === "default" || (record.madeBy.kind === "move" && record.madeBy.plugin === DEFAULT_BOT_ID))) return undefined;
-    const patch = refreshPatch(record, o.store.instructions(DEFAULT_BOT_ID), o.layers.get(DEFAULT_BOT_ID));
+    const whole = refreshPatch(record, o.store.instructions(DEFAULT_BOT_ID), o.layers.get(DEFAULT_BOT_ID));
+    const patch: BotPatch = !before ? whole : whole.instructions === undefined ? {} : { instructions: whole.instructions };
     const changed = Object.keys(patch);
     if (changed.length > 0) await o.store.edit(DEFAULT_BOT_ID, patch);
+    if (before) return changed.length > 0 ? changed : undefined;
     writeJsonAtomic(markerPath(o.home), { refresh: 1, id: DEFAULT_BOT_ID, at: o.now(), changed } satisfies Marker, { mode: 0o600 });
     return changed;
   } catch (err) {

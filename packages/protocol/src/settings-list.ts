@@ -5,7 +5,8 @@
 //
 // * Read: each environment publishes its own list to the person's other environments on a signed record stream (prefix
 //   `settings-list:`, one record per environment, its id the environment's device id, its value the ordered entries,
-//   `SettingsRecordEntry`). An environment that is off keeps showing its last record, with `asOf`. The app, the
+//   `SettingsRecordEntry`). An environment that is off keeps showing its last record, with `asOf`. One whose list is
+//   too long for a record is asked for it while it can be reached, and its record is shown until the answer is in. The app, the
 //   terminal and a paired phone read every environment's list from the engine they talk to (`settings.list`).
 // * Change: `settings.set` is one live call to the environment that owns the setting. An environment that is off is
 //   refused at once; one whose MOSS doesn't name the link feature `settings-1` gets the older-MOSS line. A change answers
@@ -16,6 +17,7 @@
 // * Text is the engine's, in English; a client with its own translation for an id may use it. Wire names keep
 //   `computer` (the `computer` parameter, the `computers` area).
 import { z } from "zod";
+import { ownTimeZone } from "./own-day";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, CardId, ComputerName, DeviceId, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
@@ -40,6 +42,10 @@ export const LINK_FEATURE_BROWSER_CHOICE = "browser-choice-1";
 export const LINK_FEATURE_SCREEN_LOCK = "screen-lock-1";
 /** The link feature an engine names when the card that asks to unlock another environment's screen shows where the conversation is (`access.unlock*`). */
 export const LINK_FEATURE_SCREEN_UNLOCK = "screen-unlock-1";
+/** The link feature an engine names when the card about a question of macOS on another environment shows where the bot's conversation is (`access.question*`). */
+export const LINK_FEATURE_SYSTEM_QUESTION = "system-question-1";
+/** The link feature an engine names when it hears from another environment which bots and sessions use that one (`screen.work.told`). */
+export const LINK_FEATURE_SCREEN_WORK = "screen-work-1";
 /** The section and the ids' prefix of the apps the person answered a card about (`opensky:<app id>`). */
 export const APP_ACCESS_SECTION = "opensky";
 export const APP_ACCESS_ID_PREFIX = "opensky:";
@@ -49,9 +55,14 @@ export type AppAccessAnswer = (typeof APP_ACCESS_ANSWERS)[number];
 /** The two rows that are no app: the person's own mouse and keyboard, and their own browser. */
 export const APP_ACCESS_FOREGROUND = "foreground";
 export const APP_ACCESS_OWN_BROWSER = "browser-extension";
-/** What stands in such a card's row when it asks to unlock an environment's screen: no row of the list, and nothing of its answer is kept. A client that
- *  finds it on a card (`Card.accessRow`, after the prefix) reads `unlock.about` for the password's field. */
+/** What stands in such a card's row when it asks to unlock an environment's screen: no row of the list. A client that finds it on a card
+ *  (`Card.accessRow`, after the prefix) reads `unlock.about` for the password's field. */
 export const APP_ACCESS_UNLOCK = "unlock-screen";
+/** The same on a card about a question of macOS that a bot needs answered (engine: approvals/question-card.ts). Its `reason` is the bot's own words and its
+ *  `detail` macOS's. The buttons of macOS among its options have the ids `QUESTION_BUTTON_ID` matches: a client draws their labels as they are, in no
+ *  other language, and none of them as the one to press. */
+export const APP_ACCESS_QUESTION = "system-question";
+export const QUESTION_BUTTON_ID = /^b[0-5]$/;
 /** The record stream's prefix (sync/record-stream.ts): one record per environment, its id the device id. */
 export const SETTINGS_LIST_STREAM_PREFIX = "settings-list:";
 
@@ -82,8 +93,33 @@ export const SettingChoice = z.object({
   needsKey: AnyPluginId.optional(),
   /** What holds while nothing is chosen. */
   now: z.literal(true).optional(),
+  /** A choice that is a model: its family, its maker, its own id (the same at every provider that serves it) and the provider's name. The list comes in the order it
+   *  is shown in, by family and newest first; an older app shows it so without these. */
+  family: z.object({ id: utf16(64, 1), name: utf16(100, 1) }).optional(),
+  maker: utf16(100, 1).optional(),
+  model: utf16(200, 1).optional(),
+  providerName: utf16(128, 1).optional(),
 });
 export type SettingChoice = z.infer<typeof SettingChoice>;
+
+/** Metadata is separate from the choices: an older app sees only the values it can set.
+ *  A reset removes the override with the existing null write, never a provider id. */
+export interface SettingChoiceList { choices: SettingChoice[]; more?: true; reset?: true }
+export function settingChoiceList(said: unknown): SettingChoiceList {
+  const result: SettingChoiceList = { choices: [] };
+  if (!Array.isArray(said)) return result;
+  // A full page can also have the two markers. A marker never displaces a choice.
+  for (const item of said.slice(0, 258)) {
+    if (item && typeof item === "object" && item.value === undefined) {
+      if (item.more === true) result.more = true;
+      if (item.reset === true) result.reset = true;
+    } else if (result.choices.length < 256) {
+      const choice = SettingChoice.safeParse(item);
+      if (choice.success) result.choices.push(choice.data);
+    }
+  }
+  return result;
+}
 
 /** Whose a setting is: this environment's own, the person's (the same on every environment), or one bot's. */
 export const SettingBelongs = z.union([z.enum(["computer", "person"]), z.object({ bot: BotId })]);
@@ -135,6 +171,12 @@ export type SettingsRecordEntry = z.infer<typeof SettingsRecordEntry>;
 export const SettingsEntry = z.object({ ...entryFields, change: SettingChange, asOf: Timestamp });
 export type SettingsEntry = z.infer<typeof SettingsEntry>;
 
+/** The most entries of one environment's list in its record, and in the answer to a caller that doesn't ask for the whole list: what an app, a phone or
+ *  an environment from before `whole` takes. */
+export const SETTINGS_ENTRIES_MAX = 512;
+/** The most in the answer to one that does (`settings.list`'s `whole`). */
+export const SETTINGS_WHOLE_MAX = 10_000;
+
 /** One environment's list, as `settings.list` gives it. `older`: its MOSS doesn't take changes from here (update it);
  *  `online: false`: it is off, its last record is shown and nothing on it can be changed. */
 export const SettingsComputerList = z.object({
@@ -145,7 +187,7 @@ export const SettingsComputerList = z.object({
   older: z.literal(true).optional(),
   /** When it last published its list; absent when no record of it has arrived yet. */
   asOf: Timestamp.optional(),
-  entries: z.array(SettingsEntry).max(512),
+  entries: z.array(SettingsEntry).max(SETTINGS_WHOLE_MAX),
 });
 export type SettingsComputerList = z.infer<typeof SettingsComputerList>;
 
@@ -161,8 +203,10 @@ export type SecretPrompt = z.infer<typeof SecretPrompt>;
 /** What a client draws on a card that asks to unlock an environment's screen, beside the card itself. */
 export const UnlockAbout = z.object({
   computer: ComputerName,
-  /** That environment keeps no password: the card has a field for it. */
+  /** The card has a field for the password. */
   field: z.boolean(),
+  /** That environment keeps one: "Always allow" (the option `always`) can go with the field left empty, every other yes needs it. */
+  kept: z.literal(true).optional(),
   ask: z.string().regex(/^[0-9a-f]{24}$/),
   /** That environment's own X25519 key, base64url. */
   key: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
@@ -186,6 +230,11 @@ export const WindowSetting = z.object({
 });
 export type WindowSetting = z.infer<typeof WindowSetting>;
 
+/** The most of a settings file that is read or changed on a phone. */
+export const SETTINGS_FILE_MAX = 262_144;
+/** What stands in a settings file on a phone for a value that stays on its environment. Left as it is, the value is kept. */
+export const SETTINGS_FILE_HIDDEN = "••••••";
+
 export const SETTINGS_LIST_METHODS = {
   secretPending: defineMethod({
     name: "secret.pending", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
@@ -205,14 +254,14 @@ export const SETTINGS_LIST_METHODS = {
     chat: "reads",
     params: z.object({ card: CardId }),
     result: z.object({ card: UnlockAbout.nullable() }),
-    doc: "What a card that asks to unlock an environment's screen needs to be drawn: whether it has a field for the password, and the key one is sealed to. Null once the card is over.",
+    doc: "What a card that asks to unlock an environment's screen needs to be drawn: whether it has a field for the password, whether the always option can go without one, and the key one is sealed to. Null once the card is over.",
   }),
   unlockEnter: defineMethod({
     name: "unlock.enter", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.answer,
     params: z.strictObject({ card: CardId, password: utf16(1024, 1).optional(), sealed: z.string().regex(/^[A-Za-z0-9_-]{60,8192}$/).optional(), keep: z.boolean() }),
     result: z.object({ ok: z.boolean(), say: utf16(300).optional() }),
-    doc: "The password typed on that card, before it is answered: checked by the environment it opens, and kept there when `keep`. A phone sends it `sealed` to that environment (HPKE to `key`, info `moss unlock v1`, the card's `ask` as its associated data). Never replay, queue or log.",
+    doc: "The password typed on that card, before it is answered: checked by the environment it opens, which keeps it only once the answer is the always option. `keep` is for an engine from before that answer: a client sends false. A phone sends it `sealed` to that environment (HPKE to `key`, info `moss unlock v1`, the card's `ask` as its associated data). Never replay, queue or log.",
   }),
   secretSaved: defineMethod({
     name: "secret.saved", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
@@ -265,16 +314,19 @@ export const SETTINGS_LIST_METHODS = {
   settingsList: defineMethod({
     name: "settings.list", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
     chat: "reads",
-    params: z.object({ computer: ComputerName.optional() }),
+    /** `look`: a page of settings is open and shows them. Only then is an environment asked for what its record doesn't hold. `whole`: the caller takes
+     *  more than `SETTINGS_ENTRIES_MAX` entries of an environment; one that doesn't say so gets that many, with the line that some are missing. */
+    params: z.object({ computer: ComputerName.optional(), look: z.literal(true).optional(), whole: z.literal(true).optional() }),
     result: z.object({ computers: z.array(SettingsComputerList).max(64) }),
-    doc: "Every environment's settings (or one's), each from its own last record, with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
+    doc: "Every environment's settings (or one's), each from its own last record (one too long for a record: with `look`, from that environment itself, while it can be reached), with each entry's `change` for this caller and when it was published. At most 512 entries of each, the line `settings.partial` among them where there are more; with `whole`, all of them. A client reads it again after `settings_changed`.",
   }),
   settingsChoices: defineMethod({
     name: "settings.choices", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
     chat: "reads",
     params: z.object({ computer: ComputerName, list: utf16(64, 1) }),
-    result: z.object({ choices: z.array(SettingChoice).max(10_000) }),
-    doc: "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off.",
+    /** `more`: the list isn't complete, and `settings.set` takes a value that isn't on it too. */
+    result: z.object({ choices: z.array(SettingChoice).max(10_000), more: z.literal(true).optional(), reset: z.literal(true).optional() }),
+    doc: "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off. `more` says that it isn't all there is: a value of one's own may be set too. `reset` offers the default through a null write.",
   }),
   settingsIcon: defineMethod({
     name: "settings.icon", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
@@ -293,6 +345,28 @@ export const SETTINGS_LIST_METHODS = {
     name: "settings.openFile", owner: "J", roles: ["app"], userOnly: true, windowOnly: true, chat: NOT_A_SETTING.opens,
     params: z.strictObject({}), result: z.object({ ok: z.literal(true) }),
     doc: "Opens this environment's settings file in the person's usual editor. A change they save there counts at once.",
+  }),
+  settingsFile: defineMethod({
+    name: "settings.file", owner: "J", roles: ["remote"], userOnly: true, chat: "reads",
+    params: z.strictObject({ computer: ComputerName }),
+    /** `hidden`: how many values stay out of it (a key somebody typed into the file); each stands in `text` as `SETTINGS_FILE_HIDDEN`. */
+    result: z.object({ text: utf16(SETTINGS_FILE_MAX), size: z.number().int().nonnegative(), modified: z.number().int().nonnegative(), hidden: z.number().int().nonnegative() }),
+    doc: "An environment's settings file, for the person to read and change on a paired phone. What reads as a key is never sent.",
+  }),
+  settingsSaveFile: defineMethod({
+    name: "settings.saveFile", owner: "J", roles: ["remote"], userOnly: true,
+    chat: { not: "The person's own edit of the file; each setting in it has its own row." },
+    params: z.strictObject({
+      computer: ComputerName, text: utf16(SETTINGS_FILE_MAX),
+      /** The file as `settings.file` gave it when it was opened. Left out: what is there now is replaced (the person was told that it changed, and chose so). */
+      was: z.strictObject({ size: z.number().int().nonnegative(), modified: z.number().int().nonnegative() }).optional(),
+    }),
+    /** `changed`: it isn't as it was opened any more; `invalid`: MOSS can't read it as settings (`say`: where). Nothing was written then. */
+    result: z.union([
+      z.object({ saved: z.literal(true), size: z.number().int().nonnegative(), modified: z.number().int().nonnegative() }),
+      z.object({ saved: z.literal(false), why: z.enum(["changed", "invalid"]), say: utf16(300).optional() }),
+    ]),
+    doc: "Writes an environment's settings file as the person changed it on a paired phone, whole. It counts at once. A file MOSS couldn't read, or one that changed since it was opened, is not written.",
   }),
   settingsSet: defineMethod({
     name: "settings.set", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
@@ -326,3 +400,24 @@ export const SETTINGS_LIST_EVENTS = {
     doc: "Settings of one environment changed (a change made here, or its new record arrived): a client reads `settings.list` again.",
   }),
 } as const;
+
+/** Only a press can make this device the person's clock. Coalesce bursts of typing. */
+export function deviceZoneReporter(zone = ownTimeZone, now = Date.now) {
+  type Client = { request<T>(method: string, params: unknown): Promise<T> };
+  let last: { client: Client; zone: string; at: number } | undefined;
+  return async (client: Client | undefined, event: "input" | "focus" | "connected"): Promise<void> => {
+    if (!client || event !== "input") return;
+    const at = now();
+    if (client === last?.client && at >= last.at && at - last.at < 5_000) return;
+    const here = zone();
+    const turn = last = { client, zone: here, at };
+    try {
+      const result = await client.request<{ computers: SettingsComputerList[] }>("settings.list", {});
+      const self = result.computers.find(c => c.self);
+      const entry = self?.entries.find(e => e.id === "ui.deviceTimeZone");
+      if (turn === last && self && entry && entry.value !== here) {
+        await client.request("settings.set", { computer: self.computer, id: entry.id, value: here });
+      }
+    } catch { if (turn === last) last = undefined; }
+  };
+}

@@ -44,7 +44,7 @@ Add `--on Studio` to read or change a setting there. If a row says to make the c
 
 ## Devices
 
-Use `moss device list` to see names. Pair with `moss device pair` on one environment and `moss device pair --join` on the other. Follow the prompts on both.
+Use `moss device list` to see names. Pair with `moss device pair` on one environment and `moss device pair --join` on the other. On the first, type the four words to confirm. The one that joins asks nothing: it shows the words and waits, and Ctrl+C cancels.
 
 | Command | What it does |
 | :- | :- |
@@ -105,6 +105,8 @@ Use `--agent moss-code` (or `--agent moss`) for MOSS Code's built-in agent. An u
 
 An agent task runs on this environment when it is your only one. With several, name one with `--environment <name>` (also `--computer <name>`) or give the folder as `home/<Name>/…`. Without either, the command lists their names.
 
+Use `moss settings get computer.level` for bots and `moss settings get coding.startLevel` for new coding sessions. For example, `moss settings set coding.startLevel read-only` changes the starting level without changing existing sessions or bots.
+
 Choose `read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic` with `--level`. Fully automatic needs your confirmation in the session's level control in MOSS. If you request it with `start`, the task starts at its existing level. With `edit`, the command leaves the level alone and sends nothing. A bot uses its main environment and that environment's level.
 
 Each command takes `--json` and then prints one JSON object. Both `start` and `edit` read from standard input when you give `-` as the text. A task waiting for a card waits until you answer it in MOSS or on your phone.
@@ -141,15 +143,15 @@ Each says what goes and what stays, and deletes nothing until you type the word 
 | `moss session delete <session>` | Deletes a coding session, or a bot's conversation, on this environment, after you type DELETE |
 | `moss bot delete <bot>` | Deletes a bot for good, on this environment, after you type DELETE. Archiving it in the app keeps it instead. |
 | `moss account delete` | Deletes your account at WaifuCave, after you type DELETE ([what goes](/docs/privacy/#paired-devices)) |
-| `moss erase` | Erases everything MOSS keeps on this environment, after you type ERASE. Quit both apps first. ([Removing MOSS](/docs/uninstall/#2-erase-what-moss-keeps-on-this-environment)) |
+| `moss erase` | Erases everything MOSS keeps on this environment, after you type ERASE. Quit both apps and run `moss autostart stop` first. ([Removing MOSS](/docs/uninstall/#2-erase-what-moss-keeps-on-this-environment)) |
 
 ## The engine
 
 | Command | What it does |
 | :- | :- |
 | `moss autostart status` | Whether the engine starts at login |
-| `moss autostart disable` | Stops it starting at login; it keeps running until you quit MOSS |
+| `moss autostart disable` | Stops it starting at login. What runs now keeps running while MOSS's background helper does; `moss autostart stop` stops it |
 | `moss autostart enable` | Starts it at login again |
 | `moss autostart remove` | Stops the engine and removes its login start, as in [Removing MOSS](/docs/uninstall/) |
-| `moss engine reset` | For an app that can never connect: takes the engine's own copy out of `~/.moss`, so the next app start installs its own. Quit MOSS first. It touches no conversation, setting, key or plugin. |
+| `moss engine reset` | For an app that can never connect: takes the engine's own copy out of `~/.moss`, so the next app start installs its own. Quit both apps and run `moss autostart stop` first. It touches no conversation, setting, key or plugin. |
 | `moss --version` | The engine's version |

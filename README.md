@@ -5,9 +5,9 @@
   </picture>
 </p>
 
-**MOSS** is an app for talking with bots that do things for you. **MOSS Code** is an app for working with coding agents. Both work across all your devices: a bot or a session on one can be used from the others, and can work on them too. They run on macOS, Windows and Linux, and on iPhone and Android. Use one or both: on each environment they share one engine, which keeps working when you close the window.
+**MOSS** is an app for talking with bots that do things for you. **MOSS Code** is an app for working with coding agents. Both work across all your devices: a bot or a session on one can be used from the others, and can work on them too. They run on macOS, Windows and Linux. Use one or both: on each environment they share one engine, which keeps working when you close the window. The phone apps for iPhone and Android are still being built.
 
-> **In development.** There is no public release yet. The first one will bring both desktop apps; the phone apps are still being built. The [installation guide](services/site/content/docs/install.md) has the system requirements, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to build from source.
+> **In development.** There is no public release yet. The first one will bring both desktop apps. The [installation guide](services/site/content/docs/install.md) has the system requirements, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to build from source.
 
 <p align="center">
   <picture>
@@ -20,7 +20,7 @@
 
 - **Talk to a bot.** Each bot has [one conversation](services/site/content/docs/conversation.md) that goes on, its own instructions, and a [memory](services/site/content/docs/memory.md) it keeps.
 - **Give it work.** A bot reads and changes files, runs commands, [reads web pages](services/site/content/docs/web-fetch.md) and hands coding work to an agent.
-- **Let it keep an eye on things.** A [routine](services/site/content/docs/routines.md) runs on a schedule, when a web page changes or when a service calls it. Ask for one in your own words.
+- **Let it keep an eye on things.** A [routine](services/site/content/docs/routines.md) runs on a schedule, before an appointment or when a web page changes. Ask for one in your own words.
 - **Let it use your apps.** With the built-in OpenSky, a bot works in the [apps and browsers](services/site/content/docs/approvals.md#using-your-apps) on your environment. It asks for each app, until you choose to always allow it.
 - **Speak instead of typing.** Set up a [voice](services/site/content/docs/voice.md), hold the microphone button, and hear the reply.
 
@@ -76,7 +76,7 @@ You can also do much of this from a terminal with [the `moss` command](services/
 
 Each desktop, laptop or server running MOSS is an *environment*. Your environments and phones are one group: [pair a new device](services/site/content/docs/pairing.md) with any of them, compare four words, and it belongs to all. You need no account. A device you remove is out everywhere.
 
-- A bot can [work on any of your environments](services/site/content/docs/computers.md), and coding sessions show on all of them. A session of MOSS's own agent, Claude Code or Codex can [move to another one](services/site/content/docs/sessions.md#move-a-session-to-another-environment), with its folder and its conversation. One main environment runs the bots; if it goes off, another takes over.
+- A bot can [work on any of your environments](services/site/content/docs/computers.md), and coding sessions show on all of them. A session of MOSS's own agent, Claude Code, Codex or OpenCode can [move to another one](services/site/content/docs/sessions.md#move-a-session-to-another-environment), with its folder and its conversation. One main environment runs the bots; if it goes off, another takes over.
 - Files sent in a conversation are kept in a [library](services/site/content/docs/reply-files.md#the-library) on the main environment, so your other devices can open them too.
 - On [iPhone and Android](services/site/content/docs/phones.md), the work still runs on your environments. Keep one awake and connected. You can also watch an environment's screen from the phone, and control it.
 

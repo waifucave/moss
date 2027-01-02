@@ -2,7 +2,7 @@
 // source (`bots/source.ts`); with plugins as the source only `bot.move.status` is served, and the rest stay "not served
 // yet". Owner: lane BT. The server checks roles, capabilities and `userOnly` before a handler runs; each handler that
 // changes something checks the caller again (`requireUser`): a bot's or a plugin's call never counts as the person's.
-import { BOTS_METHODS, type ChangeResult } from "@waifucave/moss-protocol";
+import { BOT_PORTRAITS_MAX, BOTS_METHODS, type ChangeResult } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { mainSessionIdFor } from "../sessions/ids";
@@ -10,6 +10,7 @@ import { conversationPage } from "../sessions/conversation-page";
 import { readsSealed } from "../sessions/wire";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
+import type { BotFigures } from "./figures";
 import { PhoneBotCap } from "./phone-bot-cap";
 import type { PluginBotSettings } from "./plugin-bot-settings";
 import type { BotService } from "./service";
@@ -25,6 +26,8 @@ export interface BotRecordMethodsDeps {
   /** MOSS's home, where a phone's day count of made bots is kept (`transcripts/.phone-bot-creates.json`), and the clock that dates it.
    *  Without them a phone's create is refused: the cap can't be kept. */
   capHome?: { home: string; now: () => number; perDay?: number };
+  /** The bots' characters, for a paired phone (`figures.ts`); without it, no bot has one there. */
+  figures?: Pick<BotFigures, "figure" | "read">;
 }
 
 const SCAN_STEP = 200;
@@ -43,7 +46,15 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
   };
   return {
     ...status,
-    [M.botRecords.name]: handler(M.botRecords, async () => ({ bots: store.list() })),
+    [M.botRecords.name]: handler(M.botRecords, async () => {
+      // The pictures of very many bots would crowd the answer out of a phone's link: from there on a bot comes with its face alone.
+      let room = BOT_PORTRAITS_MAX;
+      return { bots: store.list().map((b) => {
+        if (b.portrait === undefined || (room -= b.portrait.length) >= 0) return b;
+        const { portrait: _portrait, ...rest } = b;
+        return rest;
+      }) };
+    }),
     [M.botCreate.name]: handler(M.botCreate, async ({ name, instructions, model, effort, face }, ctx) => {
       const caller = requireUser(ctx, "make a bot");
       // A phone's call (the owner's decision of 2026-11-24): the same call, from a phone that is still paired with an answer key
@@ -75,7 +86,7 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
       return { applied: true };
     }),
     [M.botRemove.name]: handler(M.botRemove, async ({ id }, ctx) => {
-      requireUser(ctx, "remove a bot");
+      requirePairedPhone(requireUser(ctx, "remove a bot"), deps.phoneMay, "archive a bot");
       await bots.archiveBot(id);
       return { ok: true as const };
     }),
@@ -92,9 +103,25 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
       await bots.editBot(id, { instructions: text });
       return { applied: true };
     }),
-    [M.botArchived.name]: handler(M.botArchived, async () => ({ bots: bots.archivedBots() })),
+    // A paired phone's alone, and only while it is one: what a plugin's character looks like, and its files by their hashes.
+    [M.botFigure.name]: handler(M.botFigure, async ({ bot }, ctx) => {
+      requirePairedPhone(requireUser(ctx, "see a bot's character"), deps.phoneMay, "see a bot's character");
+      must(bot);
+      const figure = await deps.figures?.figure(bot);
+      return figure === undefined ? {} : { figure };
+    }),
+    [M.botFigureRead.name]: handler(M.botFigureRead, async ({ bot, sha256, offset }, ctx) => {
+      requirePairedPhone(requireUser(ctx, "see a bot's character"), deps.phoneMay, "see a bot's character");
+      must(bot);
+      if (deps.figures === undefined) throw new ContractError("not_found", "that isn't a file of this bot's character");
+      return deps.figures.read(bot, sha256, offset);
+    }),
+    [M.botArchived.name]: handler(M.botArchived, async (_, ctx) => {
+      if (isPhoneCaller(ctx.caller)) requirePairedPhone(ctx.caller, deps.phoneMay, "list archived bots");
+      return { bots: bots.archivedBots() };
+    }),
     [M.botRestore.name]: handler(M.botRestore, async ({ id }, ctx) => {
-      requireUser(ctx, "bring a bot back");
+      requirePairedPhone(requireUser(ctx, "bring a bot back"), deps.phoneMay, "bring a bot back");
       return { bot: await bots.restoreBot(id) };
     }),
     // One page of a bot's one conversation, newest last: its main session's history, read back from `before` until the

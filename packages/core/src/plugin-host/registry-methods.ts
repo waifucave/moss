@@ -18,7 +18,8 @@ import { join, resolve, sep } from "node:path";
 import { PLUGINS_METHODS, PluginDetail, PluginSummary, topPluginIdOf, type InstallSource, type PluginProvenance } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { isCrashStop, type PluginHost } from "../contracts/plugin-host";
-import type { PluginRecord } from "../contracts/plugin-registry";
+import type { PluginRecord, PluginRegistry } from "../contracts/plugin-registry";
+import { placeShown } from "../computers/plugin-place";
 import type { SecretStore } from "../contracts/secret-store";
 import type { OpenedRegistry } from "../registry/open";
 import { toMethodError, handler, requireUser, type MethodHandler } from "../rpc/handler";
@@ -85,7 +86,7 @@ function setUpOf(r: PluginRecord): Pick<PluginSummary, "setUp" | "macAsks"> {
 /** A listed description's length, per language. */
 const DESCRIPTION_MAX = 500;
 
-export function summaryOf(r: PluginRecord, kept?: string): PluginSummary {
+export function summaryOf(r: PluginRecord, kept?: string, registry?: Pick<PluginRegistry, "get">): PluginSummary {
   // The bundled `moss` tree is the app itself: its version is the app's (the generated VERSION), not its manifests'
   // unset "0.0.0".
   const app = r.source === "bundled" && topPluginIdOf(r.id) === "moss" && (r.manifest as { version?: unknown } | undefined)?.version === undefined;
@@ -100,17 +101,18 @@ export function summaryOf(r: PluginRecord, kept?: string): PluginSummary {
   // Its own icon (from its manifest, a path inside its folder): the app serves it as a picture only.
   // One with none has the one its server gave, once it is connected (`connector-icons.ts`).
   const icon = pictured(r) ? manifestIconOf(r.manifest) ?? kept : undefined;
-  return PluginSummary.parse({ ...r, ...setUpOf(r), ...(app ? { version: CORE_VERSION } : {}), ...(description !== undefined ? { description } : {}), ...(icon !== undefined ? { icon } : {}) });
+  const place = registry === undefined ? undefined : placeShown(registry, r);
+  return PluginSummary.parse({ ...r, ...setUpOf(r), ...(place === undefined ? {} : { place }), ...(app ? { version: CORE_VERSION } : {}), ...(description !== undefined ? { description } : {}), ...(icon !== undefined ? { icon } : {}) });
 }
 
 /** Whose picture is shown: a top plugin's, and a part's of MOSS's own tree (OpenSky's page has its logo). */
 const pictured = (r: Pick<PluginRecord, "parent" | "source">): boolean => r.parent === undefined || r.source === "bundled";
 
-function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string, kept?: string, phone = false): PluginDetail {
+function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string, kept?: string, phone = false, registry?: Pick<PluginRegistry, "get">): PluginDetail {
   const manifest = (r.manifest ?? {}) as Record<string, unknown>;
   const helper = (manifest.helper ?? {}) as { permissions?: string[] };
   return PluginDetail.parse({
-    ...summaryOf(r, kept),
+    ...summaryOf(r, kept, registry),
     manifest: phone ? {} : manifest,
     provenance: phone ? { by: r.provenance.by, at: r.provenance.at } : r.provenance,
     capabilities: [...r.granted],
@@ -204,7 +206,8 @@ async function finishRemoval(o: RemovalDeps, now: PluginRecord, deleteData?: boo
     if (err instanceof RemovalIncomplete) {
       void registry.setEnabled(id, false).catch(() => { /* it stays as it is */ });
       o.log?.(`plugins: removing ${id} stopped part-way: ${err.message}`);
-      throw new ContractError("refused", `${id} is switched off and only partly removed: ${err.message}`);
+      // (The person reads what the step threw; a tool says the sentence without it.)
+      throw new ContractError("refused", `${id} is switched off and only partly removed: ${err.message}`, { said: `${id} is switched off and only partly removed: "${err.step}" failed${err.code === undefined ? "" : ` (${err.code})`}. Removing it again finishes the job.` });
     }
     throw err;
   }
@@ -479,12 +482,12 @@ export function pluginRegistryMethods(o: {
       namedHere(computer, o.self);
       const all = registry.list().map(asItIs);
       const partly = partlyRemovedIds(o.home, all);
-      return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed, ...(computer !== undefined && o.self !== undefined ? { computer: o.self() } : {}) };
+      return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id), registry), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id), registry))), adultConfirmed: registry.adultConfirmed, ...(computer !== undefined && o.self !== undefined ? { computer: o.self() } : {}) };
     }),
     [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => { const parts = [...partList(registry.list()).map(({ finds: _, ...p }) => { const picture = o.partPicture?.(p.plugin); return picture === undefined ? p : { ...p, picture }; }), ...setUpList(registry.list())]; return { connectors: connectorList(registry.list()), ...(parts.length > 0 ? { parts } : {}) }; }),
     [M.pluginGet.name]: handler(M.pluginGet, ({ id, logTail }, ctx) => {
       const r = asItIs(must(id));
-      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id), isPhoneCaller(ctx.caller));
+      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id), isPhoneCaller(ctx.caller), registry);
       // Phone details normally omit the log. Only the Log page asks for its last lines, with the same redaction as plugin.logs.
       if (logTail && isPhoneCaller(ctx.caller)) d.logTail = pluginLogTail(o.home, id, 100).map((line) => redactReadText(line).split(REDACTED).join("…"));
       return { plugin: partlyRemovedIds(o.home, [r]).has(id) ? { ...d, partlyRemoved: true as const } : d };
@@ -895,6 +898,16 @@ export function pluginRegistryMethods(o: {
       registry.setScopeOverride(id, scope);
       return { applied: true as const };
     }),
+    // The user's choice of where a plugin's servers are used from while a session is attached elsewhere (`computers/plugin-place.ts`), null back to the
+    // plugin's own: kept and synced as the scope is, and read at every listing and call.
+    [M.pluginSetPlace.name]: handler(M.pluginSetPlace, ({ id, place }, ctx) => {
+      requireUser(ctx, "choose where a plugin is used from");
+      const r = must(id);
+      if (r.dev) throw new ContractError("refused", `${id} is a development folder; where it is used from is its manifest's`);
+      if (placeShown(registry, r) === undefined) throw new ContractError("invalid", `${id} has nothing that runs on one of your environments, so there is nothing to choose`);
+      registry.setPlaceChoice(id, place);
+      return { applied: true as const };
+    }),
     // The computers a local server (by name) or the host half's `chosen` side (`*`) runs on (§9.1); Mirror ticks every
     // computer. Kept in the synced plugin list: each computer ticks its own servers from it, a server named for a computer
     // only once the plugin is OK'd there.
@@ -932,7 +945,7 @@ export function pluginRegistryMethods(o: {
 /** The plugin methods' names, registered from the daemon's start so a call before the registry opens gets an answer:
  *  the lists are empty until then, and anything else is refused while it opens. */
 export const PLUGIN_METHOD_NAMES: readonly string[] = [
-  "plugin.list", "plugin.get", "plugin.setEnabled", "plugin.setScope", "plugin.setComputers", "plugin.setOptedOut", "plugin.restart", "plugin.logs",
+  "plugin.list", "plugin.get", "plugin.setEnabled", "plugin.setScope", "plugin.setPlace", "plugin.setComputers", "plugin.setOptedOut", "plugin.restart", "plugin.logs",
   "plugin.settings.get", "plugin.settings.set", "plugin.install", "plugin.remove", "plugin.update", "plugin.pin",
   "plugin.renameFolder", "plugin.confirmAdult", "plugin.dev.list", "plugin.dev.add", "plugin.dev.remove", "plugin.dev.renew",
   "plugin.index.list", "plugin.index.add", "plugin.index.remove", "plugin.index.search", "point.list", "point.active.list", "point.active.set", "command.list",

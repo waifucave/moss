@@ -8,6 +8,7 @@
 // working for it, the asks waiting and the recent turns. It reports back what the user does.
 
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactElement } from "react";
+import { errorWords } from "@waifucave/moss-plugin-sdk/ui";
 import { assignPaletteSlots, type ChildItem } from "../model/children";
 import { questionAdvance, questionAnswers, chooseOption, emptyDraft, typeOther, type PillCard, type QuestionCard, type QuestionDraft } from "../model/cards";
 import type { PillPieces } from "../model/placement";
@@ -21,6 +22,7 @@ import { CardBody } from "./Card";
 import { Children } from "./Children";
 import { BROWSER_FRAMES, Plume, type FrameTimers } from "./Plume";
 import { Preview } from "./Preview";
+import { useLeaves } from "./rest";
 import { Shell } from "./Shell";
 import { usePillStyles } from "./styles";
 
@@ -71,6 +73,8 @@ export interface DispatchPillProps {
   initialMenu?: BarMenu;
   reducedMotion?: boolean;
   timers?: FrameTimers;
+  /** The person called it and it is on the screen: Escape and being left for a while end that (`rest.ts`). Absent, it stays. */
+  onLeave?: () => void;
 }
 
 /** How long the old content takes to fade before a swap moves the shape. */
@@ -101,6 +105,19 @@ interface Swap {
   changed: boolean;
 }
 
+/** Tells the host what was drawn, once for each change. It compares with what was last told, never through an effect's dependencies: the shape is in
+ *  refs, and a render that sets a state to what it already is reads the new shape, is dropped by React, and leaves its dependencies behind as if
+ *  the effect had run. The host then never heard of the new size, and the window stayed small around a pill that had grown. */
+function useTold<T>(tell: ((value: T) => void) | undefined, value: T): void {
+  const told = useRef<{ tell: typeof tell; key: string } | null>(null);
+  useEffect(() => {
+    const key = JSON.stringify(value);
+    if (told.current?.tell === tell && told.current?.key === key) return;
+    told.current = { tell, key };
+    tell?.(value);
+  });
+}
+
 export function DispatchPill(props: DispatchPillProps): ReactElement {
   usePillStyles();
   const {
@@ -122,6 +139,8 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
 
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const [presentation, setPresentation] = useState<Presentation>(props.initialPresentation ?? "compact");
+  const [sendFailure, setSendFailure] = useState<string>();
+  const edits = useRef(0);
   const [ownDraft, setOwnDraft] = useState("");
   const draft = props.draft ?? ownDraft;
   const [menu, setMenu] = useState<BarMenu>(props.initialMenu ?? null);
@@ -133,6 +152,8 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   const [inFlight, setInFlight] = useState<ReadonlySet<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [hovered, setHovered] = useState(false);
+  /** The caret is in it. (A window that lost the keyboard keeps its active element, so the window's own focus counts.) */
+  const [held, setHeld] = useState(false);
   // The pill's shape never changes between a press and its release: a press on the Send circle also moves the focus (into or out of the
   // field), and the focus handlers widen or fold the pill, which moves the circle from under the pointer before the click it was
   // aimed at (the click lands on nothing and the words stay). A change the focus asks for while a pointer is down waits for the release
@@ -215,9 +236,9 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
         const height = previewHeight(replyHeight ?? LINE_HEIGHT, LINE_HEIGHT, previewCeiling(visibleHeight));
         return mainSize("expanded", 0, height, visibleHeight);
       }
-      return mainSize(presentation, composerHeight, undefined, visibleHeight);
+      return mainSize(presentation, composerHeight + (sendFailure ? LINE_HEIGHT : 0), undefined, visibleHeight);
     },
-    [presentation, composerHeight, replyHeight, visibleHeight],
+    [presentation, composerHeight, sendFailure, replyHeight, visibleHeight],
   );
 
   // The shape's spring and the swap, mutable between frames.
@@ -367,21 +388,30 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   const floating = (agents.length > 0 ? PILL.pillHeight : 0) + (menuHeight > 0 ? menuHeight + (agents.length > 0 ? PILL.stackGap : 0) : 0);
   const accessory = floating > 0 ? { width: s.target.width, height: floating } : null;
   const canvas = canvasSize(s.target, accessory);
-  const onCanvas = props.onCanvas;
-  useEffect(() => {
-    onCanvas?.(canvas);
-  }, [canvas.width, canvas.height, onCanvas]);
-  const onPieces = props.onPieces;
+  useTold(props.onCanvas, canvas);
   const openMenu = menuHeight > 0 && swap.current.shown === "bar" ? menu : null;
+  useTold(props.onPieces, {
+    main: { width: s.target.width, height: s.target.height },
+    menu: openMenu ? { width: menuMeasured.width, height: menuHeight, side: openMenu === "more" ? "trailing" : "leading" } : null,
+    agents: agents.length > 0,
+  });
+
+  // Called up and left again: it goes by itself. (The pointer that was on it when it went is no sign of the next time.)
+  const onLeave = props.onLeave;
+  useEffect(() => { if (onLeave === undefined) setHovered(false); }, [onLeave]);
   useEffect(() => {
-    onPieces?.({
-      main: { width: s.target.width, height: s.target.height },
-      menu: openMenu ? { width: menuMeasured.width, height: menuHeight, side: openMenu === "more" ? "trailing" : "leading" } : null,
-      agents: agents.length > 0,
-    });
-  }, [onPieces, s.target.width, s.target.height, openMenu, menuMeasured.width, menuHeight, agents.length]);
+    const win = stageRef.current?.ownerDocument.defaultView;
+    if (!win) return;
+    const gone = () => setHeld(false);
+    const back = () => setHeld(stageRef.current?.contains(stageRef.current.ownerDocument.activeElement) === true);
+    win.addEventListener("blur", gone);
+    win.addEventListener("focus", back);
+    return () => { win.removeEventListener("blur", gone); win.removeEventListener("focus", back); };
+  }, []);
+  useLeaves(onLeave, !hovered && !held && draft.length === 0 && menu === null && card === null);
 
   const setDraft = (text: string) => {
+    edits.current++;
     if (props.draft === undefined) setOwnDraft(text);
     props.onDraft?.(text);
     // The first keystroke opens the typing pill, and leaves a pinned turn.
@@ -393,13 +423,30 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
     reconcileLater.current = false;
     const text = draft.trim();
     if (text.length === 0) return;
-    const sent = props.onSend?.(text);
-    // A refused send gives the words back, unless the user has typed again; a host that keeps the draft keeps it.
-    if (sent && props.draft === undefined) sent.catch(() => setOwnDraft((now) => (now === "" ? text : now)));
+    setSendFailure(undefined);
+    // Clear the field at once, but only fold the window once the engine accepts
+    // the send. A refusal should never move Send outside the native window.
     setDraft("");
-    setPresentation("compact");
-    setMenu(null);
-    inputRef.current?.blur();
+    const mine = edits.current;
+    const accepted = () => {
+      if (mine !== edits.current) return;
+      setPresentation("compact");
+      setMenu(null);
+      inputRef.current?.blur();
+    };
+    const refused = (e: unknown) => {
+      if (mine !== edits.current) return;
+      const why = errorWords(e);
+      setSendFailure(/^\p{Lu}.*\.$/u.test(why) ? why : t("moss.pill.sendFailed"));
+      if (props.draft === undefined) setOwnDraft(now => now || text);
+      setPresentation("expanded");
+    };
+    if (!props.onSend) return refused(undefined);
+    try {
+      const result = props.onSend(text);
+      if (result) void result.then(accepted, refused);
+      else accepted();
+    } catch (e) { refused(e); }
   };
 
   const collapse = () => {
@@ -410,6 +457,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
     }
     setPresentation("compact");
     inputRef.current?.blur();
+    onLeave?.();
   };
 
   const questionDraft = (c: QuestionCard) => questionDrafts[c.id] ?? emptyDraft();
@@ -457,7 +505,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   const shownPreview = drawn.startsWith("preview:") ? turnPreview(exchanges, Number(drawn.slice(8))) : null;
 
   return (
-    <div ref={stageRef} className="clp-stage" data-hovered={hovered && !reducedMotion ? "true" : undefined} data-presentation={presentation} data-running={running || undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+    <div ref={stageRef} className="clp-stage" data-hovered={hovered && !reducedMotion ? "true" : undefined} data-presentation={presentation} data-running={running || undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.nativeEvent.isComposing && e.keyCode !== 229) collapse(); }}>
       <div className="clp-stack">
         <Children
           items={agents}
@@ -497,6 +545,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
             target={target}
             targets={targets}
             draft={draft}
+            {...(sendFailure ? { sendFailure } : {})}
             working={look.working}
             circle={look.circle}
             placeholder={look.placeholder}

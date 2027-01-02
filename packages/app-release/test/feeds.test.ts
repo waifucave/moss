@@ -6,7 +6,7 @@ import type { RequestOptions } from "node:http";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { generateFeedKey, MOSS_APP_FEED_PREFIX, signFeed } from "@waifucave/moss-update-feed";
-import { FeedRefused, feedFileOf, unknownReleaseYml, VerifiedGitHubProvider, VerifiedMossGitHubProvider, verifyingExecutor } from "../src/updater";
+import { FeedRefused, feedFileOf, RELEASE_LIST_PAGES, unknownReleaseYml, VerifiedGitHubProvider, VerifiedMossGitHubProvider, verifyingExecutor } from "../src/updater";
 
 const feed = (app: "MOSS-Code" | "MOSS") => `version: 1.2.3\nfiles:\n  - url: ${app}-1.2.3-mac.zip\n    sha512: abc\n    size: 10\npath: ${app}-1.2.3-mac.zip\nsha512: abc\nreleaseDate: '2026-11-18T00:00:00.000Z'\n`;
 const DL = "/waifucave/moss/releases/download/v1.2.3";
@@ -126,6 +126,115 @@ describe("the local model's release, the newest in the list and a pre-release", 
       (p as unknown as { executor: unknown }).executor = verifyingExecutor(ex, key.publicKey, prefix);
       expect([channel, app, (await p.getLatestVersion()).path]).toEqual([channel, app, `${app}-1.2.3-mac.zip`]);
       expect(ex.asked.filter((u) => u.includes(MODEL))).toEqual([]);
+    }
+  });
+});
+
+describe("more newer tags than GitHub lists on a page", () => {
+  const list = (tags: string[]) => `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">${tags.map((tag) => `<entry><id>${tag}</id><link rel="alternate" type="text/html" href="https://github.com/waifucave/moss/releases/tag/${tag}"/><title>${tag}</title><content>notes</content></entry>`).join("")}</feed>`;
+  const LIST = "/waifucave/moss/releases.atom";
+  const ten = (from: number) => Array.from({ length: 10 }, (_, i) => `mark-${from + i}`);
+  /** `pages` pages of marks, ten each, as `?after=` leads from one to the next; `last` is the page after them. */
+  const marks = (pages: number, last: string[]) => Object.fromEntries(Array.from({ length: pages + 1 }, (_, n) => [n === 0 ? LIST : `${LIST}?after=mark-${n * 10 - 1}`, list(n < pages ? ten(n * 10) : last)]));
+  const lists = (asked: string[]) => asked.filter((u) => u.startsWith(LIST));
+  const betaFeed = (key: string) => ({ [`${DL}/moss-beta-mac.yml`]: feed("MOSS"), [`${DL}/moss-beta-mac.yml.sig`]: signFeed("moss-beta-mac.yml", new TextEncoder().encode(feed("MOSS")), key) });
+  const beta = (files: Record<string, string>, publicKey: string) => {
+    const ex = fakeExecutor(files);
+    const p = new VerifiedMossGitHubProvider(
+      { provider: "github", owner: "waifucave", repo: "moss" } as never,
+      { channel: "beta", allowPrerelease: true, currentVersion: "1.0.0", fullChangelog: false } as never,
+      { executor: ex, platform: "darwin", isUseMultipleRangeRequest: false } as never,
+    );
+    (p as unknown as { executor: unknown }).executor = verifyingExecutor(ex, publicKey, MOSS_APP_FEED_PREFIX);
+    return { ex, p };
+  };
+  /** Stands for Electron's executor: what `page` answers to a later page of the list, and no request on a token that was cancelled. */
+  function later(files: Record<string, string>, page: () => Promise<string>) {
+    const inner = fakeExecutor(files);
+    const tokens: { cancelled: boolean }[] = [];
+    return {
+      asked: inner.asked,
+      tokens,
+      async request(options: RequestOptions, token?: unknown): Promise<string> {
+        if ((token as { cancelled?: boolean } | undefined)?.cancelled === true) throw new Error("cancelled");
+        if (!options.path!.includes("?after=")) return inner.request(options);
+        inner.asked.push(options.path!);
+        tokens.push(token as { cancelled: boolean });
+        return page();
+      },
+    };
+  }
+
+  test("a version behind 150 other tags is found, and nothing of theirs is asked for", async () => {
+    const key = generateFeedKey();
+    const files = { ...release(key.privateKey), ...marks(15, ["v1.2.3"]), ...betaFeed(key.privateKey) };
+    const { ex, p } = beta(files, key.publicKey);
+    expect((await p.getLatestVersion()).version).toBe("1.2.3");
+    expect(lists(ex.asked)).toHaveLength(16);
+    expect(ex.asked.filter((u) => u.includes("/download/mark-"))).toEqual([]);
+  });
+
+  test("a version on the first page asks for no second one", async () => {
+    const key = generateFeedKey();
+    const { ex, p } = beta({ ...release(key.privateKey), ...betaFeed(key.privateKey) }, key.publicKey);
+    await p.getLatestVersion();
+    expect(lists(ex.asked)).toEqual([LIST]);
+  });
+
+  test("a list without any version ends where it does, and says so", async () => {
+    const { ex, p } = beta(marks(3, []), generateFeedKey().publicKey);
+    await expect(p.getLatestVersion()).rejects.toThrow("No published versions");
+    expect(lists(ex.asked)).toHaveLength(4);
+  });
+
+  test("a list that leads back to a page already asked for ends there", async () => {
+    // The same page again, and two pages that lead to each other.
+    for (const [second, asked] of [[ten(0), 2], [ten(10), 3]] as const) {
+      const files = { [LIST]: list(ten(0)), [`${LIST}?after=mark-9`]: list(second), [`${LIST}?after=mark-19`]: list(ten(0)) };
+      const { ex, p } = beta(files, generateFeedKey().publicKey);
+      await expect(p.getLatestVersion()).rejects.toThrow("No published versions");
+      expect(lists(ex.asked)).toHaveLength(asked);
+    }
+  });
+
+  test("a list that never ends is given up after RELEASE_LIST_PAGES of it", async () => {
+    const { ex, p } = beta(marks(RELEASE_LIST_PAGES + 5, []), generateFeedKey().publicKey);
+    await expect(p.getLatestVersion()).rejects.toThrow("No published versions");
+    expect(lists(ex.asked)).toHaveLength(RELEASE_LIST_PAGES);
+  });
+
+  test("a later page that fails or never answers: the finished version's check goes on, a beta's fails with it", async () => {
+    const key = generateFeedKey();
+    const files = { ...release(key.privateKey), [LIST]: list(ten(0)) };
+    for (const [page, why] of [[() => Promise.reject(new Error("503 later page")), "503 later page"], [() => new Promise<string>(() => {}), "ETIMEDOUT"]] as const) {
+      for (const finished of [true, false]) {
+        const ex = later(files, page);
+        const p = new VerifiedMossGitHubProvider(
+          { provider: "github", owner: "waifucave", repo: "moss" } as never,
+          { channel: finished ? null : "beta", allowPrerelease: !finished, currentVersion: "1.0.0", fullChangelog: false } as never,
+          { executor: ex, platform: "darwin", isUseMultipleRangeRequest: false } as never,
+        );
+        (p as unknown as { executor: unknown }).executor = verifyingExecutor(ex, key.publicKey, MOSS_APP_FEED_PREFIX, 20, () => finished);
+        if (finished) {
+          expect((await p.getLatestVersion()).version).toBe("1.2.3");
+          expect(ex.asked).toContain("/waifucave/moss/releases/latest");
+        } else await expect(p.getLatestVersion()).rejects.toThrow(why);
+        // The page that never answered was given up.
+        if (why === "ETIMEDOUT") expect(ex.tokens.map((t) => t.cancelled)).toEqual([true]);
+      }
+    }
+  });
+
+  test("each provider reads the channel for that itself", async () => {
+    for (const cls of [VerifiedGitHubProvider, VerifiedMossGitHubProvider]) {
+      const ex = later({ [LIST]: list(ten(0)) }, () => Promise.reject(new Error("503 later page")));
+      const updater = { allowPrerelease: false };
+      const p = new cls({ provider: "github", owner: "waifucave", repo: "moss" } as never, updater as never, { executor: ex, platform: "darwin", isUseMultipleRangeRequest: false } as never);
+      const ask = () => (p as unknown as { executor: { request(o: RequestOptions, t: unknown): Promise<string> } }).executor.request({ path: LIST }, undefined);
+      expect(await ask()).toBe(list(ten(0)));
+      // The person turns betas on: the next check reads it.
+      updater.allowPrerelease = true;
+      await expect(ask()).rejects.toThrow("503 later page");
     }
   });
 });

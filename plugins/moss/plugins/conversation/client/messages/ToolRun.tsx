@@ -13,7 +13,7 @@ import { countsOf, madeBy, editedFiles } from "../edits";
 import { AppPage } from "./AppPage";
 import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { bridgeLabel, callWords, computerUse, connectorName, foldedPurpose, isOwnTool, ownBridgeTool, pluginStep, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
+import { bridgeLabel, callWords, computerUse, connectorName, foldedPurpose, isOwnTool, ownBridgeTool, pluginStep, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, saidOutput, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 import { isRaw, labelled } from "../work-labels";
 
@@ -179,7 +179,7 @@ function Sites({ call, ctx }: { call: ToolCall; ctx: MessageContext }) {
 
 function Output({ call }: { call: ToolCall }) {
   if (call.output === undefined) return null;
-  const preview = outputPreview(call.output);
+  const preview = outputPreview(saidOutput(call, call.output));
   return (
     <div className="cl-conv-output" data-error={call.status === "failed" || undefined}>
       <pre className="cl-conv-output__text">{preview.text.length > 0 ? preview.text : S.toolNoOutput}</pre>
@@ -281,7 +281,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
   const computer = away(sharedComputer(calls));
   // "on <computer>" drops whole before the run's sentence is cut.
   const summary = useRef<HTMLButtonElement>(null);
-  const reviewing = item.calls.some((c) => c.reviewing);
+  const reviewing = item.calls.some((c) => c.reviewing), pricing = item.calls.some((c) => c.pricing);
   const failed = calls.filter((c) => c.status === "failed").length;
   const own = calls.filter((c) => isOwnTool(c.name, ctx.botId));
   // A command sent to the background goes on after its call: its step says so while it does, and leads to what it prints.
@@ -328,6 +328,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
           {!(alone && !nested) && <LiveOutput task={liveOf(call)} ctx={ctx} />}
           {ctx.atWork?.has(call.callId) === true && <span className="cl-conv-tools__working">{S.agentAtWork}</span>}
           {call.reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
+          {call.pricing && <span className="cl-conv-tools__reviewing">{S.toolPricing}</span>}
         </>}
       >
           <RunMark name={toolIcon(call.tool ?? call.name)} status={call.status} picture={pictureOf([call], ctx)} row />
@@ -349,7 +350,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
         {(status === "running" || status === "waiting" || calls.some((c) => ctx.atWork?.has(c.callId) === true)) && !line && <RunningDots />}
         <RunMark name={kind} status={status} picture={pictureOf(calls, ctx)} />
         {others.length > 0 && <span className="cl-conv-tools__sentence" title={tooltip}>{sentence}{failed > 0 && calls.length > 1 && S.toolSomeFailed(failed)}</span>}
-        {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail"><bdi>{detail}</bdi></span>}
+        {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail" title={detail}><bdi>{detail}</bdi></span>}
         {meta !== undefined && <span className="cl-conv-tools__meta"><bdi>{meta}</bdi></span>}
         {own.length > 0 && (
           <span className="cl-conv-tools__chips">
@@ -364,6 +365,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
         )}
         {computer && <span className="cl-conv-tools__computer" data-drop-order="1" title={S.toolOnComputer(computer)}>{S.toolOnComputer(computer)}</span>}
         {reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
+        {pricing && <span className="cl-conv-tools__reviewing">{S.toolPricing}</span>}
         {status === "running" && !line && item.since !== undefined && <Elapsed key={item.since} since={item.since} now={ctx.now} />}
         <Counts added={lines.added} removed={lines.removed} />
         {live === undefined && (

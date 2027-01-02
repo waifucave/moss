@@ -4,13 +4,14 @@
 // and tells the user when the one they picked stops. Then who writes down what the person says to his bots and coding sessions (or why nobody can), in
 // which language, and the voice they answer in. A choice shows only where there is one. Last, talking with a session aloud: the engine's own switch
 // (`talk.allow`, off until the person turns it on), and once it is on, who they talk through.
-import { HelpMark, MossIcon, useOpen, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, HelpMark, MossIcon, useOpen, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { LanguageRow, type Language } from "./language";
 import { S } from "./strings";
 import { useTalkSwitch } from "./talk-switch";
 
-const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).slice(0, 300);
+const reasonOf = (err: unknown): string => (errorWords(err)).slice(0, 300);
 
 export interface Listener { id: string; name: string; ready: boolean; why?: string; needs?: "key" | "new-key"; chosen?: true; unsaid?: true; languages?: string[]; about?: string; price?: string; used?: true }
 interface Speakers { now?: string; choices: { id: string; name: string }[] }
@@ -22,7 +23,7 @@ function One({ label, help, choices, now, onPick }: { label: string; help: strin
       <div className="cl-settings__text"><span className="cl-settings__label" id={id}>{label}<HelpMark text={help} /></span></div>
       <div className="cl-settings__control">
         <div className="cl-settings__three" role="radiogroup" aria-label={label}>
-          {choices.map((c) => <button key={c.id} type="button" role="radio" aria-checked={c.id === now} className="cl-settings__three-option" onClick={() => onPick(c.id)}>{c.name}</button>)}
+          {choices.map((c) => <button key={c.id} type="button" role="radio" aria-checked={c.id === now} className="cl-settings__three-option" onClick={() => onPick(c.id)}>{saidWords(c.name)}</button>)}
         </div>
       </div>
     </div>
@@ -54,15 +55,15 @@ function Listeners({ about, note, choices, now, onPick, onKey, entering }: { abo
           const key = off && c.needs !== undefined && onKey !== undefined;
           const said = off && !key && asked === c.id;
           // One that can't, and not for want of a key, says why behind its question mark too: there is no sign beside it that would.
-          const more = [...(off && !key ? [whyNot(c)] : []), ...(c.about !== undefined ? [c.about] : [])].join(" ");
+          const more = [...(off && !key ? [whyNot(c)] : []), ...(c.about !== undefined ? [saidWords(c.about)] : [])].join(" ");
           return (
             <Fragment key={c.id}>
               <div className="cl-voice-choice">
                 {off
-                  ? <button type="button" data-off className="cl-voice-choice__pick" aria-describedby={c.price !== undefined ? `${id}-${c.id}` : undefined} aria-expanded={key ? undefined : said} onClick={() => { if (key) onKey(c); else setAsked(said ? undefined : c.id); }}>{c.name}{key && <span className="cl-voice-choice__does">{S.listensKey}</span>}</button>
-                  : <button type="button" role="radio" aria-checked={c.id === now} aria-describedby={c.price !== undefined ? `${id}-${c.id}` : undefined} className="cl-voice-choice__pick" onClick={() => onPick(c.id)}>{c.name}</button>}
-                {more !== "" && <span className="cl-voice-choice__help"><HelpMark text={more} label={S.listensAbout(c.name)} /></span>}
-                <span className="cl-voice-choice__price cl-settings__detail" id={`${id}-${c.id}`}>{c.price}</span>
+                  ? <button type="button" data-off className="cl-voice-choice__pick" aria-describedby={c.price !== undefined ? `${id}-${c.id}` : undefined} aria-expanded={key ? undefined : said} onClick={() => { if (key) onKey(c); else setAsked(said ? undefined : c.id); }}>{saidWords(c.name)}{key && <span className="cl-voice-choice__does">{S.listensKey}</span>}</button>
+                  : <button type="button" role="radio" aria-checked={c.id === now} aria-describedby={c.price !== undefined ? `${id}-${c.id}` : undefined} className="cl-voice-choice__pick" onClick={() => onPick(c.id)}>{saidWords(c.name)}</button>}
+                {more !== "" && <span className="cl-voice-choice__help"><HelpMark text={more} label={S.listensAbout(saidWords(c.name))} /></span>}
+                <span className="cl-voice-choice__price cl-settings__detail" id={`${id}-${c.id}`}>{c.price !== undefined && saidWords(c.price)}</span>
                 <span className="cl-voice-choice__check">{c.id === now ? <MossIcon name="check" size={16} /> : key ? <MossIcon name="key" size={16} /> : null}</span>
               </div>
               {said && <p className="cl-voice-choice__why cl-settings__detail" role="note">{whyNot(c)}</p>}
@@ -92,20 +93,33 @@ export function WhoListens({ listeners, onPick, onKey, entering }: { listeners: 
   const note = lost !== undefined ? whyNot(lost) : used !== undefined ? undefined : listeners.length === 0 ? S.listensNobody : S.listensPick;
   if (listeners.length >= 2 || (offered.length === 1 && used === undefined)) return <Listeners about={LISTENS} note={note} choices={listeners} now={used?.id} onPick={onPick} onKey={onKey} entering={entering} />;
   // One alone that can't: there is nothing to press, so it says why at once.
-  const line = used?.about ?? (listeners[0] !== undefined && !pickable(listeners[0]) ? whyNot(listeners[0]) : note);
+  const line = used?.about !== undefined ? saidWords(used.about) : (listeners[0] !== undefined && !pickable(listeners[0]) ? whyNot(listeners[0]) : note);
   return (
     <div className="cl-settings__row" role="group" aria-labelledby={id}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>{S.listens}<HelpMark text={S.listensDetail} /></span>
         {line !== undefined && <span className="cl-settings__detail">{line}</span>}
       </div>
-      {used !== undefined && <div className="cl-settings__control"><span className="cl-settings__detail">{used.name}</span></div>}
+      {used !== undefined && <div className="cl-settings__control"><span className="cl-settings__detail">{saidWords(used.name)}</span></div>}
     </div>
   );
 }
 
 /** Where that provider's key is entered. */
 const keyOf = (l: Listener) => ({ kind: "settings", section: "key", item: `${l.id.slice(0, l.id.indexOf("#"))} ${Date.now()}` }) as const;
+
+/** A change of these rows, and the line that says why the last one wasn't kept. */
+function useKept() {
+  const [why, setWhy] = useState<string | undefined>(undefined);
+  const run = (change: () => unknown, then: () => void = () => undefined): void => {
+    setWhy(undefined);
+    // Called in the press itself: opening the key's page needs it.
+    let made: Promise<unknown>;
+    try { made = Promise.resolve(change()); } catch (err) { made = Promise.reject(err); }
+    void made.then(then, (err: unknown) => { setWhy(S.failed(reasonOf(err))); then(); });
+  };
+  return { run, error: why === undefined ? null : <p className="cl-settings__note" role="alert">{why}</p> };
+}
 
 /** Talking with a session aloud: the switch, and once it is on, who with (`item` "talk": where the wave leads while nobody is set up). */
 function TalkRows() {
@@ -115,6 +129,7 @@ function TalkRows() {
   const { on, failed, turn: toggle } = useTalkSwitch();
   const [holders, setHolders] = useState<Listener[] | undefined>(undefined);
   const turn = useRef(0);
+  const { error, run } = useKept();
   const load = useCallback(() => {
     const mine = ++turn.current;
     void Promise.resolve(api.host.call<Listener[]>("talkers")).then((l) => { if (mine === turn.current && Array.isArray(l)) setHolders(l); }, () => undefined);
@@ -143,10 +158,11 @@ function TalkRows() {
       {on && holders !== undefined && (
         <Listeners
           about={TALKS} note={note} choices={holders} now={used?.id} entering={undefined}
-          onPick={(v) => void Promise.resolve(api.settings.set("conversation", v)).then(load, load)}
-          onKey={(h) => void Promise.resolve(api.host.call("talkWithKey", { id: h.id })).then(() => open(keyOf(h))).catch(() => undefined)}
+          onPick={(v) => run(() => api.settings.set("conversation", v), load)}
+          onKey={(h) => run(() => Promise.all([api.host.call("talkWithKey", { id: h.id }), open(keyOf(h))]))}
         />
       )}
+      {on && error}
     </div>
   );
 }
@@ -158,6 +174,7 @@ function CodingRows() {
   const [speakers, setSpeakers] = useState<Speakers | undefined>(undefined);
   const [language, setLanguage] = useState("");
   const [languages, setLanguages] = useState<Language[] | undefined>(undefined);
+  const { error, run } = useKept();
   /** The newest read counts: each provider is asked, and a slow answer may come after a later one's. */
   const turn = useRef(0);
   const load = useCallback(() => {
@@ -175,8 +192,8 @@ function CodingRows() {
   }, [api, load]);
   if (listeners === undefined) return null;
   // It is his pick once its key is there.
-  const giveKey = (l: Listener) => void Promise.resolve(api.host.call<{ ok: boolean }>("pickWithKey", { id: l.id })).then(() => open(keyOf(l))).catch(() => undefined);
-  const set = (key: string, value: string) => void Promise.resolve(api.settings.set(key, value)).then(load, load);
+  const giveKey = (l: Listener) => run(() => Promise.all([api.host.call<{ ok: boolean }>("pickWithKey", { id: l.id }), open(keyOf(l))]));
+  const set = (key: string, value: string) => run(() => api.settings.set(key, value), load);
   const used = listeners.find((l) => l.used === true);
   return (
     <>
@@ -185,6 +202,7 @@ function CodingRows() {
         <LanguageRow all={languages} value={language} onPick={(v) => { setLanguage(v); set("language", v); }} />
       )}
       {speakers !== undefined && speakers.choices.length >= 2 && <One label={S.answers} help={S.answersDetail} choices={speakers.choices} now={speakers.now} onPick={(v) => set("speaker", v)} />}
+      {error}
       <TalkRows />
     </>
   );

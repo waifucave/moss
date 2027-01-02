@@ -1,7 +1,7 @@
 // Where the core's own updates are pushed (spec §8, §10; protocol `phonesToWake`): a notifier is told, with each update,
 // which paired phones it is for. A bot's update is for the phones paired as MOSS, a coding or agent session's for those paired
 // as MOSS Code, and for the person's other phones when none is of that app; a plugin's notice names none (every phone). And a
-// notifier that is busy while updates come in loses no one's phones when they coalesce.
+// notifier that is busy while updates come in is handed the last of each thing, for that thing's phones.
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -94,7 +94,7 @@ function rng(seed: number): () => number {
   return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32);
 }
 
-test("while a notifier is busy, coalesced updates keep every audience (generated sequences)", async () => {
+test("while a notifier is busy, each thing that happened keeps its own audience (generated sequences)", async () => {
   const shapes: Parameters<NotifyService["core"]>[0][] = [
     { kind: "card", bot: "luna", session: "b_luna" },
     { kind: "message", bot: "luna", session: "b_luna" },
@@ -119,19 +119,11 @@ test("while a notifier is busy, coalesced updates keep every audience (generated
     w.hold(false);
     await w.settle();
     await w.settle();
-    // The first update ran alone (the notifier was handed it before it blocked); the rest coalesced into one.
-    const handed = w.seen.slice(1);
+    // The first update ran alone (the notifier was handed it before it blocked); of the rest, the last of each thing, in order.
     const waiting = sent.slice(1);
     const label = `seed ${seed}: ${JSON.stringify(waiting.map((s) => s.kind + (s.bot ?? s.sessionKind ?? "")))}`;
-    expect([label, handed.length]).toEqual([label, 1]);
-    const got = handed[0]!.phones;
-    for (const shape of waiting) {
-      const want = wantOf(shape);
-      // An update for every phone leaves no list; otherwise its phones are all in the list that was handed.
-      if (want === undefined) expect([label, got]).toEqual([label, undefined]);
-      else if (got !== undefined) for (const id of want) expect([label, got.includes(id)]).toEqual([label, true]);
-    }
-    expect([label, handed[0]!.kind]).toEqual([label, waiting[waiting.length - 1]!.kind]);
+    const last = waiting.filter((s, i) => waiting.lastIndexOf(s) === i);
+    expect([label, w.seen.slice(1).map((u) => [u.kind, u.phones])]).toEqual([label, last.map((s) => [s.kind, wantOf(s)])]);
     w.done();
   }
 });

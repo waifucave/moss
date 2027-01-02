@@ -66,7 +66,7 @@ export function changeFor(cls: EntryClass, caller: SettingsCaller): Change {
 export function refusalOf(
   cls: EntryClass,
   caller: SettingsCaller,
-  opts: { confirmed?: boolean; toConfirm?: boolean; hereLine?: string; title: string },
+  opts: { confirmed?: boolean; toConfirm?: boolean; hereLine?: string; title: string; choice?: string },
 ): string | null {
   switch (changeFor(cls, caller)) {
     case "no":
@@ -78,6 +78,6 @@ export function refusalOf(
     case "confirm":
       // Only a choice marked `confirm` asks for the confirmation; lowering, or any other choice, needs nothing.
       if (opts.toConfirm !== true || opts.confirmed === true) return null;
-      return `${opts.title}: Fully automatic needs your confirmation on this device first`;
+      return `${opts.title}: ${opts.choice ?? "Fully automatic"} needs your confirmation on this device first`;
   }
 }

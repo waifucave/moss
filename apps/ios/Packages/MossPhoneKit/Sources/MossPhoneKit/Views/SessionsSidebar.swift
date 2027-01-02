@@ -3,6 +3,7 @@ import UIKit
 
 /// The active host supplies the sessions. Filtering its environments never changes the pairing.
 struct SessionsSidebar: View {
+    @Environment(\.demoExamples) private var examples
     @Bindable var model: SessionsListModel
     let cards: CardsModel
     let computer: String?
@@ -36,6 +37,7 @@ struct SessionsSidebar: View {
     @State private var restoreFailed = false
     @State private var deleteTarget: SessionRow?
     @State private var archiveFailed = false
+    @State private var refusal: String?
     @State private var query = ""
     @Binding var searching: Bool
     @State private var directoryProjects: [ProjectInfo] = []
@@ -141,11 +143,11 @@ struct SessionsSidebar: View {
             }
                 .navigationTitle(archived ? phoneText("Archived") : phoneText("Sessions"))
                 .modifier(ConfirmSessionDeletion(model: model, target: $deleteTarget))
-                .alert(phoneText("Couldn’t archive this session"), isPresented: $archiveFailed) { Button(phoneText("OK")) {} }
+                .alert(phoneText("Couldn’t archive this session"), isPresented: $archiveFailed) { Button(phoneText("OK")) {} } message: { if let refusal { Text(verbatim: refusal) } }
                 .navigationDestination(item: $searchProject) { id in
                     ProjectHome(client: client, sessions: model, id: id, pick: onPick)
                 }
-                .alert(phoneText("Couldn’t restore the session"), isPresented: $restoreFailed) { Button(phoneText("OK")) {} }.navigationBarTitleDisplayMode(.inline)
+                .alert(phoneText("Couldn’t restore the session"), isPresented: $restoreFailed) { Button(phoneText("OK")) {} } message: { if let refusal { Text(verbatim: refusal) } }.navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
@@ -160,13 +162,19 @@ struct SessionsSidebar: View {
                         // The system's menu is lower than the screen: with three environments ten rows are all it shows without scrolling, nine in the menus within it.
                         Menu {
                             // No section of their own: the system drops the identifiers of a menu's rows within one.
-                            if let back { Button(phoneText("Back"), menu: .arrowLeft, action: back).keyboardShortcut("[", modifiers: .command) }
-                            if let forward { Button(phoneText("Forward"), menu: .arrowRight, action: forward).keyboardShortcut("]", modifiers: .command) }
+                            // Beside each other in one row with Search, or Settings would be out of sight.
+                            if back != nil || forward != nil {
+                                ControlGroup {
+                                    if let back { Button(phoneText("Back"), menu: .arrowLeft, action: back).keyboardShortcut("[", modifiers: .command) }
+                                    if let forward { Button(phoneText("Forward"), menu: .arrowRight, action: forward).keyboardShortcut("]", modifiers: .command) }
+                                    search
+                                }
+                                .controlGroupStyle(.compactMenu)
+                            }
                             Button(phoneText("New session"), menu: .edit, action: onNew).keyboardShortcut("n")
                             Button(phoneText("New project"), menu: .peopleAdd, action: onNewProject)
                                 .accessibilityIdentifier("new-project")
-                            Button(phoneText("Search"), menu: .search) { searching = true }.keyboardShortcut("f")
-                                .accessibilityIdentifier("sessions-search")
+                            if back == nil, forward == nil { search }
                             if cards.waitingCount > 0 {
                                 Button(phoneText("Needs you ({0})", cards.waitingCount), menu: .bell, action: onBell)
                             }
@@ -187,7 +195,7 @@ struct SessionsSidebar: View {
                                 Button(phoneText("Settings"), menu: .gear) { onSettings(nil) }
                                     .accessibilityIdentifier("rail-settings")
                             }
-                        } label: { Label(phoneText("Session list actions"), moss: .more, mark: .more) }
+                        } label: { BarMenuSign(words: phoneText("Session list actions"), sign: .more, mark: .more) }
                         .menuOrder(.fixed)
                         .accessibilityIdentifier("sessions-more")
                     }
@@ -233,6 +241,11 @@ struct SessionsSidebar: View {
         }
     }
 
+    private var search: some View {
+        Button(phoneText("Search"), menu: .search) { searching = true }.keyboardShortcut("f")
+            .accessibilityIdentifier("sessions-search")
+    }
+
     /// What the list shows, and in which order.
     @ViewBuilder private var shown: some View {
         CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
@@ -241,12 +254,12 @@ struct SessionsSidebar: View {
             selected = nil
             query = ""
         }
+        if let openTabs { Button(phoneText("Session tabs"), menu: .tabGroup, action: openTabs) }
     }
 
-    /// The other places, the ones a person goes to most first.
+    /// The other places, the ones a person goes to most first. The nine rows a menu within the menu shows at once are used up: a new one goes in a menu within it.
     @ViewBuilder private var places: some View {
         Section {
-            if let openTabs { Button(phoneText("Session tabs"), menu: .tabGroup, action: openTabs) }
             if !archived { Button(phoneText("Library"), menu: .library) { showLibrary = true } }
             if !available.isEmpty {
                 Button(phoneText("Projects"), menu: .folder) { place = .projects }
@@ -280,7 +293,7 @@ struct SessionsSidebar: View {
     @ViewBuilder private var account: some View {
         Section {
             if !available.isEmpty { Button(phoneText("Usage"), menu: .chart) { place = .usage } }
-            Button(phoneText("Add environment"), menu: .linkAdd, action: onAddEnvironment)
+            if examples == nil { Button(phoneText("Add environment"), menu: .linkAdd, action: onAddEnvironment) }
             if !available.isEmpty {
                 Button(phoneText("Settings as JSON"), menu: .list) { place = .configuration }
             }
@@ -368,6 +381,9 @@ struct SessionsSidebar: View {
                             MossGlyph(.terminal, size: 48).accessibilityHidden(true)
                             Text("No sessions").font(.title2.bold()).foregroundStyle(Color.primary)
                                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                            if available.contains("account"), !archived {
+                                Button("Setup guide") { onSettings(.setup) }.buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).accessibilityIdentifier("sessions-setup")
+                            }
                         }
                         .frame(maxWidth: .infinity).padding(24)
                     }
@@ -477,7 +493,7 @@ struct SessionsSidebar: View {
                     do {
                         try await model.organize(row.id, .archived(false))
                         archived = false
-                    } catch { restoreFailed = true }
+                    } catch { refusal = (error as? EnvironmentRefused)?.words; restoreFailed = true }
                 }
             } else { onPick(row) }
         } label: {
@@ -495,7 +511,10 @@ struct SessionsSidebar: View {
         .modifier(SessionSwipeActions(row: row, enabled: model.offersDeletion(row), archive: {
             Task {
                 do { try await model.organize(row.id, .archived(row.archived != true)) }
-                catch { if row.archived == true { restoreFailed = true } else { archiveFailed = true } }
+                catch {
+                    refusal = (error as? EnvironmentRefused)?.words
+                    if row.archived == true { restoreFailed = true } else { archiveFailed = true }
+                }
             }
         }, remove: { deleteTarget = row }))
         .id(row.id)

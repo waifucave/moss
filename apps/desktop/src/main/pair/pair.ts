@@ -505,13 +505,13 @@ export class Pair {
   }
 
   /** Quit: stops both, releasing the lease first with `handOver` (§3.1, §6.4). True when the daemon took it. */
-  async quit(handOver: boolean): Promise<boolean> {
+  async quit(handOver: boolean, ms = 10_000): Promise<boolean> {
     const client = this.client;
     this.leaving = true;
     this.setState({ kind: "quitting" });
     if (client === undefined) return false;
     try {
-      await client.request("pair.quit", { handOver }, 10_000);
+      await client.request("pair.quit", { handOver }, ms);
       return true;
     } catch (err) {
       this.log(`pair: pair.quit failed: ${err instanceof Error ? err.message : String(err)}`);

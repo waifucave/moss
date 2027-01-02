@@ -4,7 +4,10 @@
 //
 // Who holds it is the person's choice (`conversation`), else the first that speaks the agent's own words and is set up. One that talks by itself is only used once
 // they pick it.
+import type { ModelFamily } from "@waifucave/moss-plugin-sdk/model-families";
 import type { HostPluginApi, OpenTalk, PointEntry } from "@waifucave/moss-plugin-sdk";
+import { charge } from "./reports";
+import { TALKERS } from "../src/families";
 import { SOUND } from "../src/frames";
 import { spokenAnswer } from "../src/spoken";
 import { Talking, type TalkState } from "../src/talking";
@@ -23,7 +26,7 @@ const OPEN_MS = 10 * 60_000, CALL_MS = 20_000;
 const ENDED_MS = 8_000;
 const HISTORY = 12, LINE_MAX = 1_000;
 
-interface Model { id: string; title: string; detail?: string; help?: string; words: "agent" | "itself" }
+interface Model { id: string; title: string; detail?: string; help?: string; words: "agent" | "itself"; onlyAsked?: boolean }
 type Entry = PointEntry<{ name?: unknown; talk?: unknown; ready?: unknown; models?: unknown }>;
 interface Holder { entry: Entry; name: string; model: Model; id: string }
 type Whom = { bot: string } | { code: true };
@@ -45,7 +48,7 @@ export interface TalkHostDeps {
 }
 
 /** One that could hold a talk, as Settings, Voice lists it. */
-export interface TalkHolder { id: string; name: string; ready: boolean; why?: string; needs?: "key" | "new-key"; chosen?: true; about?: string; price?: string; used?: true }
+export interface TalkHolder { id: string; name: string; ready: boolean; why?: string; needs?: "key" | "new-key"; chosen?: true; about?: string; price?: string; used?: true; /** Which model it is, where the catalog has it. */ of?: ModelFamily & { providerName: string } }
 /** Why one can't: `unasked` where it couldn't say. */
 interface NotReady { why: string; needs?: "key" | "new-key"; unasked?: true }
 /** Nobody to hold a talk, for the person to set up. */
@@ -59,6 +62,10 @@ export class TalkHost {
   #live: Live | undefined;
   #state: Record<string, unknown> | undefined;
   #ended: ReturnType<typeof setTimeout> | undefined;
+  /** When this host half began: a talk from before it was on already. */
+  #began = 0;
+  /** The talk whose microphone the person switched off before it was taken up here. */
+  #off: unknown;
 
   constructor(private readonly d: TalkHostDeps) {}
 
@@ -68,6 +75,7 @@ export class TalkHost {
   start(): () => void {
     const { talks, streams } = this.d.api();
     if (talks === undefined) return () => undefined;
+    this.#began = Date.now();
     const phone = streams.accept(PHONE_MIC, (stream, meta) => void this.#mic(stream, meta, true).catch(() => undefined));
     void Promise.resolve(phone.opened).catch(() => undefined);
     const accepting = streams.accept(LIVE_MIC, (stream, meta) => void this.#mic(stream, meta, false).catch(() => undefined));
@@ -78,7 +86,12 @@ export class TalkHost {
 
   /** What the person can do in the window while it is on, beside ending it (the engine's `talk.end`). */
   hush(talk: unknown): void { if (this.#live?.talk.id === talk) this.#live!.talking.hush(); }
-  mute(talk: unknown, on: boolean): void { if (this.#live?.talk.id === talk) this.#live!.talking.mute(on); }
+  mute(talk: unknown, on: boolean): void {
+    if (this.#live?.talk.id === talk) this.#live!.talking.mute(on);
+    else this.#off = on ? talk : undefined;
+  }
+  /** The background part had this talk's microphone open when the host half before this one went. */
+  stays(talk: unknown): void { if (this.#live?.talk.id === talk) this.#live!.talking.stays(); }
 
   /** The person closed the line of one that ended. */
   away(talk: unknown): void { if (this.#state?.talk === talk && this.#state?.phase === "over") this.#gone(); }
@@ -101,19 +114,21 @@ export class TalkHost {
     this.#over(live.talk, why);
   }
 
-  /** Each that could hold it, for Settings: with what an hour costs, whether it can now, and the one used marked. Those that speak the agent's own words come first. */
+  /** Each that could hold it, for Settings: with what an hour costs, whether it can now, and the one used marked. Those that speak the agent's own words come first,
+   *  and in each half the models by family. Only the list's order: whom a talk goes to without a pick is `#holder`'s. */
   async holders(): Promise<TalkHolder[]> {
     await this.#wanted.settle();
+    const idOf = (h: Holder): string => `${h.entry.entryId}/${h.model.id}`;
     const all = await this.#holders(), chosen = await this.#chosen(), used = await this.#holder(all, chosen).catch(() => undefined);
     const asked = new Map<string, Promise<NotReady | undefined>>();
     const notReady = (h: Holder): Promise<NotReady | undefined> => { const key = `${h.entry.pluginId}#${h.entry.entryId}`; const r = asked.get(key) ?? this.#notReady(h); asked.set(key, r); return r; };
-    const rows = await Promise.all(all.map(async (h) => {
-      const not = await notReady(h);
+    const rows = await Promise.all(TALKERS.order(all, idOf).map(async (h) => {
+      const not = await notReady(h), of = TALKERS.of(idOf(h));
       return {
         words: h.model.words, row: {
           id: h.id, name: `${h.name} ${h.model.title}`, ready: not === undefined, ...(not !== undefined ? { why: not.why } : {}), ...(not?.needs !== undefined ? { needs: not.needs } : {}),
-          ...(h.id === chosen ? { chosen: true as const } : {}), ...(h.model.help !== undefined ? { about: h.model.help } : {}), ...(h.model.detail !== undefined ? { price: h.model.detail } : {}),
-          ...(used?.id === h.id ? { used: true as const } : {}),
+          ...(h.id === chosen ? { chosen: true as const } : {}), ...(h.model.help !== undefined ? { about: h.model.help } : {}), price: h.model.detail ?? "No price is known.",
+          ...(used?.id === h.id ? { used: true as const } : {}), ...(of !== undefined ? { of: { ...of, providerName: h.name } } : {}),
         },
       };
     }));
@@ -184,10 +199,12 @@ export class TalkHost {
     const { api, log } = this.d;
     let holder: Promise<{ h: Holder; args: Record<string, unknown> }> | undefined;
     // The same one for as long as the talk lasts, whatever is picked meanwhile.
-    const held = () => (holder ??= (async () => { const h = await this.#holder(await this.#holders(), await this.#chosen()); return { h, args: await this.#args(h, talk) }; })());
+    let onlyAsked = false;
+    const held = () => (holder ??= (async () => { const h = await this.#holder(await this.#holders(), await this.#chosen()); onlyAsked = h.model.onlyAsked === true; return { h, args: await this.#args(h, talk) }; })());
     const call = async (method: string, args: Record<string, unknown>): Promise<unknown> => api().points.call(CONVERSATIONS, (await held()).h.entry, "talk", args, { method, timeoutMs: CALL_MS });
     let queue: Uint8Array[] | undefined = [];
     const talking: Talking = new Talking({
+      charged: (name, cost) => charge(api(), talk, cost, talk.id + "." + name),
       provider: {
         open: async (name, again) => {
           const { h, args } = await held();
@@ -195,6 +212,7 @@ export class TalkHost {
         },
         hear: (name, audio) => call("hear", { talk: name, audio }),
         answer: (name, piece) => call("answer", { talk: name, ...piece }),
+        onlyAsked: () => onlyAsked,
         hush: (name) => call("tell", { talk: name, hush: true }),
         stop: (name) => (holder === undefined ? Promise.resolve() : call("tell", { talk: name, stop: true })),
       },
@@ -216,7 +234,11 @@ export class TalkHost {
       state: (s) => this.#told(talk, s),
       over: (why) => { this.#over(talk, why, false); },
       log,
+      // A phone keeps its own microphone.
+      ...(!talk.phone && talk.since < this.#began ? { takenUp: true as const } : {}),
     });
+    if (this.#off === talk.id) talking.mute(true);
+    this.#off = undefined;
     const live: Live = { talk, talking };
     this.#live = live;
     void (async () => {
@@ -273,7 +295,8 @@ export class TalkHost {
       const live = this.#live;
       if (live === undefined || live.talk.id !== meta.talk || (live.talk.phone === true) !== phone) return void (await reader.cancel("the talk is over").catch(() => undefined));
       const { done, value } = await reader.read();
-      if (done || this.#live !== live) return;
+      if (done) return;
+      if (this.#live !== live) return void (await reader.cancel("the talk is over").catch(() => undefined));
       live.talking.hear(value);
     }
   }

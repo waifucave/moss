@@ -56,6 +56,26 @@ class SettingsAndHostsEngineTest {
         assertTrue(kept.isEmpty())
     }
 
+    @Test fun twoOfOneNameAreToldApart() {
+        val index = HostIndex(listOf(HostSlot("a", "", "Delta", "Pixel", "env_a"), HostSlot("b", "", "Delta", "Pixel", "env_b"), HostSlot("c", "", "Laptop", "Pixel", "env_c")), "a")
+        // Engines that say nothing of it are numbered, as before.
+        assertEquals(listOf("Delta", "Delta 2", "Laptop"), index.slots.map { index.shownName(it) })
+        val said = index.said("b", true)!!
+        assertEquals(listOf("Delta", "Delta (MOSS Dev)", "Laptop"), said.slots.map { said.shownName(it) })
+        assertNull("said already", said.said("b", true))
+        // One of its name alone keeps its plain name.
+        val one = said.copy(slots = said.slots.drop(1))
+        assertEquals(listOf("Delta", "Laptop"), one.slots.map { one.shownName(it) })
+    }
+
+    @Test fun aPairingTakenOverAgainStandsInItsEntrysPlace() {
+        val index = HostIndex(listOf(HostSlot("a", "", "Delta", "Pixel", "env_a"), HostSlot("b", "host:b:", "Laptop", "Pixel", "env_b")), "b")
+        val now = index.takenOver(index.slots.first(), "host:again-env_a:", "My phone")!!
+        assertEquals(listOf("a" to "host:again-env_a:", "b" to "host:b:"), now.slots.map { it.id to it.prefix })
+        assertEquals("b", now.activeId)
+        assertNull("the entry went meanwhile", now.takenOver(index.slots.first(), "host:shared-env_a:", "My phone"))
+    }
+
     @Test fun pairedWithOneThePhoneHasThemAll() {
         val index = HostIndex(listOf(HostSlot("default", "", "Studio", "Pixel", "env_a"), HostSlot("h2", "host:h2:", "Server", "Pixel", "env_c")), "default")
         val (now, gone, changed) = index.learned("", listOf("env_a" to "Studio", "env_b" to "Laptop", "env_c" to "Server"), "Pixel") { "h3" }
@@ -271,5 +291,22 @@ class SettingsAndHostsEngineTest {
         store.wipe()
         assertEquals(0, store.itemCount())
         assertFalse(store.hasKey())
+    }
+
+    @Test
+    fun aRemovedEnvironmentStaysRemovedWhenItsListWasNeverWritten() {
+        val store = MemoryHostStore()
+        val first = HostIndex.prefixFor("h1")
+        val second = HostIndex.prefixFor("h2")
+        PrefixedSecretStorage(store, first).save("computers", byteArrayOf(1))
+        PrefixedSecretStorage(store, second).save("computers", byteArrayOf(2))
+        HostIndex.save(store, HostIndex(listOf(HostSlot("h1", first, "Studio", "Pixel"), HostSlot("h2", second, "Workstation", "Pixel")), "h2"))
+
+        // What removing the one in use does before it writes the shorter list; that write never lands.
+        store.deletePrefix(second)
+
+        val after = HostIndex.load(store)!!
+        assertEquals(listOf("h1"), after.slots.map { it.id })
+        assertEquals("h1", after.activeId)
     }
 }

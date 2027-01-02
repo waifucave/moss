@@ -5,6 +5,7 @@
 // `run/plugin-tmp`, and no recursive remove is used.
 import { lstatSync, readdirSync, rmdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
+import { HELD_PREFIX } from "../computers/held-files";
 
 const DEPTH_MAX = 64;
 
@@ -21,6 +22,8 @@ function empty(dir: string, depth: number, log?: (line: string) => void): number
     const path = join(dir, name);
     try {
       const st = lstatSync(path);
+      // A file a tool made that waits for room in its session's outputs folder (`computers/held-files.ts`): a file of the process's folder itself, nothing else.
+      if (depth === 0 && name.startsWith(HELD_PREFIX) && st.isFile()) continue;
       if (st.isDirectory() && !st.isSymbolicLink()) {
         if (depth >= DEPTH_MAX) {
           log?.("[plugin-tmp] a folder nested deeper than the limit was left");

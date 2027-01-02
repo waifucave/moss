@@ -512,6 +512,39 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     }
   });
 
+  test("settings of the other environment that don't fit its record are all read from it while it is on, and a change there shows at the next look; off, its record shows with the line", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-whole-list-")));
+    // The answers about apps the person gave on Beta: as many as are kept, under long names.
+    const apps = Array.from({ length: 200 }, (_, i) => ({ id: `com.example.${"part.".repeat(30)}app${i}`, kind: "app", name: `App ${i} ${"with a long name ".repeat(9)}`.trim(), answer: "always", at: 1 }));
+    mkdirSync(join(root, "Beta", "rules"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(root, "Beta", "rules", "app-access.json"), JSON.stringify({ version: 1, apps }), { mode: 0o600 });
+    const a = await engine(root, "Alpha", 0, undefined, undefined, undefined, { agents: true });
+    const b = await engine(root, "Beta", 0, undefined, undefined, undefined, { agents: true });
+    try {
+      await pairEngines(a, b);
+      type Listed = { computer: string; online: boolean; entries: { id: string; value?: unknown }[] };
+      const beta = async (c: Conn) => (await ok<{ computers: Listed[] }>(c, "settings.list", { look: true })).computers.find((x) => x.computer === "Beta")!;
+      const ids = (l: Listed) => l.entries.map((e) => e.id), partial = (l: Listed) => ids(l).includes("settings.partial");
+      const own = await beta(b.app);
+      expect(ids(own).filter((id) => id.startsWith("opensky:com.example."))).toHaveLength(apps.length);
+      await until("the whole list at Alpha", async () => { const l = await beta(a.app); lastSeenText = `${l.entries.length} of ${own.entries.length}`; return l.entries.length > 0 && !partial(l) ? true : undefined; });
+      expect(ids(await beta(a.app)).filter((id) => id.startsWith("opensky:"))).toEqual(ids(await beta(b.app)).filter((id) => id.startsWith("opensky:")));
+      const id = ids(own).filter((x) => x.startsWith("opensky:com.example.")).at(-1)!, value = async () => (await beta(a.app)).entries.find((e) => e.id === id)?.value;
+      expect(await value()).toBe("always");
+      // Changed at Beta by the person there, then at Alpha for Beta.
+      await ok(b.app, "settings.set", { computer: "Beta", id, value: "refuse" });
+      await until("Beta's change at Alpha", async () => ((await value()) === "refuse" ? true : undefined));
+      await ok(a.app, "settings.set", { computer: "Beta", id, value: "ask" });
+      await until("the change made from Alpha", async () => ((await value()) === "ask" ? true : undefined));
+      b.app.close(); b.terminal.close();
+      await b.daemon.stop();
+      running.splice(running.indexOf(b.daemon), 1);
+      await until("Alpha showing Beta's record", async () => { const l = await beta(a.app); return !l.online && partial(l) ? true : undefined; });
+    } finally {
+      for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
+    }
+  });
+
   test("a message to a session on an engine that is off is refused Not delivered within the window and never lands; a report held for it waits through the sender's restart and lands once when it starts; its reply comes back; one to an ended session is refused to its sender (lead L10)", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-l10-restart-")));
     const keysA = keptSecrets(join(root, "Alpha"));

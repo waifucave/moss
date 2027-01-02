@@ -15,6 +15,7 @@ struct DirectorySheet: View {
     let sessions: SessionsListModel
     let pick: (SessionRow) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var letters
     var body: some View {
         NavigationStack {
             Group {
@@ -30,7 +31,7 @@ struct DirectorySheet: View {
                 }
             }
             .navigationTitle(phoneText(place.rawValue)).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { BarButton(words: phoneText("Done"), sign: .check, large: letters.isAccessibilitySize) { dismiss() } } }
         }.tint(.primary)
     }
 }
@@ -42,8 +43,17 @@ struct MessageMatches: View {
     let pick: (SessionRow) -> Void
     @State private var found: SessionMatches?
     @State private var searched = ""
+    /// It went unanswered: that is no "nothing found".
+    @State private var failed = false
+    @State private var attempt = 0
+    private struct Ask: Equatable { let words: String, attempt: Int }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if failed {
+                Text("In conversations").font(.headline)
+                Text("Couldn’t load from this environment").font(.subheadline).foregroundStyle(Theme.subtle)
+                Button("Try again") { attempt += 1 }.buttonStyle(.plain).frame(minHeight: 44).accessibilityIdentifier("search-conversations-again")
+            }
             if searched == query, let found {
                 if !found.hits.isEmpty { Text("In conversations").font(.headline) }
                 ForEach(found.hits, id: \.session) { hit in
@@ -70,7 +80,8 @@ struct MessageMatches: View {
             }
         }
         .padding(.horizontal, 24)
-        .task(id: query) {
+        .task(id: Ask(words: query, attempt: attempt)) {
+            failed = false
             let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !words.isEmpty, words.utf16.count <= 200 else { return }
             do {
@@ -82,8 +93,16 @@ struct MessageMatches: View {
                     if !got.reading { return }
                     try await Task.sleep(for: .seconds(2))
                 }
-            } catch { if !Task.isCancelled { found = nil } }
+            } catch { if !Task.isCancelled { found = nil; failed = true } }
         }
+    }
+}
+
+extension Array where Element: Identifiable {
+    /// The list with those of `more` it doesn't hold yet.
+    func adding(_ more: [Element]) -> [Element] {
+        var seen = Set(map(\.id))
+        return self + more.filter { seen.insert($0.id).inserted }
     }
 }
 
@@ -120,8 +139,8 @@ private struct EarlierSessions: View {
                 if !query.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
                 let page = try await client.earlierSessions(query, cursor: next)
                 try Task.checkCancellation()
-                if next == nil { items = [] }
-                items += page.sessions; cursor = page.cursor
+                // This page runs again when one comes back to it: what is listed already is not listed twice.
+                items = (next == nil ? [] : items).adding(page.sessions); cursor = page.cursor
             } catch { if !Task.isCancelled { failed = true } }
             if !Task.isCancelled { loading = false }
         }
@@ -212,7 +231,7 @@ private struct OutsideList: View {
     }
 }
 
-private struct UsageList: View {
+struct UsageList: View {
     let client: EngineClient
     let sessions: SessionsListModel
     @State private var computer: String?
@@ -221,10 +240,15 @@ private struct UsageList: View {
     @State private var group = UsageSplit.source
     @State private var perDay: UsageTotals?
     @State private var amounts: UsageTotals?
+    /// The same use by model: what the sum is told from.
+    @State private var models: UsageTotals?
     /// The bots' and the sessions' names by their ids, and what each bot did by itself.
     @State private var names: [String: String] = [:]
     @State private var own: [String: UsageTotals.Total] = [:]
+    @State private var services: [String: [UsageTotals.Total]] = [:]
     @State private var plans: PlanUsage?
+    /// The environments whose plans the person has opened here: reading them again for another period is no new opening.
+    @State private var seen: Set<String> = []
     @Environment(\.nowMs) private var now
     @State private var rows: [CodeUsageRows.Row] = []
     @State private var cursor: String?
@@ -273,19 +297,19 @@ private struct UsageList: View {
             }
             if let perDay, !perDay.groups.isEmpty {
                 let drawn = perDay.drawn(measure)
-                Section(drawn.perDay) { UsageChart(days: perDay.days(from: since, to: until, by: drawn)) }
+                Section(drawn.perDay(perDay.sum.total.basis)) { UsageChart(days: perDay.days(from: since, to: until, by: drawn)) }
             }
             if let amounts {
                 Section("Totals") {
                     if amounts.groups.isEmpty { Text("No usage in this period") }
                     else {
-                        let all = amounts.headline(measure)
+                        let all = amounts.headline(measure, models: models)
                         line(all.large, all.beside, note: all.note)
                             .accessibilityIdentifier("usage-sum")
                     }
-                    ForEach(amounts.lines(by: group, drawn: amounts.drawn(measure), names: names, own: own)) { value in
-                        line(value.title, value.words, quiet: value.own, share: value.share).padding(.leading, value.own ? 16 : 0)
-                            .accessibilityIdentifier(value.own ? "usage-own" : "usage-line")
+                    ForEach(amounts.lines(by: group, drawn: amounts.drawn(measure, models: models), names: names, own: own, services: services)) { value in
+                        line(value.title, value.words, note: value.speed, quiet: value.own || value.service, share: value.service ? nil : value.share).padding(.leading, value.own || value.service ? 16 : 0)
+                            .accessibilityIdentifier(value.service ? "usage-service" : value.own ? "usage-own" : "usage-line")
                     }
                 }
             }
@@ -293,7 +317,7 @@ private struct UsageList: View {
                 ForEach(rows) { row in
                     VStack(alignment: .leading) {
                         Text(Date(timeIntervalSince1970: Double(row.at) / 1000), format: .dateTime.month().day().hour().minute()).font(.caption)
-                        line(row.model ?? PlanWords.source(row.source), UsageTotals.Total(key: "", inputTokens: row.inputTokens, outputTokens: row.outputTokens, costUsd: row.costUsd).words)
+                        line(row.model ?? PlanWords.source(row.source), UsageTotals.Total(key: "", inputTokens: row.inputTokens, outputTokens: row.outputTokens, costUsd: row.costUsd, reportedUsd: row.reportedUsd, inPlan: row.inPlan).words)
                     }
                 }
                 if loading { ProgressView() }
@@ -302,17 +326,19 @@ private struct UsageList: View {
             }
         }
         .task(id: [computer ?? "", String(days), group.rawValue]) {
-            next = nil; cursor = nil; rows = []; amounts = nil; plans = nil; names = [:]; own = [:]
+            next = nil; cursor = nil; rows = []; amounts = nil; models = nil; plans = nil; names = [:]; own = [:]; services = [:]
             loading = true; failed = false
-            async let p = try? client.planUsage(on: computer)
+            let opening = seen.insert(computer ?? "").inserted
+            async let p = try? client.planUsage(on: computer, opened: opening)
             async let t = try? client.usageTotals(on: computer, from: since, to: until, group: group.rawValue, bot: nil)
+            async let m = group == .model ? nil : (try? await client.usageTotals(on: computer, from: since, to: until, group: UsageSplit.model.rawValue, bot: nil))
             async let page = try? client.usageRows(on: computer, from: since, to: until, cursor: nil)
-            let (current, total, first) = await (p, t, page)
+            let (current, total, byModel, first) = await (p, t, m, page)
             guard !Task.isCancelled else { return }
-            plans = current; amounts = total; rows = first?.rows ?? []; cursor = first?.next
+            plans = current; amounts = total; models = group == .model ? total : byModel; rows = first?.rows ?? []; cursor = first?.next
             failed = total == nil || first == nil; loading = false
             if group == .session { names = Dictionary(sessions.rows.map { ($0.id, $0.title ?? $0.untitled) }, uniquingKeysWith: { a, _ in a }) }
-            if group == .bot, let total { await tellBots(total) }
+            if let total, group == .bot || group == .session { await details(total, split: group) }
         }
         .task(id: [computer ?? "", String(days)]) {
             perDay = nil
@@ -330,21 +356,32 @@ private struct UsageList: View {
             if !Task.isCancelled { loading = false }
         }
     }
-    /// Whose lines they are, and how much of each was the bot's own doing, for the first twenty as on the desktop. Neither coming leaves the lines as they are.
-    private func tellBots(_ total: UsageTotals) async {
-        let ids = total.groups.map(\.key).filter { $0 != "-" }.prefix(20), from = since, to = until, on = computer, client = self.client
-        let known = (try? await client.bots()) ?? []
-        guard !Task.isCancelled else { return }
-        names = Dictionary(known.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-        let mine = await withTaskGroup(of: (String, UsageTotals.Total?).self) { tasks in
+    /// Fetch only the groups visible by cost or by tokens.
+    private func details(_ total: UsageTotals, split: UsageSplit) async {
+        let ids = Set(UsageMeasure.allCases.flatMap { total.lines(by: split, drawn: $0).map(\.id) }).subtracting(["-", "\u{0}rest"])
+        let from = since, to = until, on = computer, client = self.client
+        if split == .bot {
+            let known = (try? await client.bots()) ?? []
+            guard !Task.isCancelled else { return }
+            names = Dictionary(known.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        }
+        let parts = await withTaskGroup(of: (String, [UsageTotals.Total]).self) { tasks in
             for id in ids {
-                tasks.addTask { (id, (try? await client.usageTotals(on: on, from: from, to: to, group: "kind", bot: id))?.groups.first { $0.key == "own" }) }
+                tasks.addTask {
+                    let result: UsageTotals?
+                    if split == .bot { result = try? await client.usageTotals(on: on, from: from, to: to, group: "kind", bot: id) }
+                    else { result = try? await client.usageForSession(on: on, from: from, to: to, session: id) }
+                    return (id, result?.groups ?? [])
+                }
             }
-            var found: [String: UsageTotals.Total] = [:]
+            var found: [String: [UsageTotals.Total]] = [:]
             for await (id, part) in tasks { found[id] = part }
             return found
         }
-        if !Task.isCancelled { own = mine }
+        if !Task.isCancelled {
+            services = parts
+            own = parts.compactMapValues { $0.first { $0.key == "own" } }
+        }
     }
 
     private func line(_ title: String, _ words: String, note: String? = nil, quiet: Bool = false, share: Int? = nil) -> some View {

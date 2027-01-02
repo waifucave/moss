@@ -6,6 +6,7 @@ import Observation
 @MainActor @Observable
 public final class NoticesModel {
     public private(set) var notices: [EngineNotice] = []
+    private(set) var dismissalError: String?
     public private(set) var loaded = false
     public var unseen: Int { notices.filter { !$0.seen }.count }
     @ObservationIgnored private let client: EngineClient
@@ -49,13 +50,21 @@ public final class NoticesModel {
         await Task { try? await c.noticesSeen(id: nil) }.value
     }
 
-    public func dismiss(_ id: String) async {
-        notices.removeAll { $0.id == id }
-        do { try await client.noticesDismiss(id: id) } catch { await load() }
-    }
+    public func dismiss(_ id: String) async { await dismissShown(id) }
+    public func dismissAll() async { await dismissShown(nil) }
 
-    public func dismissAll() async {
-        notices = []
-        do { try await client.noticesDismiss(id: nil) } catch { await load() }
+    private func dismissShown(_ id: String?) async {
+        let shown = notices.filter { id == nil || $0.id == id }
+        dismissalError = nil
+        do {
+            try await client.noticesDismiss(id: id)
+            notices.removeAll { shown.contains($0) }
+        } catch {
+            // A missing reply can mean it did go. A second failed read must leave the list intact.
+            await load()
+            if notices.contains(where: { shown.contains($0) }) {
+                dismissalError = (error as? EnvironmentRefused)?.words ?? phoneText("That didn't work.")
+            }
+        }
     }
 }

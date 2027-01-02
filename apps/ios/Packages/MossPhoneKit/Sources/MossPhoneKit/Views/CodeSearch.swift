@@ -46,6 +46,7 @@ struct CodeSearch: View {
     let run: (CodeAction) -> Void
     let foundProjects: [ProjectInfo]
     let routines: [CodeSchedule]
+    @Environment(\.demoExamples) private var examples
     @State private var files: LibraryPage?
     @State private var searched: Lookup?
     @State private var open: URL?
@@ -60,20 +61,20 @@ struct CodeSearch: View {
     private var lookup: Lookup { Lookup(text: query.trimmingCharacters(in: .whitespacesAndNewlines), computer: computer) }
     private var commands: Bool { CodeAction.commandsOnly(query) }
     private var projects: [ProjectInfo] {
-        foundProjects.filter { row in
-            (computer == nil || row.computer == computer) &&
-            (row.name.localizedStandardContains(lookup.text) || row.root.localizedStandardContains(lookup.text))
+        let words = SearchWords.typed(lookup.text)
+        return foundProjects.filter { row in
+            (computer == nil || row.computer == computer) && SearchWords.fits(row.name + " " + row.root, words)
         }
     }
     private var schedules: [CodeSchedule] {
-        routines.filter { row in
-            (computer == nil || row.computer == computer) &&
-            (row.name.localizedStandardContains(lookup.text) || row.computer.localizedStandardContains(lookup.text))
+        let words = SearchWords.typed(lookup.text)
+        return routines.filter { row in
+            (computer == nil || row.computer == computer) && SearchWords.fits(row.name + " " + row.computer, words)
         }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            group(phoneText("Actions"), CodeAction.matching(query, available: available)) { action in
+            group(phoneText("Actions"), CodeAction.matching(query, available: available).filter { examples == nil || ($0 != .newProject && $0 != .addEnvironment) }) { action in
                 Button { run(action) } label: { line(phoneText(action.rawValue), .arrowRight) }
             }
             if !commands, !lookup.text.isEmpty {
@@ -109,7 +110,7 @@ struct CodeSearch: View {
                         } label: { line(phoneText("All matching files"), .library) }
                     }
                 }
-                group(phoneText("Settings"), settings.search(lookup.text)) { hit in
+                group(phoneText("Settings"), examples == nil ? settings.search(lookup.text) : []) { hit in
                     Button { openSetting(hit.page) } label: { line(phoneText(hit.title), .gear, phoneText(hit.tabTitle)) }
                 }
             }

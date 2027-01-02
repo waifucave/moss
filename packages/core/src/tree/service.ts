@@ -1,3 +1,4 @@
+import { holderLevel, SessionActor } from "./session-level";
 // The holder's side of the link: what this computer serves to the others (spec §9.1, §8.2; the owner's items 88 and
 // 89). Another computer's `tree.*` call reaches this computer's `LocalHolder` stamped as a `peer`, from the link and
 // the call's `session`, never as the user or the core (review N2); `tool.run` runs a tool call (Bash) where its folder
@@ -7,8 +8,9 @@
 //   tree.stat (+ `noFollow`*, echoed), tree.read (+ `noFollow`*, echoed), tree.write (+ `executable`*), tree.list, tree.remove, tree.move, tree.glob,
 //   tree.grep (+ `ignoreCase`*), tree.mkdir* (+ `exact`), tree.readlink*, tree.symlink*, tree.watch*, tree.unwatch*,
 //   tree 1.2 for a mount: tree.writeAt, tree.create, tree.setattr, `replace` on tree.move,
+//   tree 1.5: tree.patch (several files, all or none),
 //   tree.grant, tree.ungrant, tree.renew (a background job's grant kept past the 15-minute cap, `mount-grants.ts`),
-//   tool.run, tool.cancel (+ `session`*); every one with the calling computer's fencing token (`fence`, `fencing.ts`)
+//   tool.run, tool.follow (a background command whose link was lost, `kept-commands.ts`), tool.cancel (+ `session`*); every one with the calling computer's fencing token (`fence`, `fencing.ts`)
 // Notifications sent: `tree.changed`* (a watch's changes), `tool_output` (a running call's output, + `session`*).
 //
 // Bulk calls (reads, writes, glob, grep, and the direct path's transfers) run at most `BULK_PER_DEVICE` at once per
@@ -18,7 +20,7 @@ import { lstat, readdir, realpath } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import { z } from "zod";
 import {
-  COMPUTERS_METHODS, DEFAULT_LEVEL, FencingToken, Level, SessionId, SignedCardAnswer, TreePath,
+  COMPUTERS_METHODS, FencingToken, Level, SessionId, SignedCardAnswer, TreePath,
   type Caller, type FileStat,
 } from "@waifucave/moss-protocol";
 import { strictestLevel, type AnswerDevices, type AnswerLedger, type CallCardRenderer } from "../contracts/approval-broker";
@@ -42,30 +44,33 @@ import { checkActFence, type ActFence } from "./fencing";
 import type { StdinPort } from "../fence/spawn";
 import { point } from "../loop-watch";
 import { mountTrace, mountTraceOn } from "../mount/trace";
+import { KeptCommand, type KeptTimes } from "./kept-commands";
 import { TOOL_INPUT_CLOSED, ToolInput } from "./tool-input";
 import { TOOL_INPUT_MAX_BYTES } from "@waifucave/moss-protocol";
 
 const M = COMPUTERS_METHODS;
-const Via = { session: SessionId.optional(), level: Level.optional(), asked: M.treeRead.params.shape.asked, answer: SignedCardAnswer.optional(), fence: FencingToken.optional(), grant: z.string().min(1).max(64).optional() };
+const Actor = { actor: SessionActor.optional() };
+const Via = { ...Actor, session: SessionId.optional(), level: Level.optional(), asked: M.treeRead.params.shape.asked, answer: SignedCardAnswer.optional(), fence: FencingToken.optional(), grant: z.string().min(1).max(64).optional() };
 const Fence = { fence: FencingToken.optional() };
 
 /** What each served method takes: lane B's params, with lane J's additions marked in the header. */
 export const TREE_PEER_PARAMS = {
-  "tree.stat": M.treeStat.params.extend({ noFollow: z.boolean().optional() }),
-  "tree.read": M.treeRead.params.extend({ noFollow: z.boolean().optional() }),
-  "tree.write": M.treeWrite.params.extend({ executable: z.boolean().optional() }),
-  "tree.list": M.treeList.params,
-  "tree.remove": M.treeRemove.params,
-  "tree.move": M.treeMove.params,
-  "tree.writeAt": M.treeWriteAt.params,
-  "tree.create": M.treeCreate.params,
-  "tree.setattr": M.treeSetattr.params,
-  "tree.walk": M.treeWalk.params,
-  "tree.grant": M.treeGrant.params,
-  "tree.ungrant": M.treeUngrant.params,
-  "tree.renew": M.treeRenew.params,
-  "tree.glob": M.treeGlob.params,
-  "tree.grep": M.treeGrep.params.extend({ ignoreCase: z.boolean().optional() }),
+  "tree.stat": M.treeStat.params.extend(Actor).extend({ noFollow: z.boolean().optional() }),
+  "tree.read": M.treeRead.params.extend(Actor).extend({ noFollow: z.boolean().optional() }),
+  "tree.write": M.treeWrite.params.extend(Actor).extend({ executable: z.boolean().optional() }),
+  "tree.list": M.treeList.params.extend(Actor),
+  "tree.remove": M.treeRemove.params.extend(Actor),
+  "tree.move": M.treeMove.params.extend(Actor),
+  "tree.patch": M.treePatch.params.safeExtend(Actor),
+  "tree.writeAt": M.treeWriteAt.params.extend(Actor),
+  "tree.create": M.treeCreate.params.extend(Actor),
+  "tree.setattr": M.treeSetattr.params.extend(Actor),
+  "tree.walk": M.treeWalk.params.extend(Actor),
+  "tree.grant": M.treeGrant.params.safeExtend(Actor),
+  "tree.ungrant": M.treeUngrant.params.extend(Actor),
+  "tree.renew": M.treeRenew.params.extend(Actor),
+  "tree.glob": M.treeGlob.params.extend(Actor),
+  "tree.grep": M.treeGrep.params.extend(Actor).extend({ ignoreCase: z.boolean().optional() }),
   "tree.mkdir": z.object({ ...Via, path: TreePath, exact: z.boolean().optional() }),
   "tree.readlink": z.object({ ...Via, path: TreePath }),
   "tree.symlink": z.object({ ...Via, path: TreePath, target: z.string().min(1).max(4096) }),
@@ -73,15 +78,16 @@ export const TREE_PEER_PARAMS = {
   "tree.unwatch": z.object({ watchId: z.string().min(1).max(128), ...Fence }),
   // `images: "inline"` (optional; an older computer never sends it): an MCP result's pictures come back as pictures too.
   // `pages`: who asked can be shown a tool's page, so its server is told (`mcp-apps/window-words.ts`).
-  "tool.run": M.toolRun.params.extend(Fence).extend({ images: z.literal("inline").optional(), pages: z.literal(true).optional() }),
+  "tool.run": M.toolRun.params.extend(Actor).extend(Fence).extend({ images: z.literal("inline").optional(), pages: z.literal(true).optional() }),
   "tool.input": M.toolInput.params.extend(Fence),
+  "tool.follow": M.toolFollow.params.extend(Fence),
   "tool.cancel": M.toolCancel.params.extend({ session: SessionId.optional(), ...Fence }),
 } as const;
 
 /** Bulk calls one computer runs here at once, and how many more may wait. */
 export const BULK_PER_DEVICE = 4;
 const BULK_QUEUE = 32;
-const BULK_METHODS = new Set(["tree.read", "tree.write", "tree.writeAt", "tree.walk", "tree.glob", "tree.grep"]);
+const BULK_METHODS = new Set(["tree.read", "tree.write", "tree.patch", "tree.writeAt", "tree.walk", "tree.glob", "tree.grep"]);
 /** The longest base64 text one write may carry. */
 const WRITE_BASE64_MAX = Math.ceil(TREE_IO_MAX / 3) * 4;
 
@@ -129,6 +135,8 @@ export const BashInput = z.object({
   /** No default timeout: it runs until it ends, is cancelled, or the link to its caller drops (an older holder runs it
    *  under its default timeout). */
   background: z.boolean().optional(),
+  /** With `background`: a lost link doesn't end it (`kept-commands.ts`). Asked only of a holder whose hello names it. */
+  keep: z.boolean().optional(),
   /** The call's own shell choice: PowerShell on a Windows environment (the holder refuses it elsewhere; an older
    *  holder ignores it and runs its default). */
   shell: z.enum(["bash", "powershell"]).optional(),
@@ -146,7 +154,7 @@ export interface TreeServiceOptions {
   /** Whether `device` may call at all: a paired computer, not revoked. */
   mayCall: (device: string) => boolean;
   /** This computer's level, which a peer's tool call is judged at. */
-  level?: () => Level;
+  level?: (actor?: SessionActor) => Level | undefined;
   answers?: { devices: AnswerDevices; ledger: AnswerLedger; render: CallCardRenderer };
   tools?: ToolExecutor;
   /** The per-computer bulk slots, shared with the direct path's transfers (`transfer.ts`). */
@@ -164,6 +172,8 @@ export interface TreeServiceOptions {
   reviewer?: PeerReviewer;
   /** This environment's person's own read rules: a command that names a place they keep from bots is never plainly harmless. */
   personReads?: () => PersonReadRules | undefined;
+  /** Tests shorten how long a kept command waits for its caller. */
+  keptTimes?: KeptTimes;
 }
 
 interface Running {
@@ -173,6 +183,8 @@ interface Running {
   abort: AbortController;
   /** The command's input, when it was started with `stdin: true`. */
   input?: ToolInput;
+  /** Started with `keep: true`: it outlives its link, and stays here a while after its end. */
+  kept?: KeptCommand;
 }
 
 /** Per-device slots for bulk calls. */
@@ -213,6 +225,8 @@ export class TreeService {
   /** Watches served, by id, with the device that holds each. */
   readonly #watches = new Map<string, { device: string; stop: Unsubscribe }>();
   #watchSeq = 0;
+  /** The callers whose link went down and isn't up again. */
+  readonly #down = new Set<string>();
 
   constructor(opts: TreeServiceOptions) {
     this.#o = opts;
@@ -227,14 +241,15 @@ export class TreeService {
         if (!parsed.success) throw new ContractError("invalid", `${method}: ${parsed.error.issues[0]?.message ?? "bad params"}`);
         // The calling computer's fencing token, against this computer's own lease (`fencing.ts`).
         checkActFence(opts.fence, (parsed.data as { fence?: unknown }).fence, method, from);
-        const p = parsed.data as { session?: string; level?: Level; answer?: z.infer<typeof SignedCardAnswer>; grant?: string; asked?: string };
+        const p = parsed.data as { actor?: SessionActor; session?: string; level?: Level; answer?: z.infer<typeof SignedCardAnswer>; grant?: string; asked?: string };
         // The receiver stamps who the call is for (review N2): a peer, for the session it names, never the user.
         const as: Caller = { kind: "peer", device: from, ...(p.session === undefined ? {} : { sessionId: p.session }) };
         const call: HolderCall = {
-          as, ...(p.level === undefined ? {} : { level: p.level }), ...(p.answer === undefined ? {} : { answer: p.answer }), ...(p.asked === undefined ? {} : { asked: p.asked }),
+          as, ...(p.session && p.actor ? { actor: p.actor } : {}), ...(p.level === undefined ? {} : { level: p.level }), ...(p.answer === undefined ? {} : { answer: p.answer }), ...(p.asked === undefined ? {} : { asked: p.asked }),
           // A mount's change rides its write grant; never on the grant call itself (that is what settles one).
           ...(p.grant === undefined || method === "tree.ungrant" || method === "tree.renew" ? {} : { grant: p.grant }),
         };
+        if (opts.holder.settling !== undefined) await opts.holder.settling;
         const delay = opts.answerDelay?.() ?? 0;
         const t0 = Date.now();
         if (delay > 0) await new Promise((r) => setTimeout(r, delay));
@@ -307,7 +322,7 @@ export class TreeService {
       if (p.data.encoding === "base64" ? p.data.data.length > WRITE_BASE64_MAX : p.data.text.length > TREE_IO_MAX) {
         throw new ContractError("invalid", `${p.path}: a write carries at most ${TREE_IO_MAX} bytes`);
       }
-      await h.write(p.path, p.data, { ...call, ...(p.executable === undefined ? {} : { executable: p.executable }) });
+      await h.write(p.path, p.data, { ...call, ...(p.executable === undefined ? {} : { executable: p.executable }), ...(p.was === undefined ? {} : { was: p.was }) });
       return { ok: true };
     });
     serve("tree.list", async (p, call) => ({ entries: await h.list(p.path, call) satisfies FileStat[] }));
@@ -321,6 +336,7 @@ export class TreeService {
       settled(call, p.from);
       return { ok: true };
     });
+    serve("tree.patch", (p, call) => h.patch(p.changes, call));
     // Tree 1.2, for a mount (`mount.ts`).
     serve("tree.writeAt", async (p, call) => {
       if (p.data.encoding === "base64" ? p.data.data.length > WRITE_BASE64_MAX : p.data.text.length > TREE_IO_MAX) {
@@ -397,6 +413,7 @@ export class TreeService {
       if (p.eof === true) r.input.eof();
       return { ok: true };
     });
+    serve("tool.follow", (p, _call, from) => this.#running.get(runKey(from, p.session, p.callId))?.kept?.read(p.next) ?? { known: false });
     serve("tool.cancel", (p, _call, from) => {
       // By device, session and call id; a cancel that names no session reaches the call only when it is the one.
       if (p.session !== undefined) this.#running.get(runKey(from, p.session, p.callId))?.abort.abort();
@@ -408,11 +425,17 @@ export class TreeService {
     });
     // A link that goes down takes its watches with it; the caller subscribes again when it comes back.
     this.#off.push(t.watch((view) => {
+      // (A view is told for other changes too: only a link that went down or came back is one here.)
+      if (view.up !== this.#down.has(view.peer)) { if (view.up) return; } else {
+        if (view.up) this.#down.delete(view.peer);
+        else this.#down.add(view.peer);
+        for (const r of this.#running.values()) if (r.device === view.peer) r.kept?.wait();
+      }
       if (view.up) return;
       // A link that goes down takes its mounts' write grants with it.
       h.mountGrants.dropDevice(view.peer);
-      // Its commands end with the link: nothing is left running for a caller that can no longer hear it or send it input.
-      for (const r of this.#running.values()) if (r.device === view.peer) r.abort.abort();
+      // Its commands end with the link: nothing is left running for a caller that can no longer hear it or send it input. But one it asked to keep.
+      for (const r of this.#running.values()) if (r.device === view.peer && r.kept === undefined) r.abort.abort();
       h.closeKept(view.peer);
       for (const [id, w] of this.#watches) {
         if (w.device !== view.peer) continue;
@@ -424,12 +447,12 @@ export class TreeService {
 
   /** How many tool calls and watches are running here, for tests. */
   get counts(): { running: number; watches: number } {
-    return { running: this.#running.size, watches: this.#watches.size };
+    return { running: [...this.#running.values()].filter((r) => r.kept?.ended !== true).length, watches: this.#watches.size };
   }
 
   close(): void {
     for (const off of this.#off.splice(0)) off();
-    for (const r of this.#running.values()) r.abort.abort();
+    for (const r of this.#running.values()) { r.abort.abort(); r.kept?.close(); }
     for (const w of this.#watches.values()) w.stop();
     this.#watches.clear();
     this.#o.holder.closeKept();
@@ -458,26 +481,44 @@ export class TreeService {
     if (this.#running.has(key)) throw new ContractError("conflict", `the call ${p.callId} is already running`);
     const abort = new AbortController();
     const pipe = input.data.stdin === true ? new ToolInput() : undefined;
-    this.#running.set(key, { device: from, session: p.session, callId: p.callId, abort, ...(pipe === undefined ? {} : { input: pipe }) });
+    const entry: Running = { device: from, session: p.session, callId: p.callId, abort, ...(pipe === undefined ? {} : { input: pipe }) };
+    const kept = input.data.keep !== true || input.data.background !== true ? undefined : new KeptCommand({
+      ...this.#o.keptTimes, up: () => !this.#down.has(from), paired: () => this.#o.mayCall(from),
+      drop: () => {
+        abort.abort();
+        if (this.#running.get(key) === entry) this.#running.delete(key);
+      },
+    });
+    if (kept !== undefined) entry.kept = kept;
+    this.#running.set(key, entry);
+    // (The link may have dropped while the call was judged.)
+    if (this.#down.has(from)) kept?.wait();
     const t = this.#o.transport;
     let link: Awaited<ReturnType<LinkTransport["connect"]>> | null = null;
     t.connect(from).then((l) => (link = l), () => {});
     try {
-      return await tools.run(p.tool, input.data, {
+      const answer = await tools.run(p.tool, input.data, {
         as: call.as, session: p.session, callId: p.callId, cwd, treeCwd: input.data.cwd, signal: abort.signal,
         ...(write === undefined ? {} : { write }),
         ...(pipe === undefined ? {} : { stdin: pipe }),
         ...(input.data.background === true ? { background: true } : {}),
         level: pass.level, ...(open === undefined ? {} : { open: true }),
         output: (chunk, stream) => {
-          const send = (l: NonNullable<typeof link>) => l.notify("tool_output", { session: p.session, callId: p.callId, chunk, stream }, { priority: "tokens" });
+          const n = kept?.push(chunk, stream);
+          const send = (l: NonNullable<typeof link>) => l.notify("tool_output", { session: p.session, callId: p.callId, chunk, stream, ...(n === undefined ? {} : { n }) }, { priority: "tokens" });
           if (link) send(link);
           else void t.connect(from).then((l) => { link = l; send(l); }, () => {});
         },
       });
+      kept?.end(answer);
+      return answer;
+    } catch (e) {
+      kept?.end({ output: { error: e instanceof Error ? e.message : String(e) }, isError: true });
+      throw e;
     } finally {
       pipe?.ended();
-      this.#running.delete(key);
+      // A kept one stays for a caller that didn't get this answer; it goes by itself (`KeptCommand.wait`).
+      if (kept === undefined) this.#running.delete(key);
     }
   }
 
@@ -490,7 +531,7 @@ export class TreeService {
     const set = this.#o.mcpSetting?.(p.tool);
     if (set?.setting === "deny") throw new ContractError("refused", set.message);
     // Told in any case: at read-only such a tool still only looks.
-    const perApp = this.#o.mcpPerApp?.({ tool: p.tool, device: from, session: p.session, level: strictestLevel([this.#o.level?.() ?? DEFAULT_LEVEL, p.level])! }) === true;
+    const perApp = this.#o.mcpPerApp?.({ tool: p.tool, device: from, session: p.session, level: strictestLevel([holderLevel(call.as, this.#o.level?.(call.actor), call.actor), p.level])! }) === true;
     if (set?.setting !== "allow" && !perApp) await this.#judge(p, call, false, set?.setting === "ask");
     const key = runKey(from, p.session, p.callId);
     if (this.#running.has(key)) throw new ContractError("conflict", `the call ${p.callId} is already running`);
@@ -508,7 +549,7 @@ export class TreeService {
    *  input. */
   async #judge(p: z.infer<(typeof TREE_PEER_PARAMS)["tool.run"]>, call: HolderCall, readOnly = false, asksPerson = false): Promise<PeerPass> {
     return judgePeer({
-      computer: this.#o.holder.name, ownLevel: this.#o.level?.(), callLevel: p.level, effect: "execute",
+      computer: this.#o.holder.name, ownLevel: this.#o.level?.(call.actor), actor: call.actor, callLevel: p.level, effect: "execute",
       method: "tool.run", params: toolCallBinding(p.tool, p.input), as: call.as, now: this.#o.clock.now(),
       ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer && !asksPerson ? { reviewer: reviewerFor(this.#o.reviewer, call) } : {}),
       ...(this.#o.answers ? { answers: this.#o.answers } : {}), readOnly,
@@ -566,7 +607,7 @@ export class TreeService {
     point(call.answer ? "live folder grant: checking answer" : "live folder grant: judging request");
     const open = this.#o.holder.openLevel(call);
     const pass = open !== undefined ? await this.#judgeOpen(open, call, "tree.grant", params, command) : await judgePeer({
-      computer: holder, ownLevel: this.#o.level?.(), callLevel: p.level, effect: "execute",
+      computer: holder, ownLevel: this.#o.level?.(call.actor), actor: call.actor, callLevel: p.level, effect: "execute",
       method: "tree.grant", params, as: call.as, now: this.#o.clock.now(),
       ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer ? { reviewer: reviewerFor(this.#o.reviewer, call) } : {}),
       ...(this.#o.answers ? { answers: this.#o.answers } : {}),

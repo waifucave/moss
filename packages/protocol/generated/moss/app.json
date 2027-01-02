@@ -1583,6 +1583,10 @@
         "properties": {
           "handOver": {
             "type": "boolean"
+          },
+          "closed": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -2879,6 +2883,67 @@
           },
           "silent": {
             "type": "boolean"
+          },
+          "told": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[a-z]+\\.[A-Za-z0-9]+$"
+                  },
+                  "names": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 400
+                    }
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              },
+              "body": {
+                "maxItems": 16,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[a-z]+\\.[A-Za-z0-9]+$"
+                    },
+                    "names": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      "additionalProperties": {
+                        "type": "string",
+                        "maxLength": 400
+                      }
+                    }
+                  },
+                  "required": [
+                    "key"
+                  ]
+                }
+              }
+            }
           }
         },
         "required": [
@@ -3060,6 +3125,66 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 500
+                },
+                "told": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[a-z]+\\.[A-Za-z0-9]+$"
+                        },
+                        "names": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40
+                          },
+                          "additionalProperties": {
+                            "type": "string",
+                            "maxLength": 400
+                          }
+                        }
+                      },
+                      "required": [
+                        "key"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "said": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[a-z]+\\.[A-Za-z0-9]+$"
+                        },
+                        "names": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40
+                          },
+                          "additionalProperties": {
+                            "type": "string",
+                            "maxLength": 400
+                          }
+                        }
+                      },
+                      "required": [
+                        "key"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -3657,6 +3782,63 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 500
+                },
+                "told": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[a-z]+\\.[A-Za-z0-9]+$"
+                        },
+                        "names": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40
+                          },
+                          "additionalProperties": {
+                            "type": "string",
+                            "maxLength": 400
+                          }
+                        }
+                      },
+                      "required": [
+                        "key"
+                      ]
+                    },
+                    "said": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[a-z]+\\.[A-Za-z0-9]+$"
+                        },
+                        "names": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40
+                          },
+                          "additionalProperties": {
+                            "type": "string",
+                            "maxLength": 400
+                          }
+                        }
+                      },
+                      "required": [
+                        "key"
+                      ]
+                    }
+                  }
                 }
               },
               "required": [

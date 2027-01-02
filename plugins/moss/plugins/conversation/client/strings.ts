@@ -1,9 +1,13 @@
-import { windowWords } from "@waifucave/moss-plugin-sdk/ui";
+import { saidBy, windowWords } from "@waifucave/moss-plugin-sdk/ui";
 import en from "../locales/en.json" with { type: "json" };
 
 const t = windowWords(en.strings);
 
 // `t()` (plan, F-M3) is one mechanical change.
+
+/** What became of a move or a connection, as the engine writes it for the person (`noticeForPerson`): its label, and its text line by line. */
+const outcomeWords = saidBy(en.strings, t, "moss.conversation.outcome.");
+const OUTCOME = /^(?:Moved to .+|Connected|Not connected|Finish setup)$/;
 
 
 export const S = {
@@ -64,10 +68,13 @@ export const S = {
   turnThinking: (bot: string) => t("moss.conversation.turnThinking", { bot }),
   turnWorking: (bot: string) => t("moss.conversation.turnWorking", { bot }),
   turnWaiting: (bot: string) => t("moss.conversation.turnWaiting", { bot }),
+  get turnLoading() { return t("moss.conversation.turnLoading"); },
   get turnCompacting() { return t("moss.conversation.turnCompacting"); },
   codeRetry: (attempt: number, max: number) => t("moss.conversation.codeRetry", { attempt, max }),
   get connectionProblem() { return t("moss.conversation.connectionProblem"); },
   get connectionDetail() { return t("moss.conversation.connectionDetail"); },
+  coreNote: (text: string) => text === en.strings["moss.conversation.effortCleared"] ? t("moss.conversation.effortCleared") : text,
+  outcome: (label: string, text: string) => OUTCOME.test(label) ? `${outcomeWords(label)}: ${text.split("\n").map(outcomeWords).join("\n")}` : undefined,
   get compacted() { return t("moss.conversation.compacted"); },
   compactedFrom: (count: string) => t("moss.conversation.compactedFrom", { count }),
   tasksCompleted: (count: number) => t("moss.conversation.tasksCompleted", { count }),
@@ -137,6 +144,7 @@ export const S = {
   /** In the row of a call whose agent works on in the background. */
   get agentAtWork() { return t("moss.conversation.agentAtWork"); },
   get toolReviewing() { return t("moss.conversation.toolReviewing"); },
+  get toolPricing() { return t("moss.conversation.toolPricing"); },
   get larger() { return t("moss.conversation.larger"); },
   pageLarger: (name: string) => t("moss.conversation.pageLarger", { name }),
   get pageBack() { return t("moss.conversation.pageBack"); },

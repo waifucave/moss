@@ -127,8 +127,8 @@ export interface FrameRead { url: string; body: string; /** The nested frame the
  *  the server's page. */
 export function serversWrong(o: { card: string; report: ServeReport | undefined; frame: FrameRead | undefined }): string[] {
   const wrong: string[] = [];
-  if (!o.card.includes("Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this computer")) wrong.push("its OK card doesn't say it runs a program as you outside the sandbox, as a server");
-  if (!o.card.includes("Its panel shows pages its own servers serve on this computer.")) wrong.push("its OK card doesn't say its panel shows its own servers' pages");
+  if (!o.card.includes("Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this environment")) wrong.push("its OK card doesn't say it runs a program as you outside the sandbox, as a server");
+  if (!o.card.includes("Its panel shows pages its own servers serve on this environment.")) wrong.push("its OK card doesn't say its panel shows its own servers' pages");
   const r = o.report;
   if (r === undefined) wrong.push("its report gave nothing");
   else if (r.error !== undefined) wrong.push(`outside.serve was refused: ${r.error}`);

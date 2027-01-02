@@ -2,12 +2,11 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.usage.stale": "Usage couldn’t refresh. Showing the last reading.",
     "moss.usage.title": "Usage",
     "moss.usage.plans": "Plans",
-    "moss.usage.today": "Today",
     "moss.usage.none": "No usage yet",
     "moss.usage.noPlans": "No plans read yet",
-    "moss.usage.noneToday": "Nothing used today",
     "moss.usage.source.moss": "MOSS",
     "moss.usage.source.private-chats": "Private chats",
     "moss.usage.source.moss-cloud": "MOSS Cloud",
@@ -27,7 +26,10 @@
     "moss.usage.read": "Read {ago}",
     "moss.usage.lastAt": "{percent}% at {time}",
     "moss.usage.lastOn": "{percent}% on {time}",
+    "moss.usage.smallerShare": "Today’s share is smaller because many people use MOSS Cloud.",
     "moss.usage.unread": "Not read yet",
+    "moss.usage.notOpened": "macOS asks about {name} before its first start. Open it once on {computer}, then its usage shows here.",
+    "moss.usage.slow": "{name} didn’t answer in time. MOSS asks it again {when}.",
     "moss.usage.inMinutes": {
       "one": "in 1 min",
       "other": "in {count} min"
@@ -56,7 +58,24 @@
     },
     "moss.usage.tokens": "{count} tokens",
     "moss.usage.unpriced": "not priced",
+    "moss.usage.speed": {
+      "one": "{amount} token a second",
+      "other": "{amount} tokens a second"
+    },
+    "moss.usage.firstWord": "first word after {seconds} s",
+    "moss.usage.answers": {
+      "one": "1 answer",
+      "other": "{amount} answers"
+    },
+    "moss.usage.speedTip": "How fast it usually answers your bots, over the last 4 weeks",
+    "moss.usage.voice": "Voice",
     "moss.usage.free": "Free",
+    "moss.usage.inPlan": "In your plan",
+    "moss.usage.estimatedCost": "Estimated cost",
+    "moss.usage.estimated": "Estimated",
+    "moss.usage.partlyEstimated": "Partly estimated",
+    "moss.usage.costEstimated": "Estimated cost {cost}",
+    "moss.usage.costPartly": "{cost}, partly estimated",
     "moss.usage.partlyPriced": "Some of it is not priced: the cost is at least this",
     "moss.usage.noBot": "No bot",
     "moss.usage.own": "On its own",
@@ -81,6 +100,7 @@
     "moss.usage.rangeLabel": "Period",
     "moss.usage.metricLabel": "Show",
     "moss.usage.perDay.cost": "Cost per day",
+    "moss.usage.perDay.estimatedCost": "Estimated cost per day",
     "moss.usage.perDay.tokens": "Tokens per day",
     "moss.usage.dayTip": "{date}: {amount}",
     "moss.usage.column.name": "Name",
@@ -93,7 +113,6 @@
     "moss.usage.openSettings": "Details",
     "moss.usage.loading": "Reading usage…",
     "moss.usage.failed": "Usage could not be read",
-    "moss.usage.entry.tab.title": "Usage",
     "moss.usage.entry.settings.title": "Usage"
   }
 }

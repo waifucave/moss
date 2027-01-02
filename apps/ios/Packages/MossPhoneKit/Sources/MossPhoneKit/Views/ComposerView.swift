@@ -49,6 +49,10 @@ enum ComposerMetrics {
     static let restingRadius: CGFloat = 999
     /// The pill that grew with spoken words: half its one-line height, so one line looks the same.
     static let spokenRadius: CGFloat = 23
+    /// The glass's corners. A card with buttons keeps a card's corners at every text size: a pill's would cut through its words.
+    static func radius(tall: Bool, card: Bool, spoken: Bool, grows: Bool) -> CGFloat {
+        tall ? 28 : card || spoken || grows ? spokenRadius : restingRadius
+    }
 }
 
 /// The composer of both apps, ported from the earlier phone app's: neutral Liquid Glass that rests as a compact pill, then
@@ -75,6 +79,8 @@ struct ComposerView: View {
     var cards: CardsModel? = nil
     /// A finger came down on that card, or the last one lifted.
     var onCardTouch: (Bool) -> Void = { _ in }
+    /// The microphone is on, from the tap that starts it to the last words: the box stays that long.
+    var onSpeaking: (Bool) -> Void = { _ in }
     /// The keys were up when the card came: they come back with the field.
     @State private var backToKeys = false
 
@@ -92,6 +98,14 @@ struct ComposerView: View {
     @State private var sliderOpen = false
     /// The open card and its model and effort label, in window points: where the slider is drawn and what its title grows from.
     @State private var cardFrame: CGRect = .zero
+    /// How high the box is, for the photos under it.
+    @State private var cardHeight: CGFloat = 0
+    /// How high everything stands that is over the photos: the message box and what it carries.
+    @State private var overPhotos: CGFloat = 0
+    /// The photos' search has the keys.
+    @State private var looksForPhotos = false
+    /// With the largest letters the search's keys, its field and the whole box don't fit one over the other: for as long as a word is looked for, the box is its words and its buttons.
+    private var makesRoom: Bool { largest && photosUp && looksForPhotos }
     @State private var labelFrame: CGRect = .zero
     /// The field had the keyboard when a sheet opened: it takes it back when the sheet closes.
     @State private var refocusAfterSheet = false
@@ -99,6 +113,9 @@ struct ComposerView: View {
     @State private var showPermissionSheet = false
     @State private var showConfirmMock = false
     @State private var photoItem: PhotosPickerItem?
+    @State private var pastes = PicturePaste()
+    /// The photos stand in the keyboard's place under this box.
+    private var photosUp: Bool { PhotoKeys.shared.has(model) }
     @FocusState private var focused: Bool
     /// The attached keyboard's own field has the cursor.
     @State private var typing = false
@@ -116,6 +133,7 @@ struct ComposerView: View {
     /// keyboard-tracking safe-area bar.
     @State private var keyboardUp = false
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.pageBounds) private var bounds
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.personalShard) private var design
@@ -125,9 +143,12 @@ struct ComposerView: View {
     private var hasOpenPanel: Bool {
         isPickerPresented || sliderOpen || showModelSheet || showPermissionSheet || showConfirmMock
     }
-    private var wide: Bool { focused || typing || keyboardUp || (twoRow && hasOpenPanel) }
+    private var wide: Bool { focused || typing || keyboardUp || photosUp || (twoRow && hasOpenPanel) }
     /// Only a coding session's composer grows taller when open (its second row). A bot keeps its row and width.
     private var tall: Bool { wide && twoRow }
+    /// Past the size where the row's controls stop growing the model's name has a row of its own over them.
+    private var largest: Bool { textSize > ComposerMetrics.fieldCap }
+    private var largestLines: Int { bounds.height < 700 ? 1 : bounds.height < 850 ? 2 : bounds.height < 900 ? 3 : 5 }
     private var permission: PermissionLevel? { PermissionLevel.of(level: model.level) }
     /// The model's own name as the engine lists it (its speed is chosen in the sheet, not spelled in the label).
     private var modelName: String? {
@@ -135,7 +156,7 @@ struct ComposerView: View {
         return group?.base.shortName ?? group?.title
     }
     /// On an iPhone the keys on the screen widen a bot's box a little.
-    private var wider: Bool { keyboardUp && !twoRow && UIDevice.current.userInterfaceIdiom == .phone }
+    private var wider: Bool { (keyboardUp || photosUp) && !twoRow && UIDevice.current.userInterfaceIdiom == .phone }
     /// A bot's box grows with its lines, as on the desktop, up to a limit; then it scrolls.
     private var grows: Bool { !twoRow }
     private var lines: Int { UIDevice.current.userInterfaceIdiom == .phone ? 6 : 8 }
@@ -169,14 +190,15 @@ struct ComposerView: View {
     }
     private var text: String { model.draft }
     /// Something to send: text, a picture or a file (the send button shows only then).
-    private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty }
+    private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty || model.waitsForPhotos }
     /// The field's hint: in a coding session, where its work happens (a side chat only reads).
     private var hint: String { twoRow && !model.isSideChat && !model.isChat ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
     /// What can be done just now takes that place once the environment says it (`BoxHint`).
     private var shownHint: String { DictationButton.hint(dictation, else: model.hint.map { phoneText($0.words) } ?? hint) }
     /// The agent works and what is typed can go to it.
     private var sendsWhileWorking: Bool { twoRow && isStreaming && model.box != nil && hasContent }
-    private var canSend: Bool { model.canSend }
+    /// Photos on their way don't hold a press back: the message goes once they are here.
+    private var canSend: Bool { model.canSend || model.waitsForPhotos && !model.sendsWhenHere }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -199,7 +221,7 @@ struct ComposerView: View {
             if asking != nil {
                 KeptDraftLine(model: model).fixedSize(horizontal: false, vertical: textSize.isAccessibilitySize)
             } else if !model.handed.isEmpty { HandedLine(model: model) }
-            if twoRow, hasAttachments { stagedStrip }
+            if twoRow, hasAttachments, !makesRoom { stagedStrip }
             if let board, let row = session?.row, row.status == .idle, row.waiting == nil, !model.isRunning,
                scenePhase == .active, !model.reconnecting, model.draft.isEmpty, asking == nil, model.question == nil,
                !hasAttachments, !hasOpenPanel, !listens, model.handed.isEmpty, !board.features.isEmpty {
@@ -212,8 +234,16 @@ struct ComposerView: View {
                     if focused { FieldCursor.move(to: line.utf16.count, in: line) }
                 }
             }
-            composerBody
+            VStack(spacing: 0) {
+                composerBody
+                if photosUp { Color.clear.frame(height: 0).onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("composer")).minY } action: { overPhotos.grows(to: $0) } }
+                if photosUp { photoPanel.transition(.move(edge: .bottom)) }
+            }
         }
+        // The photos go by the box's own height: squeezed it would say less, and they would take still more.
+        .fixedSize(horizontal: false, vertical: photosUp)
+        .coordinateSpace(.named("composer"))
+        .modifier(LeavesPhotos(model: model, asking: asking?.id, focused: focused, takes: offers.pictures, close: closePhotos))
         .sheet(item: $model.commandPrompt) { form in
             CodeCommandEntry(model: model, form: form)
         }
@@ -246,6 +276,7 @@ struct ComposerView: View {
                 switch c {
                 case "reply": model.reply = MessageQuote("Can you ship the docs fix tonight?")
                 case "slider": sliderOpen = true
+                case "photos": openPhotos()
                 case "model": letGoOfKeyboard(); showModelSheet = true
                 case "permission": letGoOfKeyboard(); showPermissionSheet = true
                 case "confirm": showConfirmMock = true
@@ -269,7 +300,7 @@ struct ComposerView: View {
             Task { await addPhoto(item) }
         }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item]) { result in
-            if case .success(let url) = result { Task { await model.stageFile(at: url) } }
+            if case .success(let url) = result { Task { await model.pickFile(at: url) } }
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { data in if let data { Task { await add(data) } } }.ignoresSafeArea()
@@ -277,6 +308,8 @@ struct ComposerView: View {
         .quickLookPreview($shown)
         .preference(key: ComposerCoveringKey.self, value: showPhotos || showFiles || showCamera || shown != nil || zoom?.shown != nil)
         .modifier(Dictates(dictation: $dictation, text: model.draft, covered: hasOpenPanel || showPhotos || showFiles || showCamera || shown != nil || zoom?.shown != nil))
+        .onChange(of: listens) { _, on in onSpeaking(on) }
+        .onDisappear { onSpeaking(false) }
         .onChange(of: model.draft.isEmpty && !listens) { _, empty in if empty { spoken = false } }
     }
 
@@ -297,7 +330,7 @@ struct ComposerView: View {
                maxHeight: asking != nil || tall || grows || spoken || textSize.isAccessibilitySize ? nil : resting)
         // While the box folds back, the card that leaves is cut to it.
         .clipShape(.rect(cornerRadius: tall ? 28 : 23, style: .continuous))
-        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0; cardHeight.grows(to: $0.height) }
         // At accessibility sizes the scrolling card needs its corners even with the keys down.
         // Keep the ordinary resting pill and the open composer as they were.
         .background {
@@ -307,8 +340,8 @@ struct ComposerView: View {
         }
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
         // It stands 8 points over the tabs, and 12 over the keyboard as in the owner's reference picture.
-        .modifier(ComposerChrome(horizontal: tall ? 12 : wider ? ComposerMetrics.keysSide : ComposerMetrics.chatSide, widens: wider, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap,
-                                 radius: tall ? 28 : largeCard ? 23 : spoken ? ComposerMetrics.spokenRadius : grows ? 23 : ComposerMetrics.restingRadius))
+        .modifier(ComposerChrome(horizontal: tall ? 12 : wider ? ComposerMetrics.keysSide : ComposerMetrics.chatSide, widens: wider, bottom: tall || keyboardUp || photosUp ? ComposerMetrics.lift : ComposerMetrics.tabGap,
+                                 radius: ComposerMetrics.radius(tall: tall, card: asking != nil, spoken: spoken, grows: grows)))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         .animation(reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.35), value: asking?.id)
@@ -333,6 +366,7 @@ struct ComposerView: View {
         .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { drag in
             let delta = drag.translation
             guard wide, delta.height > 36, delta.height > abs(delta.width) * 1.5 else { return }
+            if photosUp { closePhotos() }
             isPickerPresented = false
             sliderOpen = false
             refocusAfterSheet = false
@@ -341,6 +375,7 @@ struct ComposerView: View {
         })
         // A tap on the conversation closes the open composer, as the downward swipe does.
         .onReceive(NotificationCenter.default.publisher(for: ComposerView.closeRequest)) { _ in
+            if photosUp { closePhotos() }
             guard !ready, wide || focused || keyboardUp else { return }
             if !twoRow {
                 // The tap may be into a question's own field: the keys stay up for that one.
@@ -386,26 +421,38 @@ struct ComposerView: View {
         .sheet(isPresented: $showConfirmMock) { AutomaticConfirmation(onConfirm: { showConfirmMock = false }, onCancel: { showConfirmMock = false }) }
     }
 
-    /// A permission card in the message box: the box grows to what the card needs, up to a part of the page, past which it scrolls inside. It is
-    /// a surface of its own for the card's "was it read".
+    /// A permission card in the message box: the box grows to what the card needs, up to a part of the page, past which its words
+    /// scroll over its answers. A small card about an app, and any card in the largest letters, scrolls as one where it has to.
     private struct PermissionBox: View {
         let card: Card, cards: CardsModel, accent: String?, covered: Bool, onTouch: (Bool) -> Void
         @State private var height: CGFloat = 46
         @Environment(\.pageBounds) private var bounds
         @Environment(\.dynamicTypeSize) private var letters
         @Environment(\.accessibilityReduceMotion) private var still
-        var body: some View {
-            let limit = min(height, (bounds.isEmpty ? 700 : bounds.height) * 0.62)
-            ScrollView {
-                CardView(card: card, in: cards, accent: accent).inTheBox().padding(16)
-                    .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in
-                        // Before it has its width its words stand in a narrow, very high column: that is no height of the card.
-                        guard new.width > 200 else { return }
-                        withAnimation(still || Motion.stillForTests ? nil : .smooth(duration: 0.35)) { height = new.height }
-                    }
-                    .background { CardTouches(changed: onTouch).allowsHitTesting(false) }
-                    .cardContent()
-            }
+        @Environment(\.cardsCovered) private var coveredAbove
+        @ViewBuilder var body: some View {
+            let page = bounds.isEmpty ? 700 : bounds.height
+            // The password's field and its three answers have a little more, so "Not now" is in view on the smallest phone too.
+            let more: CGFloat = cards.unlocks.about[card.id]?.field == true ? 48 : 0
+            // Its words scroll over its answers by themselves (`CardView`) and it is no higher than its part of the page: nothing around it scrolls.
+            if card.about == nil, !letters.isAccessibilitySize {
+                drawn.fixedSize(horizontal: false, vertical: true)
+                    .environment(\.cardsCovered, coveredAbove || covered)
+                    .frame(height: min(height, page * 0.85), alignment: .top)
+                    .background { CardTouches(onItsPlace: true, changed: onTouch).allowsHitTesting(false) }
+                    .clipShape(.rect(cornerRadius: 23, style: .continuous))
+            } else { scrolling(min(height, page * 0.62 + more)) }
+        }
+        private var drawn: some View {
+            CardView(card: card, in: cards, accent: accent).inTheBox().padding(16)
+                .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in
+                    // Before it has its width its words stand in a narrow, very high column: that is no height of the card.
+                    guard new.width > 200 else { return }
+                    withAnimation(still || Motion.stillForTests ? nil : .smooth(duration: 0.35)) { height = new.height }
+                }
+        }
+        private func scrolling(_ limit: CGFloat) -> some View {
+            ScrollView { drawn.background { CardTouches(changed: onTouch).allowsHitTesting(false) }.cardContent() }
             .cardViewport(cards, covered: covered)
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicatorsFlash(onAppear: true)
@@ -419,7 +466,7 @@ struct ComposerView: View {
 
     private var fieldBody: some View {
         VStack(alignment: .leading, spacing: tall ? 14 : 0) {
-            if !twoRow, hasAttachments { attachments }
+            if !twoRow, hasAttachments, !makesRoom { attachments }
             HStack(alignment: grows ? .bottom : .center, spacing: 8) {
                 // While the box can grow its buttons stay on the last line, level with it.
                 if !tall, hasRows { attachmentMenu(slot: twoRow ? 44 : ComposerMetrics.iconSlot).padding(.bottom, grows ? 5 : 0) }
@@ -432,15 +479,13 @@ struct ComposerView: View {
             .padding(.leading, tall ? 16 : (hasRows ? (twoRow ? 1 : 6) : 18))
             .padding(.trailing, tall ? 16 : (twoRow ? 1 : 2))
 
+            if tall, largest, !makesRoom, let name = modelName { modelLabel(name, own: true).padding(.horizontal, 14) }
             if tall {
                 // A coding session's second row: the plus, the model and effort as one label; then the approval level, the
                 // microphone and, once there is something to send, the send button (Stop while a turn runs).
                 HStack(spacing: 0) {
                     if hasRows { attachmentMenu(slot: 44) }
-                    if let name = modelName {
-                        ModelEffortLabel(model: name, effort: offers.effort) { openControls() }
-                            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { labelFrame = $0 }
-                    }
+                    if !largest, let name = modelName { modelLabel(name) }
                     Spacer(minLength: 4)
                     if let board, let fraction = model.box?.used, fraction.isFinite, (0...1).contains(fraction) {
                         Button { letGoOfKeyboard(); board.showing = .controls } label: {
@@ -460,6 +505,11 @@ struct ComposerView: View {
                 .padding(.bottom, 2)
             }
         }
+    }
+
+    private func modelLabel(_ name: String, own: Bool = false) -> some View {
+        ModelEffortLabel(model: name, effort: offers.effort, own: own) { openControls() }
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { labelFrame = $0 }
     }
 
     /// The effort slider over the screen (one stop per level the model has); a model with one level or none goes straight to the
@@ -502,12 +552,13 @@ struct ComposerView: View {
                                   // While a coding agent works Command with Return is for the next turn.
                                   queue: twoRow && isStreaming ? { if canSend { send(queue: true) } } : nil,
                                   // Escape closes what is open first; then it stops the bot.
-                                  stop: escape)
+                                  stop: escape, pictures: offers.pictures ? pastes : nil)
             } else {
                 TextField("", text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.body)
-                    .lineLimit(1...(tall || spoken ? 5 : grows ? lines : 1))
+                    // (At the largest sizes more lines of an open coding session's box would leave the keys no room.)
+                    .lineLimit(1...(tall && largest ? largestLines : tall || spoken ? 5 : grows ? lines : 1))
                     // As tall as its lines at the width it has now: it is measured again when the box widens with the keys.
                     .fixedSize(horizontal: false, vertical: grows)
                     .focused($focused)
@@ -523,8 +574,18 @@ struct ComposerView: View {
                     }
                     .accessibilityLabel(hint)
                     .accessibilityHint(phoneText(model.hint?.words ?? ""))
+                    .background { PicturePaste.Place(pastes: pastes).accessibilityHidden(true) }
+                    // The system's field takes words alone. It is asked for once it has the keyboard, which is some frames later.
+                    .task(id: focused && offers.pictures) {
+                        guard focused, offers.pictures else { return }
+                        for _ in 0..<30 {
+                            if let field = FieldCursor.responder, pastes.isOwn(field) { return pastes.serve(field) }
+                            do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+                        }
+                    }
             }
         }
+        .onAppear { pastes.take = { data in Task { await add(data) } } }
     }
 
     /// Escape on an attached keyboard: the open thread first, then the bot's work.
@@ -578,7 +639,7 @@ struct ComposerView: View {
                                                width: CodeAttachmentCard.width, radius: CodeAttachmentCard.radius) {
                     CodeAttachmentCard(offers: offers, cameraAvailable: cameraAvailable,
                                        showsPlugins: Binding(get: { page == .plugins }, set: { page = $0 ? .plugins : .rows }),
-                                       camera: { close(); showCamera = true }, photos: { close(); showPhotos = true }, files: { close(); showFiles = true },
+                                       camera: { close(); openCamera() }, photos: { close(); openPhotos() }, files: { close(); showFiles = true },
                                        command: { item in Task { await model.run(item) }; close() },
                                        choose: { mode in close(); Task { await model.setMode(mode) } },
                                        commands: canListCommands ? listCommands : nil,
@@ -587,7 +648,7 @@ struct ComposerView: View {
             }
         } else if twoRow {
             CodeAttachmentMenu(offers: offers, cameraAvailable: cameraAvailable,
-                               camera: { showCamera = true }, photos: { showPhotos = true }, files: { showFiles = true },
+                               camera: { openCamera() }, photos: { openPhotos() }, files: { showFiles = true },
                                command: { item in Task { await model.run(item) } },
                                choose: { mode in Task { await model.setMode(mode) } }, opened: { dictation?.end() },
                                commands: canListCommands ? listCommands : nil,
@@ -619,7 +680,7 @@ struct ComposerView: View {
         }
         .padding(12)
         .glassEffect(.regular, in: .rect(cornerRadius: 48, style: .continuous))
-        .accessibilityElement(children: .contain)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("attachment-card")
     }
 
     @ViewBuilder
@@ -627,8 +688,8 @@ struct ComposerView: View {
         VStack(spacing: 0) {
             switch page {
             case .rows:
-                if offers.pictures, cameraAvailable { action(phoneText("Camera"), .camera) { close(); showCamera = true } }
-                if offers.pictures { action(phoneText("Photos"), .image) { close(); showPhotos = true } }
+                if offers.pictures, cameraAvailable { action(phoneText("Camera"), .camera) { close(); openCamera() } }
+                if offers.pictures { action(phoneText("Photos"), .image) { close(); openPhotos() } }
                 if offers.files { action(phoneText("Files"), .paperclip, value: offers.fileKeptDays.map { phoneText("Kept {0} days", $0) }) { close(); showFiles = true } }
                 if !offers.commands.isEmpty { action(phoneText("Plugins"), .plugin, chevron: true) { go(.plugins) } }
                 ForEach(offers.modes, id: \.self) { mode in
@@ -665,7 +726,7 @@ struct ComposerView: View {
         CardRow(action: run) {
             HStack(spacing: 16) {
                 Circle().fill(.primary.opacity(0.10)).frame(width: 44, height: 44)
-                    .overlay(MossGlyph(symbol, size: 21).foregroundStyle(Color.primary))
+                    .overlay(MossGlyph(symbol, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).foregroundStyle(Color.primary))
                 Text(title).font(.body).fadesWhenLong().foregroundStyle(Color.primary)
                 Spacer(minLength: 8)
                 if selected { MossGlyph(.check, size: 18).foregroundStyle(Color.primary) }
@@ -792,10 +853,37 @@ struct ComposerView: View {
         // What is in the box goes, as it stands: no late word lands in the emptied one.
         dictation?.letGo()
         dictation?.end()
-        Task { await model.send(queue: queue) }
+        if photosUp { closePhotos() }
+        Task { await model.sendWithPhotos(queue: queue) }
     }
 
     // MARK: Pictures
+
+    private func openCamera() { if model.takesPicture() { showCamera = true } }
+    /// On an iPhone the photos take the keyboard's place, as high as it: the message box stays where it is. Else the system's own sheet.
+    private func openPhotos() {
+        guard PhotoKeys.fits else { showPhotos = true; return }
+        // Not within the press: the menu is a window of its own, and the page's tab row missed a change made in the middle of its update.
+        Task { takeKeysPlace() }
+    }
+    private func takeKeysPlace() {
+        guard asking == nil, model.anew == nil else { return }
+        if keyboardUp {
+            // No movement: the keys slide off the photos.
+            PhotoKeys.shared.show(for: model)
+            focused = false
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        } else { withAnimation(photoMotion) { PhotoKeys.shared.show(for: model) } }
+    }
+    private func closePhotos() { withAnimation(photoMotion) { PhotoKeys.shared.close() } }
+    private var photoMotion: Animation? { reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.3) }
+    private var photoPanel: some View {
+        PhotoPanel(picked: model.pickedPhotos, most: model.photosMost,
+                   pick: { [model, attachmentMotion] now in withAnimation(attachmentMotion) { model.pick(now) }; return model.pickedPhotos },
+                   photo: { [model] in model.photo($0, from: $1) },
+                   tint: accent.flatMap { $0 == CardPalette.neutral ? nil : CardPalette.bubble($0) } ?? .blue, box: max(cardHeight, overPhotos - ComposerMetrics.lift), looks: $looksForPhotos,
+                   camera: cameraAvailable ? { openCamera() } : nil) { closePhotos() }
+    }
 
     #if DEBUG
     /// A page to look at, for pictures.
@@ -810,7 +898,7 @@ struct ComposerView: View {
         }
     }
     #endif
-    private var hasAttachments: Bool { !model.staged.isEmpty || !model.stagedFiles.isEmpty || !model.coming.isEmpty }
+    private var hasAttachments: Bool { !model.staged.isEmpty || !model.stagedFiles.isEmpty || !model.coming.isEmpty || !model.uploading.isEmpty }
 
     @ViewBuilder private func stagedPicture(_ image: StagedImage, poster: UIImage) -> some View {
         if let source = model.copy(of: image.path), GIFInput.matches(image.path) || GIFInput.matches(source.lastPathComponent) {
@@ -824,7 +912,7 @@ struct ComposerView: View {
     private var attachments: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
-                ForEach(model.coming) { file in comingSquare(file) }
+                ForEach(model.coming + model.uploading) { file in comingSquare(file) }
                 ForEach(model.staged) { image in
                     attached("picture", image.path, remove: { model.unstage(image) }) {
                         if let ui = UIImage(data: image.thumbnail) { stagedPicture(image, poster: ui) }
@@ -879,7 +967,7 @@ struct ComposerView: View {
     private var stagedStrip: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                ForEach(model.coming) { file in comingChip(file) }
+                ForEach(model.coming + model.uploading) { file in comingChip(file) }
                 ForEach(model.stagedFiles) { file in fileChip(file) }
                 ForEach(model.staged) { image in
                     ZStack(alignment: .topTrailing) {
@@ -892,7 +980,8 @@ struct ComposerView: View {
                             .buttonStyle(.plain).accessibilityLabel("Show picture")
                         }
                         Button { model.unstage(image) } label: {
-                            MossGlyph(.close, size: 14).padding(4).foregroundStyle(Color(uiColor: .systemBackground)).background(Theme.inverse, in: Circle())
+                            // The sign doesn't grow over the small picture it takes out.
+                            MossGlyph(.close, size: 14).dynamicTypeSize(...ComposerMetrics.iconCap).padding(4).foregroundStyle(Color(uiColor: .systemBackground)).background(Theme.inverse, in: Circle())
                         }
                         .buttonStyle(.plain).offset(x: 6, y: -6)
                         .accessibilityLabel("Remove picture")
@@ -905,7 +994,7 @@ struct ComposerView: View {
         .scrollIndicators(.hidden)
     }
 
-    /// A file from another app on its way into a bot's box: the square it will stand in, with the cross that stops it.
+    /// A file on its way into a bot's box, from another app or picked here: the square it will stand in, with the cross that stops it.
     private func comingSquare(_ file: IncomingFile) -> some View {
         ProgressView().frame(width: 56, height: 56).background(Theme.fileGround).clipShape(Self.attachmentShape).cardRim(Self.attachmentRadius)
             .accessibilityElement(children: .ignore).accessibilityLabel(phoneText("{0}, on its way", file.name))
@@ -961,6 +1050,32 @@ struct ComposerView: View {
         }
     }
     private func add(_ data: Data) async { await model.pickPicture { data } }
+}
+
+/// What closes the photos that stand under a message box: the keys that come back over them, and whatever takes the box's place or its message.
+private struct LeavesPhotos: ViewModifier {
+    let model: ConversationModel
+    /// The permission card that is the box now.
+    let asking: Card.ID?
+    /// The cursor is in the box.
+    let focused: Bool
+    /// The conversation takes pictures.
+    let takes: Bool
+    let close: () -> Void
+    private var up: Bool { PhotoKeys.shared.has(model) }
+
+    func body(content: Content) -> some View {
+        content
+            // The keys are there again: they stand where the photos were.
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in if up, focused { PhotoKeys.shared.close() } }
+            // From the photos' search into the box: the keys are up already.
+            .onChange(of: focused) { _, on in if on, up, PhotoKeys.shared.keysUp { PhotoKeys.shared.close() } }
+            .onChange(of: asking) { _, card in if card != nil, up { close() } }
+            .onChange(of: model.anew?.token) { _, anew in if anew != nil, up, !PhotoKeys.shared.keysUp { close() } }
+            .onChange(of: takes) { _, on in if !on, up { close() } }
+            .onAppear { PhotoKeys.shared.close(unless: model) }
+            .onDisappear { if up { PhotoKeys.shared.close() } }
+    }
 }
 
 /// The camera where the phone has one, the photo library otherwise (a simulator, a phone whose camera is restricted):

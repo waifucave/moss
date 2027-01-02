@@ -43,7 +43,7 @@ When the environment that runs your bots is a Linux environment, `home/<Environm
 
 When the environment that runs your bots is a Mac, `home/<Environment>/` is a real folder in a bot's commands there too: `ls home/Studio/web-app`, a script, or a build tool reading under `home/Studio/` work on Studio's files directly, through the network, while the command runs on this Mac. The folder appears at the bot's first command and goes away when its conversation ends. Nothing needs installing beyond MOSS itself, and after an update restarting MOSS is enough; the Mac itself doesn't need a restart.
 
-What a command may change there goes by the stricter of the two environments' [levels](/docs/approvals/). From **Ask before risky actions** up, a command works in the folder as in any other of yours. At **Ask before every action**, it writes only into the folders it names (`echo hi > home/Studio/notes/today.md` names `home/Studio/notes`), Studio asks you on a card, and anywhere else under `home/Studio/` it can read but not change files. A bot attached to Studio (or, by folder, a command that starts with `cd home/Studio/…`) isn't limited this way, because its commands run on Studio itself. When Studio is off, the bot is told once that Studio is offline, and the folder is back at its next command once Studio is on again.
+What a command may change there goes by the stricter of the two environments' [levels](/docs/approvals/). At either bot level, a command works in the folder as in any other of yours. In a coding session at **Ask before every action**, it writes only into the folders it names (`echo hi > home/Studio/notes/today.md` names `home/Studio/notes`), Studio asks you on a card, and anywhere else under `home/Studio/` it can read but not change files. A bot attached to Studio (or, by folder, a command that starts with `cd home/Studio/…`) isn't limited this way, because its commands run on Studio itself. When Studio is off, the bot is told once that Studio is offline, and the folder is back at its next command once Studio is on again.
 
 The first time a bot's command reads the folder, macOS may ask whether MOSS can use files on a network volume; it may show MOSS as moss-core. If you said no, or a bot reports `Operation not permitted` under `home/<Environment>/`, open System Settings, then Privacy & Security, then Files & Folders, and turn on Network Volumes for MOSS (or moss-core).
 
@@ -51,7 +51,7 @@ An environment's name is unique whatever its case, and uses only letters, digits
 
 ### On Windows: WinFsp
 
-On Windows, the other environments' folders in a bot's `home\` appear through WinFsp, the Windows File System Proxy. MOSS carries WinFsp's own installer, unchanged, and installs it when it sets up the sandbox, with Windows' permission prompt; a WinFsp of the same or a newer version that is already there is left as it is. Without WinFsp everything else works, and a bot is told what to install.
+On Windows, the other environments' folders in a bot's `home\` appear through WinFsp, the Windows File System Proxy. MOSS carries WinFsp's own installer, unchanged, and installs it when you choose *By folder (Beta 1)*, with Windows' permission prompt; a WinFsp that is already there is left as it is. Without WinFsp everything else works, and a bot is told what to install.
 
 On Windows, git and some build tools can't yet work inside another environment's folder from your own programs; run them there instead (MOSS does that for bots and agents).
 
@@ -61,7 +61,7 @@ WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos. Its source
 
 Your environments connect to each other directly whenever they can. Some can't, for example behind strict routers or on some mobile networks. Then MOSS links them through n0's public relays, unless you chose another [relay](/docs/relays/). Everything stays end-to-end encrypted. The relay sees which of your devices are online, their IP addresses and how much they send, never what they say.
 
-A link through those relays is slow. It carries only about 90 KB a second, so a 1 MiB file takes about 11 seconds; a direct link moved 75 MB a second or more in MOSS's own tests (measured on 2026-12-10). On a relayed link, live folders, large files and screenshots are slow. The Devices tab says *Through a relay* beside an environment linked that way.
+A link through those relays is slow. It carries only about 90 KB a second, so a 1 MiB file takes about 11 seconds; a direct link moved 75 MB a second or more in MOSS's own tests (measured on 2026-12-10). On a relayed link, live folders, large files and screenshots are slow. **Settings › Devices** says *Through a relay (slow)*, or the relay's name in its place, beside an environment linked that way.
 
 ## Whose rules apply
 
@@ -80,7 +80,7 @@ Your bots run on one environment at a time. When you transfer main while a bot i
 MOSS's engine can run on its own, on an environment where you don't use either app, such as a server. Each release has the engine for each system, `moss-core-<version>-<system>`. Download it to that environment, then run it once:
 
 ```sh
-./moss-core-1.111.1-linux-x64 server install
+./moss-core-<version>-linux-x64 server install
 ```
 
 It copies itself to `~/.moss/bin/daemon/moss-core`, with the plugins it ships, starts at login (on Linux, with lingering on, so it runs with no one logged in), and from then on updates itself. To take it away again:
@@ -89,4 +89,4 @@ It copies itself to `~/.moss/bin/daemon/moss-core`, with the plugins it ships, s
 ~/.moss/bin/daemon/moss-core server uninstall
 ```
 
-That stops it, removes its login start and the files the install put in place, and leaves the rest of `~/.moss`. To pair an environment that has only the engine, run `moss device pair` in its terminal: it prints a code and a line to paste on the other device (`moss device pair --join …`, or join from the app), then shows four words. Check them on the other device and type them to confirm; a wrong word cancels the pairing. `moss device list` shows your devices and `moss device revoke <name>` removes one. While one of your apps or phones is connected to that environment, a pairing or a removal made in its terminal also asks you on a card there; with none connected, MOSS shows you on a card the next time one connects. MOSS's bots can't pair a device; but a command that runs with no [sandbox](/docs/sandbox/) runs as you, and so could. That later card catches a device paired and then left alone; code running as you could also erase MOSS's note of it, so your list of paired devices is what to trust.
+That stops it, removes its login start and the files the install put in place, and leaves the rest of `~/.moss`. The install adds no `moss` command: there, `~/.moss/bin/daemon/moss-core` stands in its place. To pair an environment that has only the engine, run `~/.moss/bin/daemon/moss-core device pair` in its terminal: it prints a code and a line to paste on the other device (run `moss device pair --join` there, or join from the app), then shows four words. Check them on the other device and type them to confirm; a wrong word cancels the pairing. The same program's `device list` shows your devices and its `device revoke <name>` removes one. While one of your apps or phones is connected to that environment, a pairing or a removal made in its terminal also asks you on a card there; with none connected, MOSS shows you on a card the next time one connects. MOSS's bots can't pair a device; but a command that runs with no [sandbox](/docs/sandbox/) runs as you, and so could. That later card catches a device paired and then left alone; code running as you could also erase MOSS's note of it, so your list of paired devices is what to trust.

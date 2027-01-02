@@ -24,6 +24,7 @@ import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.ThinkingLine
 import com.waifucave.moss.phone.vm.Uptime
 import java.io.File
+import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -92,10 +93,11 @@ class MessageMotionTest {
     }
 
     @Test fun aStepStandsLongEnoughToBeReadAndOnlyTheNewestFollows() {
-        // Once it is written.
-        assertEquals(listOf(0L to "Thinking", WrittenStep.takes(0, 8).toLong() + ThinkingLine.READS to "Starting OpenCode"),
+        assertEquals(listOf(0L to "Thinking", ThinkingLine.READS to "Starting OpenCode"),
             play(0L to "Thinking", 200L to "Reading a page", 400L to "Looking for files", 600L to "Starting OpenCode"))
         assertEquals(3000L to "Reading a page", play(0L to "Thinking", 3000L to "Reading a page")[1])
+        // The change to the next step belongs to its time: it stands as long, counted from when it is there.
+        assertEquals(3000 + WrittenStep.CHANGE + ThinkingLine.READS to "Looking for files", play(0L to "Thinking", 3000L to "Reading a page", 3100L to "Looking for files")[2])
     }
 
     @Test fun aMessageTakesTheBubbleAtOnceAndTheNextOneComesOnlyWhenNothingDoes() {
@@ -120,6 +122,21 @@ class MessageMotionTest {
 class ComingAnswerTest {
     private val s = SampleData.bots.first().mainSession
     private fun alpha() = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first()), FakeEngineClient(FakeEngineClient.Scenario.quiet))
+
+    /** MOSS's own words are said in the app's language by their key; what the model calls its own work stays. */
+    @Test fun whatTheBotDoesIsSaidInTheAppsLanguage() = runTest {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        com.waifucave.moss.phone.ui.PhoneWords.bind(context, "ja-JP")
+        try {
+            for ((step, words) in listOf(EngineEvent.TurnStep(s, "Reading notes.md", com.waifucave.moss.phone.model.Told("step.readingNamed", mapOf("a" to "notes.md"))) to "notes.mdを読んでいます",
+                EngineEvent.TurnStep(s, "Comparing two recipes") to "Comparing two recipes")) {
+                val model = alpha()
+                assertEquals("思考中", model.stepLine)
+                model.apply(step)
+                assertEquals(words, model.stepLine)
+            }
+        } finally { com.waifucave.moss.phone.ui.PhoneWords.bind(context, "en") }
+    }
 
     @Test fun anAnswerComesBubbleByBubbleAndWhatStandsStaysTheSameRow() = runTest {
         val model = alpha()
@@ -192,37 +209,12 @@ class ComingAnswerTest {
         assertEquals(listOf(true, false), model.messages.map { it.sent })
     }
 
-    /** The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a moment.
-     *  The bubble goes with them in one soft movement. */
-    /** The words of a new step: the old ones are deleted letter by letter, the new ones written once, and then they stand for good. The
-     *  bubble goes with them in one soft movement from the width it had. */
-    @Test fun aNewStepIsWrittenOnceInPlaceOfTheOneBefore() {
-        val had = "Thinking".length
-        val all = WrittenStep.ends("Comparing two recipes").size
-        assertEquals(21, all)
-        // One letter, whatever it is made of.
-        assertEquals(3, WrittenStep.ends("a\u0301bc").size)
-        val frame = 1000.0 / 60
-        fun wide(n: Int) = FloatArray(n + 1) { it * 7f + it % 3 }
-        for ((from, to, start) in listOf(Triple(had, all, wide(had)[had]), Triple(all, had, wide(all)[all]), Triple(5, all, wide(5)[5] + 9), Triple(0, all, 0f))) {
-            val over = WrittenStep.takes(from, to)
-            val seen = (0..(over / frame).toInt() + 20).map { WrittenStep.at(it * frame, from, to) }
-            val turn = seen.indexOfFirst { !it.old }
-            assertEquals(from, seen[0].letters)
-            assertTrue(seen.drop(turn).none { it.old })
-            assertTrue(seen.take(turn).zipWithNext().all { (a, b) -> b.letters - a.letters in -2..0 })
-            assertTrue(seen.drop(turn).zipWithNext().all { (a, b) -> b.letters - a.letters in 0..1 })
-            for (t in listOf(over, over + 5_000, over + 60_000)) assertEquals(to, WrittenStep.at(t, from, to).letters)
-
-            val at = seen.indices.map { WrittenStep.width(it * frame, wide(from), wide(to), start) }
-            val by = at.zipWithNext { a, b -> b - a }
-            val fastest = (WrittenStep.ERASE / 60 * 7).toFloat()
-            assertEquals(start, at[0], .001f)
-            assertTrue(by.all { kotlin.math.abs(it) < fastest * 1.3f })
-            assertTrue("no jump at a letter", by.zipWithNext().all { (a, b) -> kotlin.math.abs(b - a) < fastest * .55f })
-            assertTrue("the edge never touches the last letter", at.zip(seen).all { (w, look) -> (if (look.old) wide(from) else wide(to))[look.letters] - w < 11 })
-            assertEquals(wide(to)[to], WrittenStep.width(over, wide(from), wide(to), start), .001f)
-        }
+    /** A step takes the other's place in one movement, from the one to the other and never back, and then it stands for good. */
+    @Test fun aNewStepComesInOneMovement() {
+        val seen = (0L..WrittenStep.CHANGE step 16).map(WrittenStep::at)
+        assertEquals(0f, seen.first(), 0f)
+        assertTrue(seen.zipWithNext().all { (a, b) -> b >= a && b - a < .12f })
+        for (t in listOf(WrittenStep.CHANGE, WrittenStep.CHANGE + 60_000)) assertEquals(1f, WrittenStep.at(t), 0f)
     }
 
     /** The first bubble is shown at once and the others one after the other, a little later after a long one; many with shorter pauses. */
@@ -371,6 +363,84 @@ class MessageMotionFilm(private val dark: Boolean) {
         bubble.assertDoesNotExist()
     }
 
+    private val day = AskQuestion("ask_day", text = "Which day should I book the train for?", options = listOf("Friday", "Saturday").map { AskQuestion.Option(it) })
+    private val seats = AskQuestion("ask_seats", text = "Which seats do you want?", options = listOf("Window", "Aisle", "Table").map { AskQuestion.Option(it) }, multiSelect = true)
+    private val above = hasText("Perfect. Do you want something green in it?")
+    /** How far down something is drawn in each picture: it goes on its spring, and no picture to the next takes it most of its way at once. */
+    private var follows: SemanticsMatcher? = null
+    private val stood = ArrayList<Float>()
+    private fun glides(what: SemanticsMatcher, name: String, does: () -> Unit) {
+        follows = what; stood.clear()
+        play(PICTURE) { }
+        does()
+        follows = null
+        val steps = stood.zipWithNext { a, b -> kotlin.math.abs(b - a) }
+        val way = stood.max() - stood.min()
+        assertTrue("$name moves: $stood", way > 8)
+        assertTrue("$name never jumps: $stood", steps.max() < max(4f, way * .55f))
+    }
+
+    /** One thing asked, and the answer pressed: the card stays, the thinking bubble and the reply come under it, and what is over it goes up on the spring. */
+    @Test fun filmOfAPickedAnswer() = played("answer-picked") { c, s, _ ->
+        play(900) { c.askQuestion(s, day) }
+        compose.onNodeWithText("Saturday").performClick()
+        glides(above, "the message over the card") { play(900) { c.startTurn(s) } }
+        compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
+        val asked = compose.onAllNodesWithTag("bot-question", useUnmergedTree = true).onLast()
+        val gap = compose.onNodeWithTag("thinking-bubble").fetchSemanticsNode().boundsInRoot.top - asked.fetchSemanticsNode().boundsInRoot.bottom
+        val stood = compose.onNodeWithTag("thinking-bubble").fetchSemanticsNode().boundsInRoot
+        play(PICTURE) { c.finishTurn(s, "Saturday it is.") }
+        // The reply is the thinking bubble there was, on the same spot, while the line over it comes up from behind.
+        val drawn = compose.onRoot().captureToImage().asAndroidBitmap()
+        for (y in listOf(stood.top + 6, stood.bottom - 6)) assertNotEquals("the bubble isn't where it stood, at $y", drawn.getPixel((stood.left / 2).toInt(), y.toInt()), drawn.getPixel((stood.left + 12).toInt(), y.toInt()))
+        assertEquals("nothing hangs under it", drawn.getPixel((stood.left / 2).toInt(), (stood.bottom + 4).toInt()), drawn.getPixel((stood.left + 24).toInt(), (stood.bottom + 4).toInt()))
+        play(1_200) { }
+        val reply = compose.onNodeWithContentDescription("Reply to: ${day.questions[0].text}", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top - asked.fetchSemanticsNode().boundsInRoot.bottom
+        assertEquals("the reply stands where the bubble stood", gap, reply, 1f)
+    }
+
+    /** Several picked, then Done: its button goes, and everything over it comes down on the spring. */
+    @Test fun filmOfSeveralPicked() = played("answer-several") { c, s, _ ->
+        play(900) { c.askQuestion(s, seats) }
+        compose.onNodeWithText("Window").performClick(); play(200) { }
+        compose.onNodeWithText("Table").performClick(); play(200) { }
+        glides(above, "the message over the card") { compose.onNodeWithText("Done").performClick(); play(900) { } }
+        play(700) { c.startTurn(s) }
+        play(1_200) { c.finishTurn(s, "A window seat with a table.") }
+    }
+
+    /** Own words written as the answer come out of the message box, as any message does. */
+    @Test fun filmOfOwnWords() = played("answer-own") { c, s, _ ->
+        play(900) { c.askQuestion(s, day) }
+        compose.onNode(hasSetTextAction()).performTextInput("Sunday, rather")
+        play(300) { }
+        compose.onNodeWithContentDescription("Send").performClick()
+        glides(hasText("Sunday, rather") and !hasSetTextAction(), "the answer") { play(900) { c.startTurn(s) } }
+        val stood = compose.onNodeWithTag("thinking-bubble").fetchSemanticsNode().boundsInRoot
+        play(PICTURE) { c.finishTurn(s, "Sunday it is.") }
+        // The reply is the thinking bubble there was: its ground never goes in between.
+        val drawn = compose.onRoot().captureToImage().asAndroidBitmap()
+        assertNotEquals("the bubble was gone before the reply came", drawn.getPixel((stood.left / 2).toInt(), stood.center.y.toInt()), drawn.getPixel((stood.left + 8).toInt(), stood.center.y.toInt()))
+        play(1_200) { }
+    }
+
+    /** The bot begins to use the computer: the bubble closes round the screen when the first picture comes, says who has control, and is the plain one again. */
+    @Test fun filmOfAComputerInUse() = played("computer-bubble") { c, s, now ->
+        val work = ScreenWork(ScreenWorker.OfBot("alpha"), SampleData.computerName, doing = "Looking for a train")
+        val picture = (com.waifucave.moss.phone.client.FakeScreenSamples.pieces(1440, 900)[1] as TabPiece.Frame).data
+        play(300) { c.hear(s, ChatMessage("mine", MessageRole.user, "Find us a train", now, sent = true)) }
+        play(900) { c.startTurn(s); c.step(s, "Looking for a train"); c.setWork(work) }
+        glides(above, "the message over it") { play(1_300) { c.setWork(work.copy(picture = 1), picture) } }
+        compose.onNodeWithTag("computer-card-picture", useUnmergedTree = true).assertIsDisplayed()
+        play(900) { c.reply(s, "There are two in the morning.") }
+        play(900) { c.step(s, "Choosing the seats") }
+        play(900) { c.setWork(work.copy(picture = 1, taken = ScreenWork.Taken(mine = true)), picture) }
+        play(900) { c.setWork(work.copy(picture = 1), picture) }
+        play(900) { c.endWork(ScreenWorker.OfBot("alpha")) }
+        compose.onNodeWithTag("computer-card").assertDoesNotExist()
+        play(1_000) { c.finishTurn(s, "Booked.") }
+    }
+
     private val frames = ArrayList<Bitmap>()
     private var lower = false
     private fun play(ms: Int, first: () -> Unit) {
@@ -378,6 +448,7 @@ class MessageMotionFilm(private val dark: Boolean) {
         // The clock goes in whole frames of 16 ms: a picture is two of them, or the film runs faster than the app.
         repeat(ms / PICTURE) {
             compose.mainClock.advanceTimeBy(PICTURE.toLong())
+            follows?.let { m -> compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes().lastOrNull()?.let { stood.add(it.boundsInRoot.top) } }
             val whole = compose.onRoot().captureToImage().asAndroidBitmap()
             frames.add(if (lower) Bitmap.createBitmap(whole, 0, whole.height - HIGH, whole.width, HIGH) else Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
             // What a capture leaves outside the heap goes only with a collection, which a film wouldn't live to see by itself.

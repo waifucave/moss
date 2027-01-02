@@ -48,7 +48,7 @@ import { bridgeToolOf } from "./tool-shows";
 import { waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type BridgeToolDef, type BridgeToolSource, type GlossaryAnswer, type PendingApp } from "./bridge/tools";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { heldIn, heldLines, mayHave } from "./held-tools";
-import { pluginPlace, type PhoneEnvironment } from "../tree/route";
+import { pluginPlace, type PhoneEnvironment, type PluginRunsAt } from "../tree/route";
 import type { TreeDirectory } from "../tree/tree";
 import {
   RUN_TOOL_DESCRIPTION, RUN_TOOL_NAME, RUN_TOOL_SCHEMA, environmentNameIn, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, prepareRunTool, runToolConcurrent,
@@ -91,6 +91,8 @@ export interface AgentToolJudged {
 }
 
 export interface AgentPluginReachDeps {
+  /** What a plugin that is on still waits for, in words (`registry/waits.ts`). `ask`: it is being loaded, so the person is shown the sign-in in that session. */
+  waiting?(sessionId: string, pluginId: string, ask: boolean): string | undefined;
   /** This computer's PluginMcp: the servers a session of `kind` on `backend`, delegated by `bot` (none: the user's own),
    *  gets (scope, `onlyBackends`, placement). */
   servers(kind: "agent" | "coding", backend: string, bot?: string, opts?: { keepOff?: boolean; oneHome?: boolean; level?: Level; pagesOnly?: boolean }): readonly BotMcpServer[];
@@ -449,13 +451,13 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
   type CallArgs = Parameters<BridgeToolSource["call"]>;
   const { gate, execute } = pipeline(d);
   /** Use the live attachment, as in the bot driver. */
-  const placeOf = (s: AgentSessionFacts, found: FoundTool): { at: string } | { line: string } | undefined => {
+  const placeOf = (s: AgentSessionFacts, found: FoundTool): PluginRunsAt | undefined => {
     const env = d.environments;
     const where = env?.of(s.id);
     if (env === undefined || where === undefined) return undefined;
     if (found.server.computers === undefined) return { at: where.attached };
     const self = env.tree.directory.self();
-    return pluginPlace({ self, ...(where.phone === undefined ? {} : { phone: where.phone }), attached: where.attached, computers: found.server.computers, directory: env.tree.directory }, found.tool.followsAttach === true);
+    return pluginPlace({ self, ...(where.phone === undefined ? {} : { phone: where.phone }), attached: where.attached, computers: found.server.computers, directory: env.tree.directory }, found.tool.followsAttach === true, found.server.atHome === true);
   };
   /** The deps a `run_tool` call is checked with, and its per-call concurrency answer is asked with: the same ones,
    *  read live at each call (in memory: this session's servers, the other environments' tools, the tree). */
@@ -552,6 +554,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
         // MCP Apps: a successful call of a tool that names a page: the page waits for the agent's own record of this call, whose
         // id is the agent's (`PendingApp.bind`), and its doors are this call's own: the server's, and this session's gate.
         const texts = s.told === undefined || r.final.isError ? [] : textsWithLoad([found.server], (_server, tool) => tool === found.tool.name, s.told);
+        if (place?.ran !== undefined) texts.push(place.ran);
         if (texts.length > 0) r.final.content = [...r.final.content, ...texts.map((t) => ({ type: "text", text: t }))];
         const app = r.out.isError ? undefined : pendingApp(d, s, ctx, found.server, found.tool, { input: g.input, result: pageResult(r.out.content, false, r.result), ...(r.at === undefined ? {} : { at: r.at }) });
         return (display === undefined && app === undefined) || r.final.isError ? r.final : { ...r.final, ...(display === undefined ? {} : { display }), ...(app === undefined ? {} : { app }) };
@@ -744,7 +747,7 @@ function agentMarkdown(registry: Pick<PluginRegistry, "entries" | "get">, plugin
  *  name), the plugins and what each offers, the skills, agent definitions and points in this session's scope. A load of a
  *  tool or of a plugin names the tools it makes callable in `load`: for MOSS's own agent the runtime loads them in that turn,
  *  for an agent whose list can change the manager puts them on it, and for the rest they are on the list already. */
-export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "servers" | "resources" | "environments" | "settled" | "stillStarting" | "loads">) {
+export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "servers" | "resources" | "environments" | "settled" | "stillStarting" | "loads" | "waiting">) {
   return async (_sessionId: string, q: { query?: string | string[]; load?: string | string[] }, session?: AgentSessionFacts): Promise<GlossaryAnswer> => {
     if (session === undefined) return { results: [], loaded: [] };
     const still = d.stillStarting === undefined ? [] : await stillAfterWait({ stillStarting: () => d.stillStarting!(), settled: async (ms) => { await d.settled?.(ms); } },
@@ -767,6 +770,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
       serves: (pluginId, entryScope) => servesSession({ registry: d.registry }, session, pluginId, entryScope),
       servers: () => onBridge,
       ...(session.bot === undefined ? {} : { bot: session.bot }),
+      ...(d.waiting === undefined ? {} : { waiting: (pluginId: string, ask: boolean) => d.waiting!(session.id, pluginId, ask) }),
       // The tools only another environment has, found with their schemas, run after attaching.
       others: () => {
         const where = d.environments?.of(session.id);
@@ -789,7 +793,10 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
         const text = t === undefined ? i.description : `${t.description ?? t.name}\nInput schema: ${JSON.stringify(t.inputSchema)}`;
         return { ...shown(i), text: text.length > SKILL_BODY_MAX_CHARS ? `${text.slice(0, SKILL_BODY_MAX_CHARS)}\n[cut at ${SKILL_BODY_MAX_CHARS} characters]` : text };
       }
-      const body = bridgeWords(i.body ?? i.description);
+      const before = i.kind === "plugin" ? d.waiting?.(session.id, i.name, false) : undefined;
+      const told = before === undefined ? undefined : d.waiting?.(session.id, i.name, true);
+      const said = i.body ?? i.description;
+      const body = bridgeWords(before === undefined || told === undefined ? said : said.replace(before, told));
       const capped = body.length > SKILL_BODY_MAX_CHARS ? `${body.slice(0, SKILL_BODY_MAX_CHARS)}\n[cut at ${SKILL_BODY_MAX_CHARS} characters]` : body;
       // A skill's words as a bot's Glossary gives them (glossary.ts): inside its `<skill name="…">` tag.
       return { ...shown(i), text: i.kind === "skill" ? `<skill name="${i.name}">\n${capped.trim()}\n</skill>` : capped };

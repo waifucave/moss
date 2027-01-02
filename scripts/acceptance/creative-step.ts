@@ -19,6 +19,7 @@ import { downloadNameFolder } from "../../packages/core/src/plugin-downloads/pat
 import { thisPlatform } from "../../packages/core/src/registry/core";
 import { answerOf, callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
+import { cameBack, copied, stopPage } from "./kept-step";
 import { renamesInLibrary, showsInLibrary } from "./library-step";
 import { pressSaveKey, savedByKey } from "./save-key";
 
@@ -41,8 +42,8 @@ export const CREATIVE_DESIGN_DISCARD_STEP = "creative: in Design, opening B over
 export const CREATIVE_LARGE_PDF_STEP = "creative: a .pdf of more than 8 MB opens in PDF, is changed by the bot and saved in place: whole on disk, still a PDF, and it opens again; a save over it after another program changed it is refused, and written with replace: true";
 export const CREATIVE_LARGE_VECTOR_STEP = "creative: an .svg of more than 8 MB opens in Vector and is saved as an .svg beside it with a shape added: whole on disk, the first file unchanged, and it opens again";
 export const CREATIVE_LARGE_DESIGN_STEP = "creative: a design with a large picture in it is saved as a .figcraft of more than 8 MB, opens again, a shape is added and saved in place: whole on disk, and it opens again with the shape";
-export const CREATIVE_PHOTO_ASK_STEP = "creative: with no Photo panel open, a bot's PhotoStatus, PhotoCommands and PhotoInspect never ask for PhotoCraft's command-line program (each says it isn't downloaded yet, with no card); its first PhotoOpen raises the plugin's own confirm card, answered no, the bot is told plainly and nothing is downloaded";
-export const CREATIVE_PHOTO_INVERT_STEP = "creative: the confirm card answered yes, the engine places PhotoCraft's command-line program (its path printed) and a bot's PhotoExecute image.adjustments.invert and PhotoSave leave the PNG that was opened as it is and write a .psd beside it, whose copy as a PNG has every pixel really inverted; no PhotoCraft application is running and no panel opened";
+export const CREATIVE_PHOTO_FIRST_STEP = "creative: with no Photo panel open, a bot's PhotoStatus, PhotoCommands, PhotoInspect and first PhotoOpen are done by the command-line program that comes with MOSS: no confirm card, and nothing downloaded";
+export const CREATIVE_PHOTO_INVERT_STEP = "creative: by PhotoCraft's command-line program, a bot's PhotoExecute image.adjustments.invert and PhotoSave leave the PNG that was opened as it is and write a .psd beside it, whose copy as a PNG has every pixel really inverted; no PhotoCraft application is running and no panel opened";
 export const CREATIVE_PHOTO_CONVERT_STEP = "creative: a bot's PhotoSave with a path makes a copy by the program's convert: a PNG saved as a .jpg starts FF D8 FF, and the PNG on disk is unchanged";
 export const CREATIVE_PHOTO_LOWER_STEP = "creative: PhotoExecute with `layer` works on that layer, by the real command-line program: of two new layers the stroke is on the lower one in the .psd and not on the top one; a layer that isn't there is refused with the names of those that are";
 export const CREATIVE_PHOTO_LAYERS_STEP = "creative: two PhotoExecute calls on a .png build on one another, by the real command-line program: the first makes a layer, the second paints on it; the .psd PhotoSave writes holds both layers, the stroke on the new one; an export as .png is one flat picture with the stroke in it, and the picture that was opened is unchanged";
@@ -57,7 +58,8 @@ export const CREATIVE_LIBRARY_RESTART_STEP = "creative: the library survives an 
 export const CREATIVE_LIBRARY_BROKEN_STEP = "creative: a kept backup that is not a zip: after an app restart the Photo library panel says plainly that the library could not be brought back, LibraryStatus says the restore failed, and the backup file's bytes are unchanged";
 export const CREATIVE_VIEW_STEP = "creative: the library shows a .pdf and an .eps a session made beside its list, each in its editor and unchanged on disk";
 export const CREATIVE_LIBRARY_NAME_STEP = "creative: a .pdf of the person's own, open beside the library's list with a change that isn't saved, gets another name in its editor: the page, the list, the disk and a later opening go by it, the change stays and is saved there; a name that is taken is said and changes nothing";
-export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_VECTOR_FIT_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_LARGE_PDF_STEP, CREATIVE_LARGE_VECTOR_STEP, CREATIVE_LARGE_DESIGN_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_PHOTO_LAYERS_STEP, CREATIVE_PHOTO_LOWER_STEP, CREATIVE_PHOTO_OWN_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_WAITING_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
+export const CREATIVE_KEPT_STEP = "creative: MOSS ended with no question while a drawing in Vector isn't saved, and Design's page stopped with a design that isn't: each has the work back by itself when it opens again and says so, the file is as it was, and a save writes the change";
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_VECTOR_FIT_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_LARGE_PDF_STEP, CREATIVE_LARGE_VECTOR_STEP, CREATIVE_LARGE_DESIGN_STEP, CREATIVE_PHOTO_FIRST_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_PHOTO_LAYERS_STEP, CREATIVE_PHOTO_LOWER_STEP, CREATIVE_PHOTO_OWN_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_WAITING_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_KEPT_STEP] as const;
 
 /** What a save of a REST .json opened in Design says (the plugin's `JSON_READ_ONLY`). */
 export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
@@ -1399,7 +1401,8 @@ function photoProcesses(): string[] {
   return names.filter((n) => /^photocraft(\.exe)?$/i.test(n));
 }
 
-const photoPlaced = (ctx: ExampleCtx): boolean => existsSync(downloadNameFolder(ctx.home, PLUGIN_ID, `photocraft-cli-${thisPlatform()}`));
+/** Whether the program was downloaded into the run's home: it comes with MOSS, so it never is. */
+const photoDownloaded = (ctx: ExampleCtx): boolean => existsSync(downloadNameFolder(ctx.home, PLUGIN_ID, `photocraft-cli-${thisPlatform()}`));
 const PHOTO_PNG = "Photo-source.png";
 const PHOTO_RGB: [number, number, number] = [200, 40, 10];
 
@@ -1492,33 +1495,27 @@ export async function creativeLargeDesignStep(ctx: ExampleCtx): Promise<string> 
   })();
 }
 
-/** Row 205: read-only tools never ask; the first PhotoOpen asks and a no downloads nothing. */
-export async function creativePhotoAskStep(ctx: ExampleCtx): Promise<string> {
+/** Row 205: the program comes with MOSS, so the first use works at once. */
+export async function creativePhotoFirstStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
-  return guard("photo-ask", async () => {
+  return guard("photo-first", async () => {
     const folder = need();
     const file = join(folder, PHOTO_PNG);
     writeFileSync(file, solidPng(16, 12, PHOTO_RGB));
     const path = await treePath(ctx, PHOTO_PNG);
-    if (photoPlaced(ctx)) fail("PhotoCraft's command-line program is already placed: the first use can't be asked");
     const session = run.session ?? fail("no coding session");
-    for (const [name, input] of [["PhotoStatus", {}], ["PhotoCommands", {}], ["PhotoInspect", { path }]] as const) {
+    for (const [name, input] of [["PhotoStatus", {}], ["PhotoCommands", {}], ["PhotoInspect", { path }], ["PhotoOpen", { path }]] as const) {
       const r = await callTurn(ctx, session, name, input);
       out(`${name} isError=${r.result.isError} cards=${JSON.stringify(r.cards).slice(0, 200)} text=${r.result.text.slice(0, 200)}`);
-      if (r.cards.some((c) => /confirm card/.test(c))) fail(`${name} raised the plugin's confirm card: a read-only call never asks`);
-      if (name !== "PhotoStatus" && !/isn't downloaded yet/.test(r.result.text)) fail(`${name} didn't say the program isn't downloaded yet: ${r.result.text.slice(0, 200)}`);
+      if (r.cards.some((c) => /confirm card/.test(c))) fail(`${name} raised a confirm card (cards: ${r.cards.join("; ").slice(0, 300)})`);
+      if (r.result.isError) fail(`${name}: ${r.result.text.slice(0, 240)}`);
     }
-    if (photoPlaced(ctx)) fail("a read-only call downloaded the program");
-    const no = await callTurn(ctx, session, "PhotoOpen", { path }, { deny: true });
-    out(`no isError=${no.result.isError} cards=${JSON.stringify(no.cards).slice(0, 300)} text=${no.result.text.slice(0, 300)}`);
-    if (!no.cards.some((c) => /confirm card, denied/.test(c))) fail(`no confirm card was asked and denied (cards: ${no.cards.join("; ").slice(0, 300)})`);
-    if (!no.result.isError || !/you said no to PhotoCraft's command-line program\. Nothing was downloaded/.test(no.result.text)) fail(`the bot wasn't told plainly: ${no.result.text.slice(0, 240)}`);
-    if (photoPlaced(ctx)) fail("PhotoCraft's command-line program was downloaded after a no");
-    return `creative ${osName()}: PhotoStatus, PhotoCommands and PhotoInspect raised no card and the last two said the program isn't downloaded yet; PhotoOpen raised the confirm card (${no.cards.find((c) => /confirm/.test(c))?.slice(0, 80)}); answered no, the bot was told "${no.result.text.slice(0, 90)}" and nothing was downloaded`;
+    if (photoDownloaded(ctx)) fail("PhotoCraft's command-line program was downloaded: it comes with MOSS");
+    return `creative ${osName()}: PhotoStatus, PhotoCommands, PhotoInspect and PhotoOpen answered with no confirm card, and nothing was downloaded`;
   })();
 }
 
-/** Row 206: yes; the program edits the PNG on disk. */
+/** Row 206: the program edits the picture. */
 export async function creativePhotoInvertStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("photo-invert", async () => {
@@ -1531,8 +1528,6 @@ export async function creativePhotoInvertStep(ctx: ExampleCtx): Promise<string> 
     const opened = await callTurn(ctx, session, "PhotoOpen", { path });
     out(`open isError=${opened.result.isError} cards=${JSON.stringify(opened.cards).slice(0, 300)} text=${opened.result.text.slice(0, 260)}`);
     if (opened.result.isError || !opened.result.text.startsWith("Opened")) fail(`PhotoOpen: ${opened.result.text.slice(0, 240)}`);
-    if (!opened.cards.some((c) => /confirm card/.test(c))) fail(`the first use raised no confirm card (cards: ${opened.cards.join("; ").slice(0, 300)})`);
-    if (!photoPlaced(ctx)) fail("the card was answered yes but PhotoCraft's command-line program isn't placed");
     const program = /\(([^;)]*cli[^;)]*);/.exec(opened.result.text)?.[1] ?? "(not named)";
     out(`program=${program}`);
     await tool(ctx, "PhotoExecute", { command: "image.adjustments.invert" });
@@ -1559,7 +1554,7 @@ export async function creativePhotoInvertStep(ctx: ExampleCtx): Promise<string> 
     const apps = photoProcesses();
     out(`photocraft_processes=${apps.join(",") || "none"}`);
     if (apps.length > 0) fail(`a PhotoCraft application is running: ${apps.join(", ")}`);
-    return `creative ${osName()}: the confirm card answered yes, the engine placed PhotoCraft's command-line program (${program}); PhotoExecute image.adjustments.invert and PhotoSave wrote Photo-source.psd and left ${PHOTO_PNG} as it was; its copy as a PNG has every pixel the inverse of (${PHOTO_RGB.join(",")}), (${want.join(",")}); no PhotoCraft application was running`;
+    return `creative ${osName()}: with PhotoCraft's command-line program (${program}), PhotoExecute image.adjustments.invert and PhotoSave wrote Photo-source.psd and left ${PHOTO_PNG} as it was; its copy as a PNG has every pixel the inverse of (${PHOTO_RGB.join(",")}), (${want.join(",")}); no PhotoCraft application was running`;
   })();
 }
 
@@ -1612,7 +1607,6 @@ export async function creativePhotoLayersStep(ctx: ExampleCtx): Promise<string> 
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("photo-layers", async () => {
     const folder = need(), at = (name: string) => join(folder, name);
-    if (!photoPlaced(ctx)) fail("needs the rows before (PhotoCraft's command-line program isn't placed)");
     const base = solidPng(40, 30, PHOTO_RGB);
     writeFileSync(at("Layers.png"), base);
     const path = await treePath(ctx, "Layers.png");
@@ -1644,7 +1638,6 @@ export async function creativePhotoLowerStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("photo-lower", async () => {
     const folder = need();
-    if (!photoPlaced(ctx)) fail("needs the rows before (PhotoCraft's command-line program isn't placed)");
     writeFileSync(join(folder, "Lower.png"), solidPng(40, 30, PHOTO_RGB));
     const path = await treePath(ctx, "Lower.png");
     for (const name of ["Low", "High"]) await tool(ctx, "PhotoExecute", { command: "layer.new.layer", params: { name }, path });
@@ -1669,7 +1662,6 @@ export async function creativePhotoOwnStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("photo-own", async () => {
     const folder = need(), one = run.session ?? fail("no coding session");
-    if (!photoPlaced(ctx)) fail("needs the rows before (PhotoCraft's command-line program isn't placed)");
     const red: [number, number, number] = [200, 40, 10], blue: [number, number, number] = [10, 60, 220];
     writeFileSync(join(folder, "Own-a.png"), solidPng(16, 12, red));
     writeFileSync(join(folder, "Own-b.png"), solidPng(16, 12, blue));
@@ -2069,5 +2061,50 @@ export async function creativeLibraryBrokenStep(ctx: ExampleCtx): Promise<string
     const kept = bytesOf(backupFile(ctx));
     if (!same(kept, junk)) fail(`the kept file changed (${kept.length} bytes, not ${junk.length})`);
     return `creative ${osName()}: with a kept backup that was not a zip the panel said "${problem.slice(0, 110)}…", LibraryStatus said the restore failed, and the file's ${junk.length} bytes are unchanged`;
+  })();
+}
+
+/** The last row: unsaved work comes back after the app ended (Vector) and after the panel's page did (Design). */
+export async function creativeKeptStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (ctx.restartApp === undefined) { console.error(SKIPPED_NO_APP); return SKIPPED_NO_APP; }
+  return guard("kept", async () => {
+    const folder = need(), session = run.session ?? fail("no coding session"), restart = ctx.restartApp!;
+    const of = (p: PanelSel) => ({ plugin: PLUGIN_ID, root: p.root, title: p.title }), note = (p: PanelSel) => `${p.root} [data-creative-note]`;
+    const svg = join(folder, "Kept.svg");
+    writeFileSync(svg, smallSvg("Kept"));
+    const svgBefore = bytesOf(svg), shapes = (b: Uint8Array) => shapeCount(new TextDecoder().decode(b));
+    await editorUp(ctx, VECTOR);
+    await tool(ctx, "CreativeOpen", { path: await treePath(ctx, "Kept.svg"), app: "vector", discard: true });
+    await named(ctx, VECTOR, "Kept.svg");
+    await tool(ctx, "CreativeExecute", { app: "vector", command: "shape.rectangle", params: { x: 20, y: 20, width: 40, height: 30 } });
+    const vectorMs = await copied(ctx, of(VECTOR));
+    await restart();
+    await toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+    await editorUp(ctx, VECTOR);
+    const vector = await cameBack(ctx, of(VECTOR), note(VECTOR), "vector");
+    await named(ctx, VECTOR, "Kept.svg");
+    if (!same(svgBefore, bytesOf(svg))) fail("the .svg on disk changed though nothing was saved");
+    await tool(ctx, "CreativeSave", { app: "vector", path: await treePath(ctx, "Kept-out.svg") });
+    const [was, now] = [shapes(svgBefore), shapes(bytesOf(join(folder, "Kept-out.svg")))];
+    out(`kept vector copied_after_ms=${vectorMs} shapes=${was}->${now} said=${vector}`);
+    if (now <= was) fail(`the saved drawing holds ${now} shapes, and the opened one held ${was}`);
+
+    const design = join(folder, DESIGN_FIGCRAFT), designBefore = bytesOf(design);
+    await editorUp(ctx, DESIGN);
+    await tool(ctx, "CreativeOpen", { path: await treePath(ctx, DESIGN_FIGCRAFT), app: "design", discard: true });
+    await named(ctx, DESIGN, DESIGN_FIGCRAFT);
+    await addBox(ctx, "Kept box");
+    const designMs = await copied(ctx, of(DESIGN));
+    await stopPage(ctx, of(DESIGN));
+    const said = await cameBack(ctx, of(DESIGN), note(DESIGN), "design");
+    await named(ctx, DESIGN, DESIGN_FIGCRAFT);
+    if (!same(designBefore, bytesOf(design))) fail("the .figcraft on disk changed though nothing was saved");
+    const outline = await tool(ctx, "CreativeInspect", { app: "design", params: { outline: true, allPages: true } });
+    if (!/"name":\s*"Kept box"/.test(outline.text)) fail(`after "${said}" the design doesn't hold the shape: ${outline.text.slice(0, 300)}`);
+    await tool(ctx, "CreativeSave", { app: "design" });
+    if (same(designBefore, bytesOf(design))) fail("the save of the design that came back wrote nothing");
+    out(`kept design copied_after_ms=${designMs} said=${said}`);
+    return `creative ${osName()}: Vector after MOSS ended with no question: "${vector}", ${was} shapes on disk as before and ${now} in the saved copy; Design after its page stopped: "${said}", the shape was there and CreativeSave wrote it into ${DESIGN_FIGCRAFT}`;
   })();
 }

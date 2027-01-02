@@ -10,6 +10,11 @@ name: installer smoke
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "all, or sandbox (the last app's uninstall and the Windows sandbox's setup alone)"
+        type: string
+        default: all
   push:
     branches: ["release/**"]
 
@@ -34,11 +39,66 @@ jobs:
       packages: read
       actions: read
 
+  # The sandbox's setup and the last app's uninstall: both installed, the sandbox set up as the app's button does it, a bot's command in it, one app
+  # removed (the sandbox goes on working), then the other, and what is left in Windows listed against what was there before (last-app.ps1).
+  windows-sandbox:
+    name: smoke · windows (the sandbox set up, both apps removed, nothing of it left)
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: The image's PowerShell toolkits off the module folders (this runner only)
+        run: scripts/ci/win-modules.ps1
+      - name: The image's toolchains out of new Windows accounts (this runner only)
+        run: scripts/ci/win-default-profile.ps1
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moss-win-latest
+          path: ${{ runner.temp }}/dist
+      - name: Install both, set the sandbox up, use it, remove one app, use it again, remove the other, list what is left
+        run: scripts/ci/windows-fence/last-app.ps1 -Dist "$env:RUNNER_TEMP/dist"
+
+  # What a person reads when the sandbox couldn't be taken away: the uninstallers' own file compiled and photographed, in English and Japanese.
+  windows-uninstall-words:
+    name: smoke · windows (the last uninstall's sentences, pictures)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Compile and photograph them
+        run: scripts/ci/windows-fence/uninstall-words.ps1 -Out "$env:RUNNER_TEMP/words"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: uninstall-words
+          path: ${{ runner.temp }}/words
+          retention-days: 7
+
   windows:
     name: smoke · windows (both installers, start, socket, uninstall)
     needs: build
     # A failed build job (one OS) still lets the other OS's smoke run; the artifact download says what is missing.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.only != 'sandbox' }}
     runs-on: windows-latest
     # The person's path installs, upgrades and uninstalls both apps twice (both orders).
     timeout-minutes: 60
@@ -65,7 +125,7 @@ jobs:
   deb:
     name: smoke · ubuntu (the debs, start, socket, remove)
     needs: build
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.only != 'sandbox' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -84,7 +144,7 @@ jobs:
   deb-login:
     name: smoke · ubuntu login start (both debs removed, the login item retired)
     needs: build
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.only != 'sandbox' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -102,6 +162,7 @@ jobs:
   # when they pass. No Mac app is built here (a real one is signed on the owner's Mac): a compiled engine at the home's place stands in.
   mac-login:
     name: smoke · macos login start (probes; the engine retires its login item with no app)
+    if: ${{ inputs.only != 'sandbox' }}
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -130,7 +191,7 @@ jobs:
   rpm:
     name: smoke · fedora (the rpms, start, socket, remove)
     needs: build
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.only != 'sandbox' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -149,3 +210,56 @@ jobs:
           docker run --rm -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT -e SMOKE_NO_SANDBOX=1 \
             -v "$RUNNER_TEMP/dist:/pkg:ro" -v "$PWD/scripts/release:/rel:ro" fedora:42 \
             bash /rel/installer-smoke-linux.sh rpm /pkg "$version"
+
+  # A person's first day on what the release makes (scripts/release/first-day-walk.ts): an ordinary account whose name is not in Latin
+  # letters, another language and time zone, the engine of the install working for a bot with such names, long paths, a held file, no git,
+  # a restart, and the apps removed and installed again.
+  first-day-windows:
+    name: smoke · a first day on windows (an ordinary person's account)
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        shell: bash
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moss-win-latest
+          path: ${{ runner.temp }}/dist
+      - name: Installed by an ordinary account with a Cyrillic name; its bot works; removed, installed again; once without git
+        shell: pwsh
+        run: ./scripts/release/first-day-win.ps1 -Dist "$env:RUNNER_TEMP\dist"
+
+  first-day-linux:
+    name: smoke · a first day on ubuntu (a new user, Japanese, fish)
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moss-linux-x64-latest
+          path: ${{ runner.temp }}/dist
+      - name: Installed for a new user whose home is named in Cyrillic and kanji; its bot works; removed, installed again; once without git
+        run: bash scripts/release/first-day-linux.sh "$RUNNER_TEMP/dist" "$(jq -r .version apps/desktop/package.json)"

@@ -3,6 +3,7 @@
 // opened); the card says "Finish signing in in your browser." until the account reads as signed in, the person presses a
 // button again (the engine ends the earlier sign-in), the settings close, or the engine's own 10 minutes are over. A plugin's
 // page is not told the engine's `account_changed`, so while a sign-in is pending the account is read again every 2 seconds.
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import { S } from "./strings";
 
@@ -23,7 +24,8 @@ export interface AccountControls {
   busy: boolean;
   /** The engine's own sentence when it refused, or ours when it didn't answer. */
   note?: string;
-  onSignIn: (provider: AccountProvider) => void;
+  /** `key`: a provider's row (`<plugin>#<index>`) reached with the account, turned on by the same press. */
+  onSignIn: (provider: AccountProvider, key?: string) => void;
   onSignOut: () => void;
 }
 
@@ -32,7 +34,8 @@ export function sayOf(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").replace(/^[a-z]+\.[a-zA-Z.]+: /, "").replace(/\s+/g, " ").trim();
   if (text === "") return fallback;
-  return text.length > 300 ? `${text.slice(0, 299)}…` : text;
+  const said = saidWords(text);
+  return said.length > 300 ? said.slice(0, 300).replace(/[\uD800-\uDBFF]$/, "") : said;
 }
 
 export interface AccountOptions {
@@ -42,6 +45,8 @@ export interface AccountOptions {
   signedIn: boolean | undefined;
   /** Reads Settings' account again (the status turned signed in, or signing out is done). */
   reload: () => void;
+  /** A provider's row was turned on with the sign-in: the rows are read again. */
+  onKey?: () => void;
   waitMs?: number;
   pollMs?: number;
 }
@@ -73,12 +78,13 @@ export function useAccount(o: AccountOptions): AccountControls | undefined {
     waiting: pending > 0,
     busy,
     ...(note !== undefined ? { note } : {}),
-    onSignIn: (provider) => {
+    onSignIn: (provider, key) => {
       setNote(undefined);
       setPending(0);
       setBusy(true);
-      call("account.signIn", { provider }).then(
-        () => { if (live.current) setPending((n) => n + 1); },
+      const at = key?.lastIndexOf("#") ?? -1;
+      call("account.signIn", { provider, ...(key !== undefined ? { use: { id: key.slice(0, at), index: Number(key.slice(at + 1)) } } : {}) }).then(
+        () => { if (live.current) { setPending((n) => n + 1); if (key !== undefined) latest.current.onKey?.(); } },
         (err: unknown) => { if (live.current) setNote(sayOf(err, S.accountSignInFailed)); },
       ).finally(() => { if (live.current) setBusy(false); });
     },

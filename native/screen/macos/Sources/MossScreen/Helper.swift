@@ -51,7 +51,8 @@ final class Helper: @unchecked Sendable {
         // `responsible`: whether this process is its own TCC-responsible process, which is what makes the grants it holds its own
         // (the engine starts it through the spawn trampoline, which disclaims the engine's responsibility). The engine takes
         // a `ready` with this field to be a helper that answers `permissions` and `ask`.
-        send(event: ["ev": "ready", "version": 1, "pid": Int(ProcessInfo.processInfo.processIdentifier), "responsible": Responsibility.isOwn(), "clipboard": true, "sound": true])
+        send(event: ["ev": "ready", "version": 1, "pid": Int(ProcessInfo.processInfo.processIdentifier), "responsible": Responsibility.isOwn(), "clipboard": true, "sound": true, "soundApps": true])
+        followApps()
         startCursorTimer()
         Thread.detachNewThread { [self] in
             var buf = [UInt8](repeating: 0, count: 65536)
@@ -127,7 +128,10 @@ final class Helper: @unchecked Sendable {
             }
         case "sound":
             let on = m["on"] as? Bool == true, kbps = max(16, min(192, Int(JSONWire.number(m["kbps"]) ?? 96)))
-            ctrl.async { [self] in setSound(on ? kbps : nil) }
+            ctrl.async { [self] in setSounds(on ? [SoundWish(n: 0, kbps: kbps, from: .all)] : []) }
+        case "sounds":
+            let list = SoundWish.list(m)
+            ctrl.async { [self] in setSounds(list) }
         case "clipboardRead":
             // macOS may ask the person first, and the call waits for the answer.
             DispatchQueue.global(qos: .userInitiated).async { [self] in
@@ -136,7 +140,7 @@ final class Helper: @unchecked Sendable {
         case "input":
             if let err = injector.handle(m) { send(event: ["ev": "error", "message": err]) }
         case "stats":
-            sendStats()
+            ctrl.async { [self] in sendStats() }
         case "shutdown":
             shutdown()
         default:
@@ -277,35 +281,49 @@ final class Helper: @unchecked Sendable {
         do { try Blocking.run(seconds: 3) { await cap.stop() } } catch { cap.leave() }
     }
 
+    private var sounds: [SoundCapture] = []
+
+    /// What this Mac plays goes with the pictures while a viewer wants it: `list` is every sound wanted now, each of its own source. They last as long as the
+    /// stream; a sound macOS doesn't give is said, and the pictures go on.
+    private func setSounds(_ list: [SoundWish]) {
+        lock.lock(); let on = running, began = startNs; lock.unlock()
+        let list = on ? list : []
+        for s in sounds where !list.contains(s.wish) { s.stop() }
+        sounds.removeAll { !list.contains($0.wish) }
+        for wish in list where !sounds.contains(where: { $0.wish == wish }) {
+            guard let s = SoundCapture(wish, displayID: captureDisplay, handler: { [weak self] packet, at in
+                guard let self = self else { return }
+                self.lock.lock(); let same = self.running && self.startNs == began; self.lock.unlock()
+                if same { self.emit(Wire.video(StreamFrame.sound(timestampUs: Int64(bitPattern: at &- began) / 1000, n: wish.n, opus: packet))) }
+            }) else { send(event: ["ev": "error", "message": "the sound's encoder could not start"]); continue }
+            s.onEnd = { [weak self, weak s] in self?.ctrl.async { self?.sounds.removeAll { $0 === s } } }
+            s.onProblem = { [weak self] error in self?.send(event: ["ev": "error", "message": "the sound could not start: \(error.localizedDescription)"]) }
+            sounds.append(s)
+            s.look()
+        }
+    }
+
+    /// Another app comes to the front, one opens or ends, or one starts a helper that plays: a sound that follows it does so at once. (Once a second it is looked at anyway.)
+    private func followApps() {
+        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                self?.ctrl.async { self?.sounds.forEach { $0.look() } }
+            }
+        }
+        SoundingNow.onChange(ctrl) { [weak self] in self?.sounds.forEach { $0.look() } }
+    }
+
+    /// Who plays something now, and which of the apps asked for aren't open, for the viewers' menus.
+    private func soundsNow() -> [String: Any] {
+        let here = AppsHere.now()
+        let gone = sounds.compactMap { s -> Int? in if case .app(let id) = s.wish.from, here.programs(of: id).isEmpty { return Int(s.wish.n) }; return nil }
+        return ["soundApps": here.apps(of: SoundingNow.pids()).map { ["app": $0.id, "name": $0.name] }, "soundGone": gone]
+    }
+
     /// The system ends the capture by itself (a display unplugged, a sleep, an error): it is started again for a while, in the same stream, so a
     /// display that slept or a screen that was being locked goes on for its viewers. When that fails the stream stops with `ended` and
     /// `stopped`, so no viewer waits on frames that will never come. A stream already replaced is left alone.
     /// A declined or still pending permission (macOS asks again about once a month) is its own reason, `permission`, and is not tried again.
-    private var sound: (capture: SoundCapture, kbps: Int)?
-
-    /// What this Mac plays goes with the pictures while a viewer wants it (`kbps`; nil: no more). It lasts as long as the stream; a sound macOS doesn't give is
-    /// said, and the pictures go on.
-    private func setSound(_ kbps: Int?) {
-        if let s = sound {
-            if s.kbps == kbps { return }
-            s.capture.stop()
-            sound = nil
-        }
-        lock.lock(); let on = running, began = startNs; lock.unlock()
-        guard let k = kbps, on else { return }
-        guard let s = SoundCapture(kbps: k, handler: { [weak self] packet, at in
-            guard let self = self else { return }
-            self.lock.lock(); let same = self.running && self.startNs == began; self.lock.unlock()
-            if same { self.emit(Wire.video(StreamFrame.sound(timestampUs: Int64(bitPattern: at &- began) / 1000, opus: packet))) }
-        }) else { send(event: ["ev": "error", "message": "the sound's encoder could not start"]); return }
-        s.onEnd = { [weak self, weak s] in self?.ctrl.async { if let self = self, let s = s, self.sound?.capture === s { self.sound = nil } } }
-        sound = (s, k)
-        let display = captureDisplay
-        Task.detached { [weak self] in
-            do { try await s.start(displayID: display) } catch { self?.send(event: ["ev": "error", "message": "the sound could not start: \(error.localizedDescription)"]) }
-        }
-    }
-
     private func followFailure(of cap: ScreenCapture) {
         cap.onFailure = { [weak self, weak cap] error in
             guard let self = self, let cap = cap else { return }
@@ -384,7 +402,7 @@ final class Helper: @unchecked Sendable {
         let cap = capture, enc = encoder
         capture = nil; encoder = nil; pacer = nil; lastPB = nil; stills = false; stillsPlan = nil
         lock.unlock()
-        sound?.capture.stop(); sound = nil
+        sounds.forEach { $0.stop() }; sounds = []
         statsTimer?.cancel(); statsTimer = nil
         stillsTimer?.cancel(); stillsTimer = nil
         refineTimer?.cancel(); refineTimer = nil
@@ -550,19 +568,20 @@ final class Helper: @unchecked Sendable {
     private func startStatsTimer() {
         let t = DispatchSource.makeTimerSource(queue: ctrl)
         t.schedule(deadline: .now() + 1, repeating: 1)
-        t.setEventHandler { [weak self] in self?.sendStats(); self?.afterWake() }
+        t.setEventHandler { [weak self] in self?.sounds.forEach { $0.look() }; self?.sendStats(); self?.afterWake() }
         statsTimer = t
         t.resume()
     }
 
     private func sendStats() {
         pump()
+        let heard = soundsNow()
         lock.lock()
         guard let p = pacer, let c = capture else { lock.unlock(); return }
         var e: [String: Any] = ["ev": "stats", "kbps": p.kbps, "maxKbps": p.maxKbps, "sent": sent, "bytes": bytesSent,
                                 "keyframes": keyframes, "dropped": p.dropped, "lowered": p.lowered, "raised": p.raised,
                                 "rttMs": p.rttMs, "outstanding": p.outstanding, "busy": busy,
-                                "captured": c.delivered, "skippedEmpty": c.skippedEmpty, "dirty": c.lastDirty, "statuses": c.statusCounts, "recaptured": recaptured]
+                                "captured": c.delivered, "skippedEmpty": c.skippedEmpty, "dirty": c.lastDirty, "statuses": c.statusCounts, "recaptured": recaptured, "refilters": c.refilters]
         // What a viewer sees may be the lock screen, or nothing of this session while another user's is on the screen.
         let session = LoginSession.current()
         if session.locked { e["locked"] = true }
@@ -570,7 +589,7 @@ final class Helper: @unchecked Sendable {
         if encodedCount > 0 { e["encodeMs"] = (encodedMs / Double(encodedCount) * 10).rounded() / 10 }
         encodedCount = 0; encodedMs = 0
         lock.unlock()
-        send(event: e)
+        send(event: e.merging(heard) { $1 })
     }
 
     private let clipboard = Clipboard()
@@ -588,7 +607,7 @@ final class Helper: @unchecked Sendable {
         t.schedule(deadline: .now(), repeating: .milliseconds(33), leeway: .milliseconds(5))
         t.setEventHandler { [weak self] in
             guard let self = self else { return }
-            // The tick runs all session on the main queue (dispatchMain, no run loop pool): its CGEvent and NSCursor objects are freed per tick.
+            // The tick runs all session on the main queue (a queue's work on the run loop may share one pool): its CGEvent and NSCursor objects are freed per tick.
             autoreleasepool {
                 let r = self.cursors.poll()
                 if let s = r.newShape {

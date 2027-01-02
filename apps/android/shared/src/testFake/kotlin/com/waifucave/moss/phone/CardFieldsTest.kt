@@ -343,9 +343,10 @@ class CardFieldsTest {
     }
 
     /**
-     * The values area overflows (a 6-line command, a 6-line detail, 8 paths, the site and the rule, last): the buttons wait,
+     * On a phone's screen the words overflow (a 6-line command, a 6-line detail, 8 paths, the site and the rule, last): the buttons wait,
      * with a "more below" cue, until it is scrolled to its end, and then the rule is on screen.
      */
+    @Config(sdk = [35], qualifiers = "w412dp-h900dp-xxhdpi")
     @Test fun theButtonsWaitUntilTheValuesWereScrolledToTheEnd() {
         val six = (1..6).joinToString("\n") { "step $it" }
         val c = card(linkedMapOf(

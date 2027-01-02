@@ -12,7 +12,7 @@
 //
 // Zero specificity (`:where`): a page's own rule for one scroller (a tab strip that hides its bar) wins, and so does a test seam that
 // draws classic bars on purpose (a `::-webkit-scrollbar` rule added after it). An element that sets `scrollbar-width` or
-// `scrollbar-color` itself (the island's, the pill's, a strip with `none`) keeps its own: Chromium then ignores these rules for it.
+// `scrollbar-color` itself (the pill's, a strip with `none`) keeps its own: Chromium then ignores these rules for it.
 
 /** The attribute on a document's root element that turns the thin bars on. */
 export const THIN_BARS_ATTRIBUTE = "data-moss-bars";

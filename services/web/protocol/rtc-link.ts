@@ -394,13 +394,19 @@ export class RtcLink {
     } catch {
       return;
     }
+    // The peer's frames are read as they come: one that is no frame at all is left alone.
+    if (frame === null || typeof frame !== "object") return;
     if (frame.t === "res" || frame.t === "err") {
       const waiting = this.pending.get(frame.id);
       if (!waiting) return;
       this.pending.delete(frame.id);
       clearTimeout(waiting.timer);
       if (frame.t === "res") waiting.resolve(frame.result);
-      else waiting.reject(new LinkError((frame.error.code as LinkErrorCode) ?? "failed", frame.error.message));
+      else {
+        // An error with nothing in it is a failure all the same: the request ends.
+        const error = frame.error as Partial<{ code: unknown; message: unknown }> | null | undefined;
+        waiting.reject(new LinkError(typeof error?.code === "string" ? (error.code as LinkErrorCode) : "failed", typeof error?.message === "string" ? error.message : "failed"));
+      }
       return;
     }
     if (frame.t === "note") {

@@ -166,6 +166,10 @@
                           "minLength": 1,
                           "maxLength": 64,
                           "pattern": "^[A-Za-z0-9._:-]+$"
+                        },
+                        "tells": {
+                          "type": "string",
+                          "const": "moss"
                         }
                       },
                       "required": [
@@ -194,6 +198,10 @@
                           "minLength": 1,
                           "maxLength": 64,
                           "pattern": "^[A-Za-z0-9._:-]+$"
+                        },
+                        "tells": {
+                          "type": "string",
+                          "const": "moss"
                         }
                       },
                       "required": [
@@ -208,20 +216,15 @@
                       "properties": {
                         "kind": {
                           "type": "string",
-                          "const": "island"
-                        }
-                      },
-                      "required": [
-                        "kind"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": {
-                          "type": "string",
                           "const": "elsewhere"
+                        },
+                        "tells": {
+                          "type": "string",
+                          "enum": [
+                            "moss",
+                            "code",
+                            "host"
+                          ]
                         }
                       },
                       "required": [
@@ -454,6 +457,10 @@
                     "minLength": 1,
                     "maxLength": 64,
                     "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "tells": {
+                    "type": "string",
+                    "const": "moss"
                   }
                 },
                 "required": [
@@ -481,6 +488,10 @@
                     "minLength": 1,
                     "maxLength": 64,
                     "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "tells": {
+                    "type": "string",
+                    "const": "moss"
                   }
                 },
                 "required": [
@@ -494,19 +505,15 @@
                 "properties": {
                   "kind": {
                     "type": "string",
-                    "const": "island"
-                  }
-                },
-                "required": [
-                  "kind"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
                     "const": "elsewhere"
+                  },
+                  "tells": {
+                    "type": "string",
+                    "enum": [
+                      "moss",
+                      "code",
+                      "host"
+                    ]
                   }
                 },
                 "required": [
@@ -536,6 +543,10 @@
                     "minLength": 1,
                     "maxLength": 64,
                     "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "tells": {
+                    "type": "string",
+                    "const": "moss"
                   }
                 },
                 "required": [
@@ -563,6 +574,10 @@
                     "minLength": 1,
                     "maxLength": 64,
                     "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "tells": {
+                    "type": "string",
+                    "const": "moss"
                   }
                 },
                 "required": [
@@ -576,19 +591,15 @@
                 "properties": {
                   "kind": {
                     "type": "string",
-                    "const": "island"
-                  }
-                },
-                "required": [
-                  "kind"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
                     "const": "elsewhere"
+                  },
+                  "tells": {
+                    "type": "string",
+                    "enum": [
+                      "moss",
+                      "code",
+                      "host"
+                    ]
                   }
                 },
                 "required": [

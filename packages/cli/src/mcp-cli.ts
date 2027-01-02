@@ -52,6 +52,7 @@ import {
   type McpServerSettingsEntry, type ProjectMcpServerEntry,
 } from "@waifucave/moss-core";
 import { McpAddEntrySchema } from "@waifucave/moss-protocol";
+import { t, usage as usageLine } from "./words";
 
 export type McpScope = "local" | "user" | "project";
 export type McpTransport = "stdio" | "http" | "sse";
@@ -90,13 +91,13 @@ export type ScopeResolution = { kind: "ok"; scope: McpScope } | { kind: "invalid
 export function ensureMcpScope(raw?: string): ScopeResolution {
   if (!raw) return { kind: "ok", scope: "local" };
   if (raw === "local" || raw === "user" || raw === "project") return { kind: "ok", scope: raw };
-  return { kind: "invalid", message: `invalid scope: ${raw}. Must be one of: local, user, project` };
+  return { kind: "invalid", message: t("cli.mcp.scope", { scope: raw }) };
 }
 
 export function ensureMcpTransport(raw?: string): { kind: "ok"; transport: McpTransport } | { kind: "invalid"; message: string } {
   if (!raw) return { kind: "ok", transport: "stdio" };
   if (raw === "stdio" || raw === "http" || raw === "sse") return { kind: "ok", transport: raw };
-  return { kind: "invalid", message: `invalid transport type: ${raw}. Must be one of: stdio, sse, http` };
+  return { kind: "invalid", message: t("cli.mcp.transport", { type: raw }) };
 }
 
 /** Mirrors claude's own `-H "Name: value"` parsing (`services/mcp/utils.ts`'s `parseHeaders`). */
@@ -104,10 +105,10 @@ export function parseMcpHeaders(headerArgs: string[]): { kind: "ok"; headers: Re
   const headers: Record<string, string> = {};
   for (const header of headerArgs) {
     const colonIndex = header.indexOf(":");
-    if (colonIndex === -1) return { kind: "invalid", message: `Invalid header format: "${header}". Expected format: "Header-Name: value"` };
+    if (colonIndex === -1) return { kind: "invalid", message: t("cli.mcp.headerFormat", { header }) };
     const key = header.slice(0, colonIndex).trim();
     const value = header.slice(colonIndex + 1).trim();
-    if (!key) return { kind: "invalid", message: `Invalid header: "${header}". Header name cannot be empty.` };
+    if (!key) return { kind: "invalid", message: t("cli.mcp.headerName", { header }) };
     headers[key] = value;
   }
   return { kind: "ok", headers };
@@ -119,7 +120,7 @@ export function parseMcpEnv(envArgs: string[]): { kind: "ok"; env: Record<string
   const env: Record<string, string> = {};
   for (const raw of envArgs) {
     const eq = raw.indexOf("=");
-    if (eq <= 0) return { kind: "invalid", message: `Invalid environment variable format: ${raw}, environment variables should be added as: -e KEY1=value1 -e KEY2=value2` };
+    if (eq <= 0) return { kind: "invalid", message: t("cli.mcp.envFormat", { value: raw }) };
     env[raw.slice(0, eq)] = raw.slice(eq + 1);
   }
   return { kind: "ok", env };
@@ -148,7 +149,7 @@ export interface McpAddParsed {
 }
 export type McpAddParseResult = { kind: "ok"; parsed: McpAddParsed } | { kind: "usageError"; message: string };
 
-const ADD_USAGE = "usage: moss mcp add [-s local|user|project] [-t stdio|sse|http] [-e KEY=value...] [-H \"Name: value\"...] [--version-negotiation legacy|auto|<revision>] <name> <commandOrUrl> [-- args...]";
+const ADD_USAGE = usageLine("moss mcp add [-s local|user|project] [-t stdio|sse|http] [-e KEY=value...] [-H \"Name: value\"...] [--version-negotiation legacy|auto|<revision>] <name> <commandOrUrl> [-- args...]");
 
 /** Flags may appear anywhere before the positionals; a bare `--` (commander's own convention, kept
  *  identical here) stops FLAG parsing only — positional consumption continues across it exactly as
@@ -183,8 +184,10 @@ export function parseMcpAddArgs(args: string[]): McpAddParseResult {
 
   const name = positionals[0];
   const commandOrUrl = positionals[1];
-  if (!name) return { kind: "usageError", message: `Error: Server name is required.\n${ADD_USAGE}` };
-  if (!commandOrUrl) return { kind: "usageError", message: `Error: Command is required when server name is provided.\n${ADD_USAGE}` };
+  if (!name) return { kind: "usageError", message: `${t("cli.mcp.needsName")}\n${ADD_USAGE}` };
+  if (!commandOrUrl) return { kind: "usageError", message: `${t("cli.mcp.needsCommand")}\n${ADD_USAGE}` };
+  // A server's name never starts with a hyphen: this is a flag this command doesn't have, and the words after it would become the server.
+  if (name.startsWith("-")) return { kind: "usageError", message: `${t("cli.mcp.unknownOption", { flag: name })}\n${ADD_USAGE}` };
   const trailingArgs = positionals.slice(2);
   return { kind: "ok", parsed: { name, commandOrUrl, trailingArgs, scopeRaw, transportRaw, envArgs, headerArgs, ...(versionNegotiationRaw === undefined ? {} : { versionNegotiationRaw }) } };
 }
@@ -196,7 +199,7 @@ export function parseMcpAddArgs(args: string[]): McpAddParseResult {
 export interface McpAddJsonParsed { name: string; json: string; scopeRaw?: string }
 export type McpAddJsonParseResult = { kind: "ok"; parsed: McpAddJsonParsed } | { kind: "usageError"; message: string };
 
-const ADD_JSON_USAGE = "usage: moss mcp add-json [-s local|user|project] <name> <json>";
+const ADD_JSON_USAGE = usageLine("moss mcp add-json [-s local|user|project] <name> <json>");
 
 export function parseMcpAddJsonArgs(args: string[]): McpAddJsonParseResult {
   let scopeRaw: string | undefined;
@@ -208,7 +211,7 @@ export function parseMcpAddJsonArgs(args: string[]): McpAddJsonParseResult {
   }
   const name = positionals[0];
   const json = positionals[1];
-  if (!name || json === undefined) return { kind: "usageError", message: ADD_JSON_USAGE };
+  if (!name || json === undefined || name.startsWith("-") || positionals.length > 2) return { kind: "usageError", message: ADD_JSON_USAGE };
   return { kind: "ok", parsed: { name, json, scopeRaw } };
 }
 
@@ -228,13 +231,14 @@ export function parseMcpRemoveArgs(args: string[]): McpRemoveParseResult {
     positionals.push(tok);
   }
   const name = positionals[0];
-  if (!name) return { kind: "usageError", message: "usage: moss mcp remove <name> [-s local|user|project]" };
+  // `remove x --scop user` must not take x out of the default scope.
+  if (!name || name.startsWith("-") || positionals.length > 1) return { kind: "usageError", message: usageLine("moss mcp remove <name> [-s local|user|project]") };
   return { kind: "ok", parsed: { name, scopeRaw } };
 }
 
 export function parseMcpGetArgs(args: string[]): { kind: "ok"; name: string } | { kind: "usageError"; message: string } {
   const name = args[0];
-  if (!name) return { kind: "usageError", message: "usage: moss mcp get <name>" };
+  if (!name) return { kind: "usageError", message: usageLine("moss mcp get <name>") };
   return { kind: "ok", name };
 }
 
@@ -283,7 +287,7 @@ type McpVersionNegotiationValue = NonNullable<McpServerSettingsEntry["versionNeg
 export function parseMcpVersionNegotiation(raw: string | undefined): { kind: "ok"; value?: McpVersionNegotiationValue } | { kind: "invalid"; message: string } {
   if (raw === undefined) return { kind: "ok" };
   const v = raw.trim();
-  if (v === "") return { kind: "invalid", message: "--version-negotiation needs a value: legacy, auto, or a protocol revision to pin (e.g. 2026-07-28)" };
+  if (v === "") return { kind: "invalid", message: t("cli.mcp.negotiation") };
   if (v === "legacy" || v === "auto") return { kind: "ok", value: v };
   return { kind: "ok", value: { pin: v } };
 }
@@ -296,10 +300,10 @@ export function parseMcpVersionNegotiation(raw: string | undefined): { kind: "ok
 function wrongTransportFlagWarnings(parsed: McpAddParsed, transport: McpTransport): string[] {
   const warnings: string[] = [];
   if (transport === "stdio" && parsed.headerArgs.length > 0) {
-    warnings.push("-H/--header is only used for http/sse servers and was ignored for this stdio entry");
+    warnings.push(t("cli.mcp.headerIgnored"));
   }
   if (transport !== "stdio" && parsed.envArgs.length > 0) {
-    warnings.push(`-e/--env is only used for stdio servers and was ignored for this ${transport} entry`);
+    warnings.push(t("cli.mcp.envIgnored", { transport }));
   }
   return warnings;
 }
@@ -321,7 +325,7 @@ function addSdkLocalMcpServer(home: string, root: string, name: string, entry: u
     const existing = projects[root] ?? {};
     const servers = (existing.mcpServers as Record<string, unknown> | undefined) ?? {};
     if (Object.hasOwn(servers, name)) {
-      throw new Error(`MCP server "${name}" already exists in local config for ${root} — remove it first ("moss mcp remove ${name} --scope local") or edit sdk/.moss.json directly`);
+      throw new Error(t("cli.mcp.existsLocal", { name, root }));
     }
     projects[root] = { ...existing, mcpServers: { ...servers, [name]: valid } };
     return { ...config, projects };
@@ -388,7 +392,7 @@ function addProjectMcpServer(servers: Record<string, unknown>, name: string, ent
   const nameErr = validateMcpServerName(name);
   if (nameErr) throw new Error(nameErr);
   if (Object.hasOwn(servers, name)) {
-    throw new Error(`MCP server "${name}" already exists in the folder config — remove it first ("moss mcp remove ${name} --scope project") or edit .moss/mcp.json directly`);
+    throw new Error(t("cli.mcp.existsProject", { name }));
   }
   return { ...servers, [name]: entry };
 }
@@ -451,7 +455,7 @@ function addLocalScope(deps: McpRouteDeps, name: string, entry: McpServerSetting
  *  settings.json does, so "degrade to empty and write anyway" would delete every server a human or
  *  claude configured there. */
 function malformedProjectFileMessage(cwd: string, verb: string): string {
-  return `${mossMcpConfigPath(cwd)} is not valid JSON — fix it before ${verb} (MOSS refuses to overwrite a folder config file it cannot parse)`;
+  return t("cli.mcp.badFile", { path: mossMcpConfigPath(cwd), doing: verb });
 }
 
 /** A stdio entry in the project file's shape — `versionNegotiation` included (WS-24: both project-scope
@@ -468,7 +472,7 @@ function projectStdioEntry(e: Extract<McpServerSettingsEntry, { type: "stdio" }>
 function addProjectScope(deps: McpRouteDeps, name: string, entry: ProjectMcpServerEntry): McpAddOutcome {
   const root = projectScopeRootFor(deps.cwd);
   const read = readRawMossMcpConfig(root);
-  if (read.kind === "malformed") return { ok: false, message: malformedProjectFileMessage(root, `adding "${name}"`) };
+  if (read.kind === "malformed") return { ok: false, message: malformedProjectFileMessage(root, t("cli.mcp.doingAdding", { name })) };
   const servers = read.kind === "ok" ? read.servers : {};
   let next: Record<string, unknown>;
   try {
@@ -498,7 +502,7 @@ export async function runMcpAddRoute(args: string[], deps: McpRouteDeps): Promis
   const { transport } = transportResult;
 
   if ((scopeResult.scope === "project" || scopeResult.scope === "local") && transport !== "stdio") {
-    return { ok: false, message: `moss mcp add --scope ${scopeResult.scope} only writes a stdio entry today — use "-s user" to add an http/sse server, or edit ${scopeResult.scope === "project" ? ".moss/mcp.json" : "sdk/.moss.json"} directly for one at this scope` };
+    return { ok: false, message: t("cli.mcp.stdioOnly", { scope: scopeResult.scope, file: scopeResult.scope === "project" ? ".moss/mcp.json" : "sdk/.moss.json" }) };
   }
 
   const entryResult = buildMcpEntry(parsed, transport);
@@ -510,7 +514,7 @@ export async function runMcpAddRoute(args: string[], deps: McpRouteDeps): Promis
   // warnings above (`-H` on stdio, `-e` on http/sse) — either, both, or neither may fire.
   const warnings = [
     ...(parsed.transportRaw === undefined && looksLikeMcpUrl(parsed.commandOrUrl)
-      ? [`the command "${parsed.commandOrUrl}" looks like a URL, but is being added as a stdio server because --transport was not specified — for an http server use "-t http", for sse use "-t sse"`]
+      ? [t("cli.mcp.looksUrl", { command: parsed.commandOrUrl })]
       : []),
     ...wrongTransportFlagWarnings(parsed, transport),
   ];
@@ -543,7 +547,7 @@ export async function runMcpAddJsonRoute(args: string[], deps: McpRouteDeps): Pr
   try {
     json = JSON.parse(parsed.json);
   } catch (err) {
-    return { ok: false, message: `Invalid JSON: ${(err as Error).message}` };
+    return { ok: false, message: t("cli.mcp.badJson", { reason: (err as Error).message }) };
   }
   // A pre-item-3b entry (no `type` field at all) is stdio — the same normalization
   // `settings.ts`'s own `McpServerSettingsEntry` preprocess applies to a settings.json entry, and
@@ -556,11 +560,11 @@ export async function runMcpAddJsonRoute(args: string[], deps: McpRouteDeps): Pr
   const shaped = McpAddEntrySchema.safeParse(json);
   if (!shaped.success) {
     const formatted = shaped.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(", ");
-    return { ok: false, message: `Invalid configuration: ${formatted}` };
+    return { ok: false, message: t("cli.mcp.badConfig", { reason: formatted }) };
   }
 
   if ((scopeResult.scope === "project" || scopeResult.scope === "local") && shaped.data.type !== "stdio") {
-    return { ok: false, message: `moss mcp add --scope ${scopeResult.scope} only writes a stdio entry today — use "-s user" to add an http/sse server, or edit ${scopeResult.scope === "project" ? ".moss/mcp.json" : "sdk/.moss.json"} directly for one at this scope` };
+    return { ok: false, message: t("cli.mcp.stdioOnly", { scope: scopeResult.scope, file: scopeResult.scope === "project" ? ".moss/mcp.json" : "sdk/.moss.json" }) };
   }
   if (scopeResult.scope === "project") {
     return addProjectScope(deps, parsed.name, projectStdioEntry(shaped.data as Extract<McpServerSettingsEntry, { type: "stdio" }>));
@@ -599,7 +603,7 @@ type ProjectScopeCheck = { kind: "found" } | { kind: "absent" } | { kind: "malfo
 function projectScopeHasServer(deps: McpRouteDeps, name: string): ProjectScopeCheck {
   const root = projectScopeRootFor(deps.cwd);
   const read = readRawMossMcpConfig(root);
-  if (read.kind === "malformed") return { kind: "malformed", message: malformedProjectFileMessage(root, `checking for "${name}"`) };
+  if (read.kind === "malformed") return { kind: "malformed", message: malformedProjectFileMessage(root, t("cli.mcp.doingChecking", { name })) };
   if (read.kind === "absent") return { kind: "absent" };
   return { kind: Object.hasOwn(read.servers, name) ? "found" : "absent" };
 }
@@ -621,7 +625,7 @@ async function removeInScope(deps: McpRouteDeps, scope: McpScope, name: string):
   if (scope === "project") {
     const root = projectScopeRootFor(deps.cwd);
     const read = readRawMossMcpConfig(root);
-    if (read.kind === "malformed") return { ok: false, message: malformedProjectFileMessage(root, `removing "${name}"`) };
+    if (read.kind === "malformed") return { ok: false, message: malformedProjectFileMessage(root, t("cli.mcp.doingRemoving", { name })) };
     if (read.kind === "absent") return { ok: true, removed: false };
   }
   let r: { removed: boolean; permissionsCleared?: boolean; permissionsNote?: string; rulesNotFollowed?: string[]; nameStillInUse?: boolean };
@@ -677,14 +681,14 @@ export async function runMcpRemoveRoute(args: string[], deps: McpRouteDeps): Pro
   const foundIn: McpScope[] = [...(inLocal ? (["local"] as const) : []), ...(inUser ? (["user"] as const) : []), ...(inProject ? (["project"] as const) : [])];
   if (foundIn.length > 1) return { ok: false, multi: true, name: parsed.name, scopes: foundIn };
   if (foundIn.length === 1) return removeOutcome(deps, foundIn[0]!, parsed.name);
-  return { ok: false, message: `No MCP server found with name: "${parsed.name}"` };
+  return { ok: false, message: t("cli.mcp.unknown", { name: parsed.name }) };
 }
 
 // ------------------------------------------------------------------------------------------------
 // WS-27: `moss mcp rename <old> <new> [-s local|user|project]`
 // ------------------------------------------------------------------------------------------------
 
-const RENAME_USAGE = "usage: moss mcp rename <old> <new> [-s local|user|project]";
+const RENAME_USAGE = usageLine("moss mcp rename <old> <new> [-s local|user|project]");
 
 export interface McpRenameDoorResult {
   ok: true; name: string; newName: string; carried: boolean; keptOld: boolean;
@@ -723,13 +727,13 @@ export async function runMcpRenameRoute(args: string[], deps: McpRouteDeps): Pro
     if (projectCheck.kind === "malformed") return { ok: false, message: projectCheck.message };
     const foundIn: McpScope[] = [...(inLocal ? (["local"] as const) : []), ...(inUser ? (["user"] as const) : []), ...(projectCheck.kind === "found" ? (["project"] as const) : [])];
     if (foundIn.length > 1) return { ok: false, multi: true, name, scopes: foundIn };
-    if (foundIn.length === 0) return { ok: false, message: `No MCP server found with name: "${name}"`, code: "mcp_server_not_found" };
+    if (foundIn.length === 0) return { ok: false, message: t("cli.mcp.unknown", { name }), code: "mcp_server_not_found" };
     scope = foundIn[0]!;
   }
   try {
     // Review 6: with a live daemon, every scope goes through `mcp.rename` (scope + cwd).
     if (deps.door !== undefined) {
-      if (deps.door.mcpRename === undefined) return { ok: false, message: "this daemon has no mcp.rename — update MOSS, or stop the daemon to rename in-process" };
+      if (deps.door.mcpRename === undefined) return { ok: false, message: t("cli.mcp.noRename") };
       const r = await deps.door.mcpRename(name, newName, scope, scope === "user" ? undefined : deps.cwd);
       return { ok: true, scope, name, newName, carried: r.carried, keptOld: r.keptOld, rulesNotFollowed: r.rulesNotFollowed ?? [], ...(r.protectiveRulesNotFollowed !== undefined && r.protectiveRulesNotFollowed.length > 0 ? { protectiveRulesNotFollowed: r.protectiveRulesNotFollowed } : {}), ...(r.note !== undefined ? { note: r.note } : {}), via: "daemon" };
     }
@@ -746,26 +750,26 @@ export async function runMcpRenameRoute(args: string[], deps: McpRouteDeps): Pro
 export function renderMcpRenameOutcome(outcome: McpRenameOutcome): string {
   if (!outcome.ok) {
     if ("multi" in outcome) {
-      const lines = [`MCP server "${outcome.name}" exists in multiple scopes:`];
+      const lines = [t("cli.mcp.manyScopes", { name: outcome.name })];
       for (const s of outcome.scopes) lines.push(`  - ${scopeLabel(s)}`);
-      lines.push("", "To rename in a specific scope, use:");
+      lines.push("", t("cli.mcp.renameIn"));
       for (const s of outcome.scopes) lines.push(`  moss mcp rename "${outcome.name}" <new> -s ${s}`);
       return lines.join("\n");
     }
     return outcome.message;
   }
   const settings = !outcome.carried ? ""
-    : outcome.keptOld ? ` — its connector settings were copied to "${outcome.newName}" (another scope still defines "${outcome.name}", so its own stay)`
-    : ` — its connector settings moved with it`;
-  const where = outcome.via === "daemon" ? "" : " (no daemon was running; live sessions pick it up at their next start)";
-  const lines = [`Renamed MCP server "${outcome.name}" to "${outcome.newName}" in ${scopeLabel(outcome.scope)}${settings}${where}.`];
+    : outcome.keptOld ? t("cli.mcp.settingsCopied", { to: outcome.newName, name: outcome.name })
+    : t("cli.mcp.settingsMoved");
+  const where = outcome.via === "daemon" ? "" : t("cli.mcp.noDaemonRename");
+  const lines = [`${t("cli.mcp.renamed", { name: outcome.name, to: outcome.newName, scope: scopeLabel(outcome.scope) })}${settings}${where}${t("cli.stop")}`];
   if (outcome.rulesNotFollowed.length > 0) {
-    lines.push(`These rules could still name "${outcome.name}" — MOSS never rewrites a rule, so they do not follow the rename; edit them yourself:`);
+    lines.push(t("cli.mcp.rulesRename", { name: outcome.name }));
     for (const r of outcome.rulesNotFollowed) lines.push(`  ${r}`);
   }
   // Called out apart: a deny or ask rule left on the old name no longer stops or cards the renamed server.
   if (outcome.protectiveRulesNotFollowed !== undefined && outcome.protectiveRulesNotFollowed.length > 0) {
-    lines.push(`These deny/ask rules no longer protect "${outcome.newName}": ${outcome.protectiveRulesNotFollowed.join("; ")} — add them for "${outcome.newName}" if you still want them.`);
+    lines.push(t("cli.mcp.rulesLost", { name: outcome.newName, rules: outcome.protectiveRulesNotFollowed.join("; ") }));
   }
   if (outcome.note !== undefined) lines.push(outcome.note);
   return lines.join("\n");
@@ -839,7 +843,7 @@ export async function runMcpGetRoute(args: string[], deps: McpRouteDeps): Promis
 
   const root = projectScopeRootFor(deps.cwd);
   const read = readRawMossMcpConfig(root);
-  if (read.kind === "malformed") return { ok: false, message: malformedProjectFileMessage(root, `reading "${name}"`) };
+  if (read.kind === "malformed") return { ok: false, message: malformedProjectFileMessage(root, t("cli.mcp.doingReading", { name })) };
   if (read.kind === "ok") {
     const { servers, skipped } = parseProjectMcpServers(read.servers);
     const entry = servers[name];
@@ -862,93 +866,134 @@ export async function runMcpGetRoute(args: string[], deps: McpRouteDeps): Promis
 // ------------------------------------------------------------------------------------------------
 
 function scopeLabel(scope: McpScope, location?: string): string {
-  if (scope === "user") return "user config (sdk/.moss.json)";
-  if (scope === "local") return `local config (sdk/.moss.json${location ? `, ${location}` : ""})`;
-  return `folder config (.moss/mcp.json${location ? `, ${location}` : ""})`;
+  if (scope === "user") return t("cli.mcp.scopeUser");
+  if (scope === "local") return location ? t("cli.mcp.scopeLocalAt", { path: location }) : t("cli.mcp.scopeLocal");
+  return location ? t("cli.mcp.scopeFolderAt", { path: location }) : t("cli.mcp.scopeFolder");
 }
 
 export function renderMcpAddOutcome(outcome: McpAddOutcome): string {
   if (!outcome.ok) return outcome.message;
   // `outcome.warning` may carry more than one warning, newline-joined (`runMcpAddRoute`) — each
   // gets its own "Warning: " line rather than only the first.
-  const warningLine = outcome.warning ? `${outcome.warning.split("\n").map((w) => `Warning: ${w}`).join("\n")}\n` : "";
+  const warningLine = outcome.warning ? `${outcome.warning.split("\n").map((w) => t("cli.warning", { text: w })).join("\n")}\n` : "";
   if (outcome.scope === "project") {
-    const trustNote = outcome.trusted ? "" : ` — not yet loaded: this folder is not trusted yet (run \`moss trust ${outcome.cwd}\` to trust it)`;
-    return `${warningLine}Added ${outcome.transport} MCP server "${outcome.name}" to ${scopeLabel("project", outcome.cwd)}${trustNote}`;
+    const trustNote = outcome.trusted ? "" : t("cli.mcp.notTrusted", { path: outcome.cwd });
+    return `${warningLine}${t("cli.mcp.added", { type: outcome.transport, name: outcome.name, scope: scopeLabel("project", outcome.cwd) })}${trustNote}`;
   }
   if (outcome.scope === "local") {
-    return `${warningLine}Added ${outcome.transport} MCP server "${outcome.name}" to ${scopeLabel("local", outcome.root)}`;
+    return `${warningLine}${t("cli.mcp.added", { type: outcome.transport, name: outcome.name, scope: scopeLabel("local", outcome.root) })}`;
   }
   const effectNote = outcome.via === "daemon"
     ? (outcome.transport === "stdio"
         ? (outcome.started
-            ? " — started in the daemon's own registry now; an already-running session picks it up at its next incarnation"
-            : " — left stopped (disabled)")
-        : " — the child connects to it directly at session start (no in-daemon client for this transport)")
-    : " — takes effect the next time a daemon starts";
-  return `${warningLine}Added ${outcome.transport} MCP server "${outcome.name}" to ${scopeLabel("user")}${effectNote}`;
+            ? t("cli.mcp.started")
+            : t("cli.mcp.leftStopped"))
+        : t("cli.mcp.atStart"))
+    : t("cli.mcp.nextDaemon");
+  return `${warningLine}${t("cli.mcp.added", { type: outcome.transport, name: outcome.name, scope: scopeLabel("user") })}${effectNote}`;
 }
 
 export function renderMcpRemoveOutcome(outcome: McpRemoveOutcome): string {
   if (!outcome.ok) {
     if ("multi" in outcome) {
-      const lines = [`MCP server "${outcome.name}" exists in multiple scopes:`];
+      const lines = [t("cli.mcp.manyScopes", { name: outcome.name })];
       for (const s of outcome.scopes) lines.push(`  - ${scopeLabel(s)}`);
-      lines.push("", "To remove from a specific scope, use:");
+      lines.push("", t("cli.mcp.removeIn"));
       for (const s of outcome.scopes) lines.push(`  moss mcp remove "${outcome.name}" -s ${s}`);
       return lines.join("\n");
     }
     return outcome.message;
   }
   const location = outcome.scope === "project" ? outcome.cwd : outcome.scope === "local" ? outcome.root : undefined;
-  const cleared = outcome.permissionsCleared === true ? " and cleared its connector permissions" : "";
+  const cleared = outcome.permissionsCleared === true ? t("cli.mcp.cleared") : "";
   const extra: string[] = [];
   if (outcome.rulesNotFollowed !== undefined) {
     extra.push(outcome.nameStillInUse === true
-      ? `These rules could still name "${outcome.name}" — a server of that name remains (another scope or a live session), and they still apply to it:`
-      : `These rules could still name "${outcome.name}" and remain as they are (MOSS never edits a rule) — edit them if you want them gone:`);
+      ? t("cli.mcp.rulesStillApply", { name: outcome.name })
+      : t("cli.mcp.rulesRemain", { name: outcome.name }));
     for (const r of outcome.rulesNotFollowed) extra.push(`  ${r}`);
   }
   if (outcome.permissionsNote !== undefined) extra.push(outcome.permissionsNote);
   const note = extra.length > 0 ? `\n${extra.join("\n")}` : "";
   return outcome.removed
-    ? `Removed MCP server "${outcome.name}" from ${scopeLabel(outcome.scope, location)}${cleared}${note}`
-    : `no MCP server named "${outcome.name}" in ${scopeLabel(outcome.scope, location)} — nothing removed`;
+    ? `${t("cli.mcp.removed", { name: outcome.name, scope: scopeLabel(outcome.scope, location) })}${cleared}${note}`
+    : t("cli.mcp.notThere", { name: outcome.name, scope: scopeLabel(outcome.scope, location) });
 }
+
+/** An environment value or a header as `mcp get` shows it: that it is set, never what it is, since most are keys and a terminal keeps
+ *  what it printed. A reference to a variable (`${NAME}`) holds no key and is shown. */
+const savedValue = (v: string): string => (/^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(v) ? v : HIDDEN);
+const HIDDEN = t("cli.settings.set");
+
+/** A server's address as it is shown: without its user:password part, and with each query value as `savedValue` has it. Cut as text, so
+ *  an address no parser takes is never shown whole. */
+export function shownAddress(address: string): string {
+  const [, scheme = "", rest = address] = /^([a-z][a-z0-9+.-]*:\/\/)?([\s\S]*)$/i.exec(address) ?? [];
+  const end = rest.search(/[/?#]/), host = end < 0 ? rest : rest.slice(0, end), after = end < 0 ? "" : rest.slice(end);
+  const values = (list: string) => list.split("&").map((p) => { const at = p.indexOf("="); return p === "" ? p : at < 0 ? savedValue(p) : `${p.slice(0, at)}=${savedValue(p.slice(at + 1))}`; }).join("&");
+  const [, path = "", query, fragment] = /^([^?#]*)(?:\?([^#]*))?(?:#([\s\S]*))?$/.exec(after) ?? [];
+  return `${scheme}${scheme === "" ? host : host.slice(host.lastIndexOf("@") + 1)}${path}${query === undefined ? "" : `?${values(query)}`}${fragment === undefined || fragment === "" ? "" : `#${values(fragment)}`}`;
+}
+
+/** Whether a flag or a variable is named like a key: one of its words says so (`--api-key`, `accessToken`, `GITHUB_TOKEN`). */
+const KEY_WORDS = new Set(["key", "apikey", "token", "secret", "password", "passwd", "pass", "pwd", "pat", "auth", "authorization", "bearer", "credential", "credentials", "cookie"]);
+const namedLikeAKey = (name: string): boolean => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).some((w) => KEY_WORDS.has(w));
+
+/** A server's arguments as they are shown: what follows a flag named like a key is hidden, and so are a header's value, the value of
+ *  `NAME=value` where the name is a key's, and what an address among them holds. */
+export function shownArgs(args: readonly string[]): string[] {
+  let after: "key" | "header" | undefined;
+  return args.map((arg) => {
+    const flag = /^--?([A-Za-z][\w.-]*)$/.exec(arg)?.[1];
+    // A flag right after a flag is a flag of its own; a value that only starts with a dash is still the value.
+    if (after !== undefined && !(flag !== undefined && (arg.startsWith("--") || arg.length === 2))) {
+      const was = after;
+      after = undefined;
+      return was === "key" ? savedValue(arg) : shownHeader(arg);
+    }
+    after = flag === undefined ? undefined : arg === "-H" || /^--headers?$/i.test(arg) ? "header" : namedLikeAKey(flag) ? "key" : undefined;
+    if (flag !== undefined) return arg;
+    const named = /^((?:--?)?[A-Za-z_][\w.-]*)=([\s\S]*)$/.exec(arg);
+    if (named) return `${named[1]}=${/^--headers?$/i.test(named[1]!) ? shownHeader(named[2]!) : namedLikeAKey(named[1]!) ? savedValue(named[2]!) : shownArgs([named[2]!])[0]}`;
+    return /^[a-z][a-z0-9+.-]*:\/\//i.test(arg) ? shownAddress(arg) : arg;
+  });
+}
+const shownHeader = (line: string): string => { const at = line.indexOf(":"); return at < 0 ? savedValue(line) : `${line.slice(0, at)}: ${savedValue(line.slice(at + 1).trim())}`; };
 
 export function renderMcpGetOutcome(outcome: McpGetOutcome): string {
   if (!outcome.ok) return outcome.message;
-  if (!outcome.found) return `No MCP server found with name: "${outcome.name}"`;
+  if (!outcome.found) return t("cli.mcp.unknown", { name: outcome.name });
   if (outcome.unrecognized) {
     // Present in the file, but failed EVERY recognized shape (stdio/http/sse) —
     // `parseProjectMcpServers`' own reason, the same per-branch message `settings.mcpServers`
     // itself would raise for the identical malformed entry.
     return [
       `${outcome.name}:`,
-      `  Scope: ${scopeLabel(outcome.scope, outcome.cwd)}`,
-      `  (not recognized: ${outcome.unrecognized})`,
+      `  ${t("cli.mcp.getScope", { value: scopeLabel(outcome.scope, outcome.cwd) })}`,
+      `  ${t("cli.mcp.unrecognized", { reason: outcome.unrecognized })}`,
       "",
-      `To remove this server, run: moss mcp remove "${outcome.name}" -s ${outcome.scope}`,
+      t("cli.mcp.toRemove", { name: outcome.name, scope: outcome.scope }),
     ].join("\n");
   }
-  const lines = [`${outcome.name}:`, `  Scope: ${scopeLabel(outcome.scope, outcome.cwd)}`, `  Type: ${outcome.transport}`];
+  const lines = [`${outcome.name}:`, `  ${t("cli.mcp.getScope", { value: scopeLabel(outcome.scope, outcome.cwd) })}`, `  ${t("cli.mcp.getType", { value: outcome.transport })}`];
   if (outcome.transport === "stdio") {
-    lines.push(`  Command: ${outcome.command}`);
-    if (outcome.args?.length) lines.push(`  Args: ${outcome.args.join(" ")}`);
+    lines.push(`  ${t("cli.mcp.getCommand", { value: String(outcome.command) })}`);
+    if (outcome.args?.length) lines.push(`  ${t("cli.mcp.getArgs", { value: shownArgs(outcome.args).join(" ") })}`);
     if (outcome.env && Object.keys(outcome.env).length > 0) {
-      lines.push("  Environment:");
-      for (const [k, v] of Object.entries(outcome.env)) lines.push(`    ${k}=${v}`);
+      lines.push(`  ${t("cli.mcp.getEnv")}`);
+      for (const [k, v] of Object.entries(outcome.env)) lines.push(`    ${k}=${savedValue(v)}`);
     }
   } else {
-    lines.push(`  URL: ${outcome.url}`);
+    lines.push(`  URL: ${shownAddress(outcome.url ?? "")}`);
     if (outcome.headers && Object.keys(outcome.headers).length > 0) {
-      lines.push("  Headers:");
-      for (const [k, v] of Object.entries(outcome.headers)) lines.push(`    ${k}: ${v}`);
+      lines.push(`  ${t("cli.mcp.getHeaders")}`);
+      for (const [k, v] of Object.entries(outcome.headers)) lines.push(`    ${k}: ${savedValue(v)}`);
     }
   }
-  if (outcome.strippedHeaders?.length) lines.push(`  (dropped credential-shaped header(s) at read time: ${outcome.strippedHeaders.join(", ")} — sdk/.moss.json is model-readable; see CLAUDE.md)`);
-  if (outcome.disabled) lines.push("  Disabled: yes (moss mcp add ran, but this name is in settings.mcp.disabled)");
-  lines.push("", `To remove this server, run: moss mcp remove "${outcome.name}" -s ${outcome.scope}`);
+  if (lines.some((l) => l.includes(HIDDEN)) || shownAddress(outcome.url ?? "") !== (outcome.url ?? "")) lines.push(`  ${t("cli.mcp.hidden", { shown: HIDDEN })}`);
+  if (outcome.strippedHeaders?.length) lines.push(`  ${t("cli.mcp.dropped", { names: outcome.strippedHeaders.join(", ") })}`);
+  if (outcome.disabled) lines.push(`  ${t("cli.mcp.disabled")}`);
+  lines.push("", t("cli.mcp.toRemove", { name: outcome.name, scope: outcome.scope }));
   return lines.join("\n");
 }
 
@@ -1048,9 +1093,9 @@ interface McpAuthArgs {
 }
 
 function parseMcpAuthArgs(verb: "login" | "logout" | "set-secret", args: string[]): { kind: "ok"; parsed: McpAuthArgs } | { kind: "usageError"; message: string } {
-  const usage = verb === "logout" ? "usage: moss mcp logout <name> [--forget-client] [-s local|user|project]"
-    : verb === "login" ? "usage: moss mcp login <name> [--yes] [--confirm-issuer-change] [-s local|user|project]"
-    : "usage: moss mcp set-secret <name> [--from-clipboard [--issuer <issuer>]] [-s local|user|project]";
+  const usage = verb === "logout" ? usageLine("moss mcp logout <name> [--forget-client] [-s local|user|project]")
+    : verb === "login" ? usageLine("moss mcp login <name> [--yes] [--confirm-issuer-change] [-s local|user|project]")
+    : usageLine("moss mcp set-secret <name> [--from-clipboard [--issuer <issuer>]] [-s local|user|project]");
   let scopeRaw: string | undefined;
   let forgetClient = false;
   let yes = false;
@@ -1067,17 +1112,17 @@ function parseMcpAuthArgs(verb: "login" | "logout" | "set-secret", args: string[
     if (verb === "set-secret" && tok === "--from-clipboard") { fromClipboard = true; continue; }
     if (verb === "set-secret" && tok === "--issuer") {
       issuer = args[++i];
-      if (issuer === undefined || issuer === "") return { kind: "usageError", message: `--issuer needs the issuer the first run printed\n${usage}` };
+      if (issuer === undefined || issuer === "") return { kind: "usageError", message: `${t("cli.mcp.issuerValue")}\n${usage}` };
       continue;
     }
-    if (tok.startsWith("-")) return { kind: "usageError", message: `unknown option ${tok}\n${usage}` };
+    if (tok.startsWith("-")) return { kind: "usageError", message: `${t("cli.unknownOption", { flag: tok })}\n${usage}` };
     positionals.push(tok);
   }
   if (positionals.length === 0) return { kind: "usageError", message: usage };
   if (positionals.length > 1) {
     return {
       kind: "usageError",
-      message: verb === "set-secret" ? `the client secret is read at a masked prompt, never from an argument\n${usage}` : usage,
+      message: verb === "set-secret" ? `${t("cli.mcp.secretPrompt")}\n${usage}` : usage,
     };
   }
   let scope: McpScope | undefined;
@@ -1086,7 +1131,7 @@ function parseMcpAuthArgs(verb: "login" | "logout" | "set-secret", args: string[
     if (r.kind === "invalid") return { kind: "usageError", message: r.message };
     scope = r.scope;
   }
-  if (issuer !== undefined && !fromClipboard) return { kind: "usageError", message: `--issuer goes with --from-clipboard (the interactive prompt asks instead)\n${usage}` };
+  if (issuer !== undefined && !fromClipboard) return { kind: "usageError", message: `${t("cli.mcp.issuerWith")}\n${usage}` };
   return { kind: "ok", parsed: { name: positionals[0]!, ...(scope !== undefined ? { scope } : {}), forgetClient, yes, confirmIssuerChange, fromClipboard, ...(issuer !== undefined ? { issuer } : {}) } };
 }
 
@@ -1127,11 +1172,11 @@ export async function runMcpLoginRoute(args: string[], deps: McpAuthDeps): Promi
       // Full issuers when the daemon sends them (fix round 1: one origin can host several tenants).
       const now = String(r.data.newIssuer ?? r.data.newIssuerOrigin);
       const before = String(r.data.storedIssuer ?? r.data.storedIssuerOrigin);
-      const change = `"${name}" now signs in at ${now}, but its stored registration belongs to ${before}.`;
+      const change = t("cli.mcp.issuerChanged", { name, now, before });
       // `--confirm-issuer-change` is the ONLY non-interactive answer to this: `--yes` never implies it.
-      if (confirmIssuerChange) deps.print(`${change} Continuing (--confirm-issuer-change).`);
-      else if (!(await deps.confirm(`${change} Continue with the new authorization server? [y/N] `))) {
-        return { ok: false, message: `sign-in cancelled — the authorization server changed and was not confirmed (to accept it without a prompt: ${deps.commandName ?? "moss"} mcp login ${name} --confirm-issuer-change)`, code: ISSUER_CHANGE };
+      if (confirmIssuerChange) deps.print(t("cli.mcp.issuerGoOn", { change }));
+      else if (!(await deps.confirm(t("cli.mcp.issuerAsk", { change })))) {
+        return { ok: false, message: t("cli.mcp.issuerNo", { command: `${deps.commandName ?? "moss"} mcp login ${name} --confirm-issuer-change` }), code: ISSUER_CHANGE };
       }
       started = await start(true);
     }
@@ -1139,13 +1184,13 @@ export async function runMcpLoginRoute(args: string[], deps: McpAuthDeps): Promi
     // resolves like a session's fold, so a trusted project's (or a local) entry can shadow a user-scope server
     // of the same name -- the user sees which scope, which URL and which authorization server it is. A
     // declined flow is simply never opened; its listener closes when the daemon expires it (5 minutes).
-    const target = `${started.scope ?? "?"} ${started.url ?? "(url not reported)"}`;
-    deps.print(`"${name}" → ${target} → issuer ${started.issuer ?? started.issuerOrigin}${started.authorizeOrigin !== undefined && started.authorizeOrigin !== started.issuerOrigin ? ` (the sign-in page is on ${started.authorizeOrigin})` : ""}`);
+    const target = `${started.scope ?? "?"} ${started.url === undefined ? t("cli.mcp.noUrl") : shownAddress(started.url)}`;
+    deps.print(`${t("cli.mcp.route", { name, target, issuer: String(started.issuer ?? started.issuerOrigin) })}${started.authorizeOrigin !== undefined && started.authorizeOrigin !== started.issuerOrigin ? t("cli.mcp.pageOn", { origin: started.authorizeOrigin }) : ""}`);
     // `--yes` skips only this question (a non-interactive shell cannot answer it); the line above is still printed.
-    if (!yes && !(await deps.confirm("Open the browser to sign in? [y/N] "))) {
-      return { ok: false, message: `sign-in to "${name}" cancelled — nothing was opened (from a shell that cannot answer: add --yes)`, code: "cancelled" };
+    if (!yes && !(await deps.confirm(t("cli.mcp.askOpen")))) {
+      return { ok: false, message: t("cli.mcp.cancelled", { name }), code: "cancelled" };
     }
-    deps.print(`Opening your browser. If it does not open, visit:\n  ${started.authUrl}`);
+    deps.print(t("cli.mcp.opening", { url: started.authUrl }));
     await deps.openBrowser(started.authUrl);
     for (;;) {
       await sleep(pollMs);
@@ -1161,8 +1206,8 @@ export async function runMcpLoginRoute(args: string[], deps: McpAuthDeps): Promi
         if (deps.door === undefined) await deps.poke();
         return { ok: true, kind: "login", name, via: deps.door !== undefined ? "daemon" : "in-process", issuerOrigin: started.issuerOrigin };
       }
-      if (status.state === "expired") return { ok: false, message: `the sign-in to "${name}" expired before it was completed in the browser — run ${deps.commandName ?? "moss"} mcp login ${name} again`, code: "expired" };
-      return { ok: false, message: `the sign-in to "${name}" failed${status.error !== undefined ? ` (${status.error})` : ""}`, code: "failed" };
+      if (status.state === "expired") return { ok: false, message: t("cli.mcp.expired", { name, command: `${deps.commandName ?? "moss"} mcp login ${name}` }), code: "expired" };
+      return { ok: false, message: status.error !== undefined ? t("cli.mcp.failedWhy", { name, reason: status.error }) : t("cli.mcp.failed", { name }), code: "failed" };
     }
   } catch (err) {
     const r = refusalOf(err);
@@ -1207,7 +1252,7 @@ export async function runMcpSetSecretRoute(args: string[], deps: McpAuthDeps): P
   if (p.kind === "usageError") return { ok: false, message: p.message };
   const { name, scope, fromClipboard, issuer: confirmedIssuer } = p.parsed;
   if (fromClipboard) return setSecretFromClipboard(name, scope, confirmedIssuer, deps);
-  if (!deps.stdinIsTTY) return { ok: false, message: "the client secret is read at a masked prompt, and stdin is not a terminal — run this in an interactive shell (never a pipe), or copy the secret and use --from-clipboard" };
+  if (!deps.stdinIsTTY) return { ok: false, message: t("cli.mcp.noTerminal") };
   const ref = { name, ...(scope !== undefined ? { scope } : {}), cwd: deps.cwd };
   const local = deps.door === undefined ? deps.local() : undefined;
   let secret = "";
@@ -1219,10 +1264,10 @@ export async function runMcpSetSecretRoute(args: string[], deps: McpAuthDeps): P
     } else {
       target = await local!.clientSecretIssuer(local!.resolve(ref));
     }
-    const ok = await deps.confirm(`The client secret for "${target.name}" will be sent only to the authorization server ${target.issuer}. Is that the right one? [y/N] `);
-    if (!ok) return { ok: false, message: "not confirmed — nothing stored", code: "not_confirmed" };
-    secret = (await deps.readSecret(`Client secret for "${target.name}": `)).trim();
-    if (secret === "") return { ok: false, message: "no client secret entered — nothing stored" };
+    const ok = await deps.confirm(t("cli.mcp.askIssuer", { name: target.name, issuer: target.issuer }));
+    if (!ok) return { ok: false, message: t("cli.mcp.notConfirmed"), code: "not_confirmed" };
+    secret = (await deps.readSecret(t("cli.mcp.askSecret", { name: target.name }))).trim();
+    if (secret === "") return { ok: false, message: t("cli.mcp.noSecret") };
     if (deps.door !== undefined) {
       const { METHODS } = await import("@waifucave/moss-protocol");
       const r = await deps.door.request(METHODS.mcpSetClientSecret, { ...ref, secret, expectedIssuer: target.issuer });
@@ -1242,18 +1287,18 @@ export async function runMcpSetSecretRoute(args: string[], deps: McpAuthDeps): P
 
 export function renderMcpAuthOutcome(outcome: McpAuthOutcome): string {
   if (!outcome.ok) return outcome.code !== undefined ? `${outcome.message} (${outcome.code})` : outcome.message;
-  const where = outcome.via === "daemon" ? "" : " (the daemon isn't running; live sessions pick it up when they next connect the server)";
-  if (outcome.kind === "login") return `Signed in to "${outcome.name}"${outcome.issuerOrigin !== undefined ? ` at ${outcome.issuerOrigin}` : ""}${where}.`;
-  if (outcome.kind === "logout") return `Signed out of "${outcome.name}"${where}.`;
-  const clip = outcome.clipboardCleared === true ? " The clipboard was cleared." : outcome.clipboardCleared === false ? " The clipboard could NOT be cleared — clear it yourself." : "";
-  return `Client secret stored for "${outcome.name}"${outcome.issuer !== undefined ? `; it is sent only to ${outcome.issuer}` : ""}${where}.${clip}`;
+  const where = outcome.via === "daemon" ? "" : t("cli.mcp.noDaemonAuth");
+  if (outcome.kind === "login") return `${outcome.issuerOrigin !== undefined ? t("cli.mcp.signedInAt", { name: outcome.name, origin: outcome.issuerOrigin }) : t("cli.mcp.signedIn", { name: outcome.name })}${where}${t("cli.stop")}`;
+  if (outcome.kind === "logout") return `${t("cli.mcp.signedOut", { name: outcome.name })}${where}${t("cli.stop")}`;
+  const clip = outcome.clipboardCleared === true ? t("cli.mcp.clipCleared") : outcome.clipboardCleared === false ? t("cli.mcp.clipLeft") : "";
+  return `${t("cli.mcp.secretStored", { name: outcome.name })}${outcome.issuer !== undefined ? t("cli.mcp.secretOnlyTo", { issuer: outcome.issuer }) : ""}${where}${t("cli.stop")}${clip}`;
 }
 
 /** `moss mcp list`'s auth note for one row (WS-25): empty when the daemon reported no auth column. */
 export function mcpAuthNote(row: { auth?: string; oauthIssuerOrigin?: string; oauthPreregistered?: boolean }): string {
   if (row.auth === undefined || row.auth === "none") return "";
-  const at = row.oauthIssuerOrigin !== undefined ? ` at ${row.oauthIssuerOrigin}` : "";
-  return row.auth === "signed-in" ? `signed in${at}` : `needs sign-in${at} (moss mcp login)`;
+  const at = row.oauthIssuerOrigin !== undefined ? t("cli.mcp.authAt", { origin: row.oauthIssuerOrigin }) : "";
+  return row.auth === "signed-in" ? `${t("cli.mcp.authIn")}${at}` : `${t("cli.mcp.authNeeds")}${at} (moss mcp login)`;
 }
 
 /** The longest clipboard value `--from-clipboard` accepts as a client secret: real ones are tens of
@@ -1281,7 +1326,7 @@ function sameIssuerLoose(a: string, b: string): boolean {
  */
 async function setSecretFromClipboard(name: string, scope: McpScope | undefined, confirmedIssuer: string | undefined, deps: McpAuthDeps): Promise<McpAuthOutcome> {
   if ((deps.platform ?? process.platform) !== "darwin" || deps.clipboard === undefined) {
-    return { ok: false, message: "--from-clipboard reads the macOS clipboard, which this system does not have — use the interactive prompt", code: "clipboard_unsupported" };
+    return { ok: false, message: t("cli.mcp.clipMac"), code: "clipboard_unsupported" };
   }
   const clipboard = deps.clipboard;
   const ref = { name, ...(scope !== undefined ? { scope } : {}), cwd: deps.cwd };
@@ -1295,29 +1340,29 @@ async function setSecretFromClipboard(name: string, scope: McpScope | undefined,
     } else {
       target = await local!.clientSecretIssuer(local!.resolve(ref));
     }
-    deps.print(`"${target.name}" → ${target.scope ?? "?"} ${target.url ?? "(url not reported)"} → issuer ${target.issuer}`);
+    deps.print(t("cli.mcp.route", { name: target.name, target: `${target.scope ?? "?"} ${target.url === undefined ? t("cli.mcp.noUrl") : shownAddress(target.url)}`, issuer: target.issuer }));
     if (confirmedIssuer === undefined) {
       return {
         ok: false,
-        message: `nothing was read or stored — if that is the right authorization server, copy the secret and re-run: ${deps.commandName ?? "moss"} mcp set-secret ${target.name} --from-clipboard --issuer ${target.issuer}`,
+        message: t("cli.mcp.clipAgain", { command: `${deps.commandName ?? "moss"} mcp set-secret ${target.name} --from-clipboard --issuer ${target.issuer}` }),
         code: "issuer_confirmation_required",
       };
     }
     if (!sameIssuerLoose(confirmedIssuer, target.issuer)) {
-      return { ok: false, message: `the authorization server for "${target.name}" is ${target.issuer}, not the ${confirmedIssuer} given — nothing was read or stored`, code: "mcp_issuer_changed" };
+      return { ok: false, message: t("cli.mcp.issuerOther", { name: target.name, issuer: target.issuer, given: confirmedIssuer }), code: "mcp_issuer_changed" };
     }
     let raw: string;
     try {
       raw = await clipboard.read();
     } catch {
-      return { ok: false, message: "the clipboard could not be read — nothing stored", code: "clipboard_unreadable" };
+      return { ok: false, message: t("cli.mcp.clipUnread"), code: "clipboard_unreadable" };
     }
     secret = raw.replace(/\r?\n$/, "");
-    if (secret.trim() === "") return { ok: false, message: "the clipboard is empty — copy the client secret first; nothing stored", code: "clipboard_empty" };
-    if (/[\r\n]/.test(secret)) return { ok: false, message: "the clipboard holds several lines, not one client secret — nothing stored", code: "clipboard_not_a_secret" };
+    if (secret.trim() === "") return { ok: false, message: t("cli.mcp.clipEmpty"), code: "clipboard_empty" };
+    if (/[\r\n]/.test(secret)) return { ok: false, message: t("cli.mcp.clipLines"), code: "clipboard_not_a_secret" };
     // eslint-disable-next-line no-control-regex
     if (secret.length > MCP_CLIPBOARD_SECRET_MAX || /[\u0000-\u001f\u007f]/.test(secret) || secret !== secret.trim()) {
-      return { ok: false, message: "the clipboard does not hold something that looks like a client secret — nothing stored", code: "clipboard_not_a_secret" };
+      return { ok: false, message: t("cli.mcp.clipOther"), code: "clipboard_not_a_secret" };
     }
     let stored: { name: string; via: "daemon" | "in-process"; issuer: string };
     if (deps.door !== undefined) {
@@ -1368,7 +1413,7 @@ export type McpPermissionVerb = (typeof MCP_PERMISSION_VERBS)[number];
 export interface McpPermissionsParsed { server: string; tool?: string; verb?: McpPermissionVerb }
 
 export function parseMcpPermissionsArgs(args: string[]): { kind: "ok"; parsed: McpPermissionsParsed } | { kind: "usageError"; message: string } {
-  const usage = "usage: moss mcp permissions <server> [<tool> | '*'] [allow|ask|deny|default]";
+  const usage = usageLine("moss mcp permissions <server> [<tool> | '*'] [allow|ask|deny|default]");
   if (args.some((a) => a.startsWith("-"))) return { kind: "usageError", message: usage };
   if (args.length === 0 || args.length > 3) return { kind: "usageError", message: usage };
   const [server, second, third] = args as [string, string | undefined, string | undefined];
@@ -1376,7 +1421,7 @@ export function parseMcpPermissionsArgs(args: string[]): { kind: "ok"; parsed: M
   let tool: string | undefined;
   let verb: McpPermissionVerb | undefined;
   if (third !== undefined) {
-    if (!isVerb(third)) return { kind: "usageError", message: `"${third}" is not one of allow, ask, deny, default\n${usage}` };
+    if (!isVerb(third)) return { kind: "usageError", message: `${t("cli.mcp.notAVerb", { word: third })}\n${usage}` };
     tool = second;
     verb = third;
   } else if (isVerb(second)) {
@@ -1424,7 +1469,7 @@ export async function runMcpPermissionsRoute(args: string[], deps: McpPermission
         return { ok: true, kind: "set", via: "daemon", server, tool: target, permission: verb, reset };
       }
       if (/\s/.test(server) || /\s/.test(target) || server === "moss" || server.startsWith("moss__")) {
-        return { ok: false, message: `"${server}" / "${target}" cannot name a connector action` };
+        return { ok: false, message: t("cli.mcp.badAction", { server, tool: target }) };
       }
       const path = join(deps.mossHome, "settings.json");
       saveSettings(path, setConnectorToolPermission(loadSettings(path), server, target, verb === "default" ? undefined : verb, { resetTools: reset }));
@@ -1447,43 +1492,43 @@ export async function runMcpPermissionsRoute(args: string[], deps: McpPermission
   }
 }
 
-const PERMISSION_LABEL: Record<"allow" | "ask" | "deny", string> = { allow: "Always allow", ask: "Always ask", deny: "Always deny" };
+const PERMISSION_LABEL: Record<"allow" | "ask" | "deny", string> = { allow: t("cli.mcp.allow"), ask: t("cli.mcp.ask"), deny: t("cli.mcp.deny") };
 
 export function renderMcpPermissionsOutcome(outcome: McpPermissionsOutcome, commandName = "moss"): string {
   if (!outcome.ok) return outcome.message;
   if (outcome.kind === "set") {
     const note = outcome.via === "daemon"
-      ? " — in effect on the next call of every session, in every mode"
-      : " — written to settings.json (no daemon was running)";
+      ? t("cli.mcp.permNow")
+      : t("cli.mcp.permFile");
     if (outcome.tool === "*") {
       return outcome.permission === "default"
-        ? `${outcome.server}'s all-actions value cleared — each action follows its own value, else the default (read-only → allow, otherwise ask)${note}`
-        : `every action of ${outcome.server}: ${PERMISSION_LABEL[outcome.permission]} (per-action values cleared)${note}`;
+        ? `${t("cli.mcp.permCleared", { name: outcome.server })}${note}`
+        : `${t("cli.mcp.permAll", { name: outcome.server, value: PERMISSION_LABEL[outcome.permission] })}${note}`;
     }
-    const value = outcome.permission === "default" ? "the default (read-only → allow, otherwise ask)" : PERMISSION_LABEL[outcome.permission];
+    const value = outcome.permission === "default" ? t("cli.mcp.permDefault") : PERMISSION_LABEL[outcome.permission];
     return `mcp__${outcome.server}__${outcome.tool}: ${value}${note}`;
   }
   const s = outcome.server;
   const lines: string[] = [];
-  lines.push(`${s.name}  (${s.status})${s.allTools !== undefined ? `  all actions: ${PERMISSION_LABEL[s.allTools]}` : ""}`);
+  lines.push(`${s.name}  (${s.status})${s.allTools !== undefined ? `  ${t("cli.mcp.allActions", { value: PERMISSION_LABEL[s.allTools] })}` : ""}`);
   if (!s.listed) {
     lines.push(outcome.via === "local"
-      ? "  (no daemon running — only stored values are shown; the action list comes from the daemon's probe)"
-      : `  (no action list yet — the server has not been probed, or it needs a sign-in: ${commandName} mcp login ${s.name})`);
+      ? `  ${t("cli.mcp.permOffline")}`
+      : `  ${t("cli.mcp.noActions", { command: `${commandName} mcp login ${s.name}` })}`);
   }
   const rows = outcome.tool !== undefined ? s.tools.filter((t) => t.name === outcome.tool) : s.tools;
-  if (outcome.tool !== undefined && rows.length === 0) lines.push(`  ${outcome.tool}: not listed and nothing stored — the default applies`);
-  for (const t of rows) {
-    const why = t.from !== undefined
-      ? (t.source === "server" ? `set for all actions of ${t.from}` : `set for ${t.from}'s ${t.toolName.slice(`mcp__${t.from}__`.length)}`)
-      : t.source === "tool" ? "set for this action"
-      : t.source === "server" ? "set for all actions"
-      : t.source === "rule" ? `deny rule in sdk/settings.json (${t.rules?.find((r) => r.behavior === "deny")?.rule ?? ""})`
-      : t.readOnly ? "default: read-only" : "default: not read-only (code sessions follow their approval policy)";
-    lines.push(`  ${t.name}  ${t.permission}  — ${why}${t.readOnly && t.source !== "default" ? ", read-only" : ""}`);
-    for (const r of t.rules ?? []) {
-      if (t.source === "rule" && r.behavior === "deny") continue;
-      lines.push(`      sdk/settings.json ${r.behavior} rule ${r.rule}${r.behavior === "deny" ? "" : " (code sessions only)"}`);
+  if (outcome.tool !== undefined && rows.length === 0) lines.push(`  ${t("cli.mcp.notListed", { tool: outcome.tool })}`);
+  for (const row of rows) {
+    const why = row.from !== undefined
+      ? (row.source === "server" ? t("cli.mcp.whyAllOf", { name: row.from }) : t("cli.mcp.whyOf", { name: row.from, tool: row.toolName.slice(`mcp__${row.from}__`.length) }))
+      : row.source === "tool" ? t("cli.mcp.whyTool")
+      : row.source === "server" ? t("cli.mcp.whyAll")
+      : row.source === "rule" ? t("cli.mcp.whyRule", { rule: row.rules?.find((r) => r.behavior === "deny")?.rule ?? "" })
+      : t(row.readOnly ? "cli.mcp.whyReadOnly" : "cli.mcp.whyDefault");
+    lines.push(`  ${row.name}  ${row.permission}  — ${why}${row.readOnly && row.source !== "default" ? t("cli.mcp.alsoReadOnly") : ""}`);
+    for (const r of row.rules ?? []) {
+      if (row.source === "rule" && r.behavior === "deny") continue;
+      lines.push(`      sdk/settings.json ${r.behavior} rule ${r.rule}${r.behavior === "deny" ? "" : t("cli.mcp.codeOnly")}`);
     }
   }
   return lines.join("\n");

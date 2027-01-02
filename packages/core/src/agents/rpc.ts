@@ -132,7 +132,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       const looks = await o.looks?.(list.map((b) => b.id)).catch(() => undefined);
       // Every backend is looked at at once: each detection runs the program's `--version`, and one after another a slow one
       // (an adapter MOSS provides is checked too) held the whole answer, and the names with it, behind the others.
-      const detected = await Promise.all(list.map((b) => b.detect().catch(() => ({ installed: false, sandboxed: false, version: undefined }))));
+      const detected = await Promise.all(list.map((b) => b.detect({ background: true }).catch(() => ({ installed: false, sandboxed: false, version: undefined }))));
       for (const [i, b] of list.entries()) {
         const d = detected[i]!;
         const marks = new Set<BackendMark>(b.quirks.marks);
@@ -365,7 +365,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       const { backend } = parse(AGENTS_METHODS.agentListOutside, raw);
       if (backend !== undefined) return { sessions: await o.manager.listOutside(backend) };
       // Those installed here, each on its own: one that can't be asked keeps nothing back of the others.
-      const all = o.manager.outsideBackends(), here = await Promise.all(all.map((b) => b.detect().then((d) => d.installed, () => false)));
+      const all = o.manager.outsideBackends(), here = await Promise.all(all.map((b) => b.detect({ background: true }).then((d) => d.installed, () => false)));
       const asked = all.filter((_, n) => here[n]);
       const got = await Promise.allSettled(asked.map((b) => o.manager.listOutside(b.id)));
       const failed = asked.filter((_, n) => got[n]!.status === "rejected").map((b) => b.id);

@@ -2,12 +2,13 @@
 import { card, computerView, emitLayerMessage, fakeApi, fakeApprovals, fakeCore, fakeFiles, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
-import { afterEach, describe, expect, test } from "bun:test";
+import { FRESH_MS } from "@waifucave/moss-plugin-sdk/answers";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { useFill } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { forgetUnsent } from "../client/unsent";
-import { ComposerEntry, type ComposerEntryProps, type HandedPart, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
+import { ComposerEntry, type ComposerEntryProps, type HandedPart, MAX_FILE_BYTES, MAX_PICTURE_BYTES, writtenPath, lastAnswer, readLastAnswer } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
 afterEach(() => { cleanup(); forgetUnsent(); });
@@ -16,14 +17,14 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { onStop?: ComposerEntryProps["onStop"]; refuseStop?: true; onComputers?: (l: () => void) => void; onHanded?: ComposerEntryProps["onHanded"]; lead?: true; stands?: Parameters<typeof runtimeWith>[0]["kept"]; task?: boolean; fill?: { text: string; n: number }; settings?: Record<string, unknown>; openLevel?: number; onNewSession?: (at: { computer: string; folder: string }) => void; onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenMemory?: () => void; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { onStop?: ComposerEntryProps["onStop"]; refuseStop?: true; onComputers?: (l: () => void) => void; onHanded?: ComposerEntryProps["onHanded"]; lead?: true; stands?: Parameters<typeof runtimeWith>[0]["kept"]; task?: boolean; fill?: { text: string; n: number }; settings?: Record<string, unknown>; openLevel?: number; onNewSession?: (at: { computer: string; folder: string }) => void; onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean | string; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenMemory?: () => void; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
   let held: BotView = ALPHA; // what the daemon holds: a pick changes it
   const composerHost = {
     models: opts.modelsRead ?? (async () => ({ models: opts.models ?? [{ id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI" }, { id: "xai/grok-5", name: "Grok 5", providerName: "xAI" }], ...(opts.options ? { options: opts.options } : {}) })),
-    setOption: async (option: string, value: string) => { host.push(["setOption", option, value]); if (opts.refuseOption) throw new Error("refused"); },
+    setOption: async (option: string, value: string) => { host.push(["setOption", option, value]); if (opts.refuseOption) throw new Error(opts.refuseOption === true ? "refused" : opts.refuseOption); },
     setLevel: async (level: unknown, planning?: true) => { host.push(["setLevel", `${String(level)}${planning === true ? "+plan" : ""}`]); if (opts.refuseLevel !== undefined) throw new Error(opts.refuseLevel); },
     setModel: async (model: string, effort?: string) => { host.push(["setModel", model, effort ?? ""]); held = { ...held, model, ...(effort !== undefined ? { effort } : {}) }; },
     interrupt: async () => { host.push(["interrupt"]); if (opts.refuseStop) throw new Error("refused"); },
@@ -123,6 +124,74 @@ describe("what the person might write next", () => {
   });
 });
 
+describe("the card an agent leaves as its turn ends", () => {
+  const CARD = { id: "card-1", recap: "The rows are in.", ask: "Publish the page?", actions: ["Publish it", "Show me first"] };
+  const code = (extra: Partial<SessionView> = {}) => session({ id: "code-1", kind: "coding", closing: CARD, ...extra });
+  const shown = () => document.querySelector<HTMLElement>(".cl-closing");
+  const mac = /mac/i.test(navigator.platform);
+  /** Command or Ctrl with Return, as the person's own press. */
+  const key = async () => {
+    const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...(mac ? { metaKey: true } : { ctrlKey: true }) });
+    Object.defineProperty(e, "isTrusted", { value: true });
+    await act(async () => { (document.activeElement ?? document.body).dispatchEvent(e); await settle(); });
+  };
+  const stood = () => act(() => new Promise((r) => setTimeout(r, FRESH_MS + 20)));
+  const real = HTMLElement.prototype.getClientRects;
+  beforeEach(() => { HTMLElement.prototype.getClientRects = () => [new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList; });
+  afterEach(() => { HTMLElement.prototype.getClientRects = real; });
+
+  test("is read as the recap, the question, the answers and the cross; it goes with its session's view", async () => {
+    const { changed } = await mount(code());
+    expect([...shown()!.children].map((e) => e.className.split(" ").at(-1))).toEqual(["cl-closing__recap", "cl-closing__ask", "cl-answers", "cl-closing__away"]);
+    expect([...shown()!.querySelectorAll("button")].map((b) => [b.getAttribute("aria-label") ?? b.querySelector(".cl-closing__words")!.textContent, b.dataset.main, b.querySelectorAll("kbd").length])).toEqual([["Publish it", "true", 2], ["Show me first", undefined, 0], ["Dismiss", undefined, 0]]);
+    const { closing: _gone, ...after } = code();
+    act(() => changed(after));
+    expect(shown()).toBeNull();
+  });
+
+  test("a press sends the answer's words as the person's message, once; one that didn't go says so and can be pressed again", async () => {
+    const { sends } = await mount(code());
+    fireEvent.click(screen.getByRole("button", { name: "Show me first" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show me first" }));
+    await act(() => settle());
+    expect(sends).toEqual([{ to: { session: "code-1" }, message: { text: "Show me first" } }]);
+    cleanup();
+    await mount(code(), { refuse: "no link" });
+    fireEvent.click(screen.getByRole("button", { name: "Show me first" }));
+    await act(() => settle());
+    expect(document.querySelector(".cl-composer__error")).not.toBeNull();
+    expect((screen.getByRole("button", { name: "Show me first" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("the key presses the first answer while the box is empty; with words in it the key sends those", async () => {
+    const { sends } = await mount(code());
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    box.focus();
+    await stood();
+    fireEvent.change(box, { target: { value: "Wait" } });
+    expect(shown()!.querySelectorAll("kbd").length).toBe(0);
+    await key();
+    expect(sends.map((s) => s.message)).toEqual([{ text: "Wait" }]);
+    await stood();
+    await key();
+    expect(sends.map((s) => s.message)).toEqual([{ text: "Wait" }, { text: "Publish it" }]);
+  });
+
+  test("the cross puts it away and sends nothing; a recap alone has only the cross", async () => {
+    const { core, sends } = await mount(code({ closing: { id: "card-2", recap: "It is tidy." } }), { calls: { "session.putAway": () => ({ ok: true }) } });
+    expect(within(shown()!).getAllByRole("button").length).toBe(1);
+    fireEvent.click(within(shown()!).getByRole("button", { name: "Dismiss" }));
+    await act(() => settle());
+    expect([core.calls.filter((c) => c.method === "session.putAway").map((c) => c.params), sends]).toEqual([[{ id: "code-1", card: "card-2" }], []]);
+  });
+
+  test("beside its answers no messages are suggested, nor asked for", async () => {
+    const calls = { "session.nextMessages": () => ({ messages: ["Add a test"] }) };
+    const { core } = await mount(code(), { calls });
+    expect([document.querySelector(".cl-composer__next"), core.calls.filter((c) => c.method === "session.nextMessages")]).toEqual([null, []]);
+  });
+});
+
 describe("the composer entry", () => {
   test("sends the draft as the user's words through useUserSend (never a bare session.send), and clears it", async () => {
     const { core, sends } = await mount();
@@ -179,7 +248,7 @@ describe("the composer entry", () => {
   });
 
   test("a refused send keeps the draft and says why, in a few words, by the composer", async () => {
-    for (const [refuse, said] of [["the user's words go only right after their own key press or click", "press Send, or Enter, again"], ["MOSS isn't running", "MOSS isn't running"], ["bad request", "wasn't sent"]] as const) {
+    for (const [refuse, said] of [["the user's words go only right after their own key press or click", "press Send, or Enter, again"], ["MOSS isn't running", "MOSS isn't running"], ["bad request", "wasn't sent"], ["the engine said: This session is archived. Restore it first.", "Put back"]] as const) {
       cleanup();
       await mount(session({}), { refuse });
       const box = screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement;
@@ -351,6 +420,12 @@ describe("the composer entry", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Verbosity: x" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "y" }));
     expect(await screen.findByText("That option wasn't changed.")).toBeDefined();
+    cleanup();
+    // Where the agent says why in a sentence, that is what the box says.
+    await mount(session({ id: "code-3", kind: "coding", bot: undefined, backend: "demo" }), { models: own, refuseOption: "session.setConfig: The agent takes this only before its first message.", options: [{ id: "v", name: "Verbosity", current: "x", values: [{ value: "x" }, { value: "y" }] }] });
+    fireEvent.click(await screen.findByRole("button", { name: "Verbosity: x" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "y" }));
+    expect(await screen.findByText("The agent takes this only before its first message.")).toBeDefined();
     cleanup();
     await mount(session({ id: "code-2", kind: "coding", bot: undefined, backend: "demo" }), { models: own });
     expect(screen.queryByRole("button", { name: /Verbosity/ })).toBeNull();
@@ -702,7 +777,7 @@ describe("the composer entry", () => {
     let refuse = false;
     const { core } = await mount(CODING, { calls: {
       "session.context": () => null,
-      "session.branches": () => ({ current: "main", branches: [{ name: "main" }, { name: "fix-tabs" }, { name: "lane", elsewhere: true }] }),
+      "session.branches": () => ({ current: "main", branches: [{ name: "main" }, { name: "fix-tabs" }, { name: "lane", elsewhere: true }, ...Array.from({ length: 200 }, (_, i) => ({ name: `topic-${i}` }))] }),
       "session.switchBranch": ({ branch }: { branch: string }) => { if (refuse) throw new Error("An agent works in that folder."); return { branch }; },
     } as never });
     const open = async () => {
@@ -712,6 +787,7 @@ describe("the composer entry", () => {
     };
     const asked = () => core.calls.filter((c) => c.method === "session.switchBranch").map((c) => c.params);
     await open();
+    expect(screen.getByText(/Only some matches/)).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "main" })).toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: /^lane/ }));
     expect(asked()).toEqual([]);
@@ -723,6 +799,20 @@ describe("the composer entry", () => {
     await act(() => settle());
     expect(asked()).toEqual([{ id: "code-1", branch: "fix-tabs" }, { id: "code-1", branch: "new-one", create: true }]);
     expect(screen.getByText("An agent works in that folder.")).toBeTruthy();
+  });
+
+  test("a folder on a commit alone: the pill says so, and its menu makes a branch from here", async () => {
+    const { core } = await mount({ ...CODING, branch: undefined, repository: "acme/moss" } as SessionView, { calls: {
+      "session.context": () => null, "session.branches": () => ({ branches: [{ name: "main" }] }), "session.switchBranch": ({ branch }: { branch: string }) => ({ branch }),
+    } as never });
+    fireEvent.click(screen.getByRole("button", { name: "No branch" }));
+    await act(() => settle());
+    expect(screen.queryByRole("menuitem", { name: "Copy branch name" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Switch branch" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Find or name a branch" }), { target: { value: "keep-it" } });
+    fireEvent.click(screen.getByRole("menuitem", { name: "New branch keep-it" }));
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "session.switchBranch").map((c) => c.params)).toEqual([{ id: "code-1", branch: "keep-it", create: true }]);
   });
 
   describe("the slash menu", () => {
@@ -876,8 +966,10 @@ describe("the composer entry", () => {
       const { changed, sends } = await mount(WORKS, { calls: agent({ waiting }, {
         "session.takeBack": ({ seq }: { seq: number }) => { waiting.splice(waiting.findIndex((w) => w.seq === seq), 1); return { text: "same" }; },
       }) });
+      // A picture's own first bytes, then whose it is.
+      const shot = (name: string): Uint8Array<ArrayBuffer> => new Uint8Array([137, 80, 78, 71, ...new TextEncoder().encode(name)]);
       for (const name of ["one", "two"]) {
-        const files = [new File([name], name + ".txt"), new File([name], name + ".png", { type: "image/png" })];
+        const files = [new File([name], name + ".txt"), new File([shot(name)], name + ".png", { type: "image/png" })];
         fireEvent.paste(box(), { clipboardData: { files, getData: () => "" } });
         write("same");
         fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
@@ -896,8 +988,90 @@ describe("the composer entry", () => {
       expect([...document.querySelectorAll(".cl-composer__attachment")].map((e) => e.getAttribute("title"))).toEqual(["two.txt", "two.png"]);
       fireEvent.keyDown(box(), { key: "Enter" });
       await act(() => settle());
-      expect(sends[2]?.message).toMatchObject({ files: [{ name: "two.txt" }], images: [{ data: new TextEncoder().encode("two") }] });
+      expect(sends[2]?.message).toMatchObject({ files: [{ name: "two.txt" }], images: [{ data: shot("two") }] });
       expect(waiting.map((w) => w.seq)).toEqual([7, 10]);
+    });
+
+    /** Three that wait; the engine's answers wait for `answer`. */
+    const three = async (o: { refuse?: true } = {}) => {
+      const asked: unknown[] = [];
+      let waiting = [7, 8, 9].map((seq) => ({ seq, text: `message ${seq}`, images: 0, files: 0 }));
+      let release: (() => void)[] = [];
+      const go = (name: string) => async (p: unknown) => {
+        const seq = (p as { seq: number }).seq;
+        asked.push([name, seq]);
+        await new Promise<void>((done) => { release.push(done); });
+        if (o.refuse) throw new Error("not now");
+        waiting = waiting.filter((w) => w.seq !== seq);
+        return { text: "" };
+      };
+      await mount(WORKS, { calls: { ...agent({}), "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting }), "session.takeBack": go("back"), "session.sendWaiting": go("send") } as Parameters<typeof fakeCore>[0] });
+      const button = (n: number, name: string) => within(screen.getByText(`message ${n}`).closest("li")!).getByRole("button", { name });
+      const rows = () => screen.queryAllByRole("listitem").map((r) => `${r.textContent}${r.hasAttribute("data-done") ? " (over)" : ""}`);
+      return { asked, button, rows, answer: () => act(async () => { for (const f of release) f(); release = []; await settle(); }) };
+    };
+
+    for (const [name, what] of [["Take back", "back"], ["Send it in after the next step", "send"]] as const) {
+      test(`${name} pressed with the pointer: its row keeps its place, greyed, until the pointer has left the list, and a second press does nothing`, async () => {
+        const w = await three();
+        const at = w.button(8, name);
+        fireEvent.click(at, { detail: 1 });
+        fireEvent.click(at, { detail: 2 });
+        expect(w.rows()).toEqual(["message 7", "message 8 (over)", "message 9"]);
+        await w.answer();
+        fireEvent.click(at, { detail: 1 });
+        fireEvent.pointerMove(w.button(9, name));
+        await act(() => settle());
+        expect([w.rows(), w.asked]).toEqual([["message 7", "message 8 (over)", "message 9"], [[what, 8]]]);
+        fireEvent.pointerMove(box());
+        await act(() => settle());
+        expect(w.rows()).toEqual(["message 7", "message 9"]);
+        // The last ones too: the list stands until then, though nothing waits any more.
+        for (const n of [7, 9]) { fireEvent.click(w.button(n, name), { detail: 1 }); await w.answer(); }
+        expect(w.rows()).toEqual(["message 7 (over)", "message 9 (over)"]);
+        fireEvent.pointerMove(box());
+        await act(() => settle());
+        expect(w.rows()).toEqual([]);
+      });
+
+      test(`${name} pressed with a key: the focus goes to the next row's same button once it is done and the key is up, and a held key presses once`, async () => {
+        const w = await three();
+        const first = w.button(7, name);
+        first.focus();
+        fireEvent.keyDown(first, { key: "Enter" });
+        fireEvent.click(first);
+        await w.answer();
+        // Done, and the key still down: its repeats press the same greyed row.
+        fireEvent.keyDown(first, { key: "Enter", repeat: true });
+        fireEvent.click(first);
+        await act(() => settle());
+        expect([document.activeElement === first, w.rows(), w.asked]).toEqual([true, ["message 7 (over)", "message 8", "message 9"], [[what, 7]]]);
+        fireEvent.keyUp(first, { key: "Enter" });
+        await act(() => settle());
+        expect([document.activeElement === w.button(8, name), w.rows()]).toEqual([true, ["message 8", "message 9"]]);
+        // Up before the engine has answered: it waits for that.
+        const second = w.button(8, name);
+        fireEvent.keyDown(second, { key: " " });
+        fireEvent.keyUp(second, { key: " " });
+        fireEvent.click(second);
+        await act(() => settle());
+        expect([document.activeElement === second, w.rows()]).toEqual([true, ["message 8 (over)", "message 9"]]);
+        await w.answer();
+        expect([document.activeElement === w.button(9, name), w.rows()]).toEqual([true, ["message 9"]]);
+        fireEvent.click(w.button(9, name));
+        await w.answer();
+        expect([document.activeElement === box(), w.rows()]).toEqual([true, []]);
+      });
+    }
+
+    test("a refused one can be pressed again", async () => {
+      const w = await three({ refuse: true });
+      fireEvent.click(w.button(8, "Take back"), { detail: 1 });
+      await w.answer();
+      expect(w.rows()).toEqual(["message 7", "message 8", "message 9"]);
+      fireEvent.click(w.button(8, "Take back"), { detail: 1 });
+      expect(w.asked).toEqual([["back", 8], ["back", 8]]);
+      await w.answer();
     });
 
     test("one the agent has meanwhile: said, and the row goes", async () => {
@@ -999,6 +1173,14 @@ describe("the composer entry", () => {
       expect(did.at(-1)).toEqual({ id: "code-1", folder: "t-code2" });
       expect(screen.getByRole("status").textContent).toContain("code is part of this session from its next message on.");
       expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    test("the folder menu says when only a page of a large folder was loaded", async () => {
+      const folders = Array.from({ length: 200 }, (_, i) => ({ token: `f${i}`, name: `Folder ${i}` }));
+      await mount({ ...CODING, computer: "Laptop" }, { commands: [], computers: [STUDIO, { ...STUDIO, name: "Laptop", device: "dev-laptop", link: "lan" }] as never, calls: calls({ folders: [] }, { "agent.folders": () => ({ home: true, folders, more: true }) }) });
+      await type("/add-dir");
+      await tick(() => { fireEvent.keyDown(document.querySelector("textarea")!, { key: "Enter" }); });
+      expect(screen.getByText(/Only some folders were loaded/)).toBeTruthy();
     });
 
     test("memory opens the coding agent's page, for MOSS's own agent alone", async () => {
@@ -1341,6 +1523,48 @@ describe("the composer entry", () => {
       expect(sends).toEqual([]);
     });
 
+    test("words after a command that takes none stay in the box; rename with no name keeps its line and says what it needs", async () => {
+      const did: unknown[] = [];
+      const note = (m: string) => (p: unknown) => { did.push([m, p]); return { ok: true }; };
+      await mount(CODING, { commands: [], calls: calls({}, { "session.organize": note("organize"), "session.startOver": note("startOver") }) });
+      const box = () => (screen.queryByRole("combobox") ?? document.querySelector("textarea")) as HTMLTextAreaElement;
+      await type("/clear このメモは残してください");
+      await enter();
+      expect([did.map((d) => (d as unknown[])[0]), box().value]).toEqual([["startOver"], "このメモは残してください"]);
+      await type("/rename");
+      await enter();
+      expect([did.length, box().value]).toEqual([1, "/rename "]);
+      expect(screen.getByText("Write the new name after /rename.")).toBeTruthy();
+      await type("/rename " + "a".repeat(199) + "🎉");
+      await enter();
+      expect(did).toHaveLength(1);
+      expect(box().value).toBe("/rename " + "a".repeat(199) + "🎉");
+      expect(screen.getByText(/limit is 200 characters/)).toBeTruthy();
+    });
+
+    test("every command given words it doesn't take, in Japanese, sends nothing and loses none of them", async () => {
+      const ok = () => ({ ok: true });
+      const { sends } = await mount({ ...CODING, model: "openai/gpt-6", effort: "high", backend: "moss-code" }, {
+        commands: [], onOpenMemory: () => undefined, onOpenPlugins: () => undefined, models: [{ id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI", efforts: ["low", "high"] }],
+        calls: calls({ compacts: true, style: { now: "Default", list: [{ name: "Default" }, { name: "Short" }] }, folders: [] }, { "session.compact": ok, "session.startOver": ok, "session.export": ok, "session.organize": ok, "session.addFolder": ok,
+          "session.points": () => ({ git: true, points: [{ id: "p1", at: 1, text: "before" }] }) }),
+      });
+      const box = () => (screen.queryByRole("combobox") ?? document.querySelector("textarea")) as HTMLTextAreaElement;
+      const tried: string[] = [], lost: string[] = [];
+      for (const name of ["model", "permissions", "environment", "plugins", "effort", "plan", "context", "mcp", "compact", "output-style", "rewind", "add-dir", "memory", "clear", "copy", "export", "help"]) {
+        for (const line of [`/${name} これは違う`, `/${name}`]) {
+          await type("");
+          await type(line);
+          if (screen.queryAllByRole("option").length === 0 && line === `/${name}`) continue;
+          tried.push(line);
+          if (screen.queryByRole("combobox") !== null) await enter();
+          if (line !== `/${name}` && !box().value.includes("これは違う")) lost.push(name);
+        }
+      }
+      expect(tried.length).toBeGreaterThan(20);
+      expect([lost, sends]).toEqual([[], []]);
+    });
+
     test("rename and export act on the session", async () => {
       const did: unknown[] = [];
       const note = (m: string) => (p: unknown) => { did.push([m, p]); return { ok: true }; };
@@ -1351,6 +1575,22 @@ describe("the composer entry", () => {
       await enter();
       expect(did).toEqual([["organize", { id: "code-1", edit: { title: "The big one" } }], ["export", { id: "code-1" }]]);
     });
+  });
+
+  test("copy looks past full pages in a 50,000-event chat and reports a bounded search honestly", async () => {
+    let pages = 0;
+    const read = async ({ before = 50_000, limit }: { before?: number; limit: number }) => {
+      pages++;
+      return { hasMore: before > limit, events: Array.from({ length: limit }, (_, i) => {
+        const seq = before - limit + i;
+        return seq === 49_399 ? { seq, type: "assistant_message", text: "Last answer" } : { seq, type: "tool_call" };
+      }) };
+    };
+    expect(await readLastAnswer(read)).toBe("Last answer");
+    expect(pages).toBe(4);
+    pages = 0;
+    await expect(readLastAnswer(p => read({ ...p, before: p.before ?? 40_000 }))).rejects.toThrow(/whole conversation/);
+    expect(pages).toBe(10);
   });
 
   test("the last answer is the newest thing the agent said", () => {
@@ -1521,6 +1761,48 @@ describe("the composer entry", () => {
       await act(() => settle());
       expect((sends[0]!.message as { images: { data: Uint8Array }[]; files: unknown[] }).images.map((i) => [...i.data])).toEqual([[8]]);
       expect((sends[0]!.message as { files: unknown[] }).files).toHaveLength(1);
+    });
+
+    test("a picture too large to go as one goes to a coding session as a file, said in a line", async () => {
+      expect(MAX_PICTURE_BYTES).toBe(6_094_848); // the protocol's STAGE_IMAGE_MAX_BYTES
+      const { sends } = await mount(coding());
+      const big = png("scan.png");
+      Object.defineProperty(big, "size", { value: MAX_PICTURE_BYTES + 1 });
+      await paste(big);
+      expect(screen.getByRole("alert").textContent).toBe("scan.png is too large to go as a picture, so it goes as a file.");
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "read this" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect(sends.map((s) => s.message)).toEqual([{ text: "read this", files: [{ name: "scan.png", data: new Uint8Array([137, 80, 78, 71]) }] }]);
+    });
+
+    test("a HEIC or a text named like a picture goes to a coding session as a file, not as a picture the engine refuses", async () => {
+      const { sends } = await mount(coding());
+      const heic = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 104, 101, 105, 99]);
+      await paste(new File([heic], "IMG_1.jpg", { type: "image/jpeg" }), new File(["words"], "note.png", { type: "image/png" }), png());
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "read these" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      const sent = sends[0]!.message as { files: { name: string }[]; images: unknown[] };
+      expect([sent.files.map((f) => f.name), sent.images.length]).toEqual([["IMG_1.jpg", "note.png"], 1]);
+    });
+
+    test("a picture that proves to be a file is a ninth file beside eight, and is said", async () => {
+      await mount(coding());
+      await paste(...Array.from({ length: 8 }, (_, i) => file(`${i}.txt`)));
+      await paste(new File(["words"], "note.png", { type: "image/png" }));
+      expect(document.querySelectorAll(".cl-composer__attachment")).toHaveLength(8);
+      expect(screen.getByRole("alert").textContent).toContain("8 files");
+    });
+
+    test("elsewhere a picture too large to go as one is refused in a line", async () => {
+      await mount();
+      const big = png("scan.png");
+      Object.defineProperty(big, "size", { value: MAX_PICTURE_BYTES + 1 });
+      fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { files: [big], types: ["Files"], getData: () => "" } });
+      await act(() => settle());
+      expect(screen.getByRole("alert").textContent).toBe("A picture over 5.8 MB wasn't attached.");
+      expect(document.querySelector(".cl-composer__attachment")).toBeNull();
     });
 
     test("a ninth file, one over 20 MB, an empty one and a folder are each refused in a line", async () => {
@@ -1766,6 +2048,16 @@ describe("what stood in the box when the window closed", () => {
     expect(sends).toMatchObject([{ message: { text: "Read this", files: [{ name: "notes.txt" }] } }]);
   });
 
+  test("a picture too large to go as one stands as a file again, and goes as one", async () => {
+    const data = new Uint8Array(MAX_PICTURE_BYTES + 1);
+    const { stands } = store({ s_code: { words: "read this", files: 1 } }, { s_code: [{ id: "f1", file: { name: "scan.png", data } }] });
+    const { sends } = await mount(CODE, { stands });
+    expect(await screen.findByText("scan.png")).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })); await settle(); });
+    const sent = sends[0]!.message as { files?: { name: string }[]; images?: unknown[] };
+    expect([sent.files?.map((f) => f.name), sent.images]).toEqual([["scan.png"], undefined]);
+  });
+
   test("sent, nothing is kept of it", async () => {
     const { stands, told } = store({ s_code: { words: "go on", files: 0 } });
     const { sends } = await mount(CODE, { stands });
@@ -1773,6 +2065,47 @@ describe("what stood in the box when the window closed", () => {
     expect(sends.length).toBe(1);
     await later();
     expect(told.at(-1)).toEqual({ box: "s_code", words: "", files: [] });
+  });
+
+  test("a replacement file in another window comes back with the unchanged words", async () => {
+    const boxes = { s_code: { words: "Read this", files: 1, fileIds: ["a"] } };
+    const file = (id: string) => ({ id, file: { name: id + ".csv", data: new Uint8Array([97]) } });
+    const files = { s_code: [file("a")] };
+    const { stands, told } = store(boxes, files);
+    await mount(CODE, { stands });
+    await later();
+    expect(told.at(-1)?.files).toEqual(["a"]);
+    cleanup();
+    files.s_code = [file("b")];
+    boxes.s_code.fileIds = ["b"];
+    told.length = 0;
+    const { sends } = await mount(CODE, { stands });
+    await later();
+    expect(screen.queryByText("a.csv")).toBeNull();
+    expect(screen.getByText("b.csv")).toBeTruthy();
+    expect(told.map((k) => k.files)).toEqual([["b"]]);
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await later();
+    expect(sends).toMatchObject([{ message: { text: "Read this", files: [{ name: "b.csv" }] } }]);
+  });
+
+  test("written on or sent in another window, this window shows that, not the words it had", async () => {
+    const boxes: Record<string, { words: string; files: number }> = {};
+    const { stands } = store(boxes);
+    const app = { ...stands, keep: (w: unknown) => { const k = w as Kept; if ("box" in k) boxes[k.box] = { words: k.words, files: k.files.length }; } };
+    await mount(CODE, { stands: app });
+    fireEvent.change(box(), { target: { value: "first half" } });
+    await later();
+    cleanup(); // the session goes to a window of its own, where more is written
+    boxes.s_code = { words: "first half, and the second", files: 0 };
+    await mount(CODE, { stands: app });
+    await later();
+    expect([box().value, boxes.s_code!.words]).toEqual(["first half, and the second", "first half, and the second"]);
+    cleanup(); // and there it is sent
+    delete boxes.s_code;
+    await mount(CODE, { stands: app });
+    expect(box().value).toBe("");
+    await later();
   });
 
   test("a private chat's words are told to nobody", async () => {

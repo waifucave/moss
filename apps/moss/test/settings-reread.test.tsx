@@ -10,6 +10,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, fireEvent, render } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
+const { workPort } = await import("../src/window/bridge");
 const { SidePanel } = await import("../src/window/panel/SidePanel");
 const { MossEngine } = await import("../src/main/engine");
 const { SealedFrames } = await import("../src/main/sealed");
@@ -96,6 +97,11 @@ test("one refused notification change leaves the other saved switches alone", as
   r.unmount();
 });
 
+test("a bridge's fallback for unknown calls is not a screen subscription", () => {
+  bridge({});
+  expect(workPort()).toBeUndefined();
+});
+
 test("a routine paused from a chat shows paused in the open side panel", async () => {
   let paused = false;
   bridge({ pictures: async () => [], routines: async () => ({ rows: [{ id: "r_morning", name: "Morning", schedule: "0 9 * * *", state: paused ? "paused" : "active", ...(paused ? { paused: true } : {}) }], away: [] }) });
@@ -110,5 +116,26 @@ test("a routine paused from a chat shows paused in the open side panel", async (
   r.rerender(panel(1));
   await settle();
   expect(r.container.querySelector("[data-routine=r_morning]")!.outerHTML).not.toBe(before);
+  r.unmount();
+});
+
+test("the menu bar's shortcut is kept with Save, however long its list stood open; one that isn't kept says so", async () => {
+  const sent: unknown[] = [];
+  let now = { enabled: true, shortcut: "Command+Option+Shift+M", tip: true }, takes = true;
+  bridge({ ...SETTINGS, menuPreferences: async (change?: { enabled: boolean; shortcut: string }) => { if (change) { sent.push(change); if (takes) now = { ...now, ...change }; } return now; } });
+  const r = render(h(SettingsPage, { bots: [], section: "menu-bar", settingsRev: 1 }));
+  await settle();
+  const list = r.container.querySelector<HTMLSelectElement>("select[aria-label=Shortcut]")!;
+  const save = () => [...r.container.querySelectorAll("button")].find((b) => b.textContent === "Save");
+  fireEvent.change(list, { target: { value: "Command+Option+Shift+K" } });
+  expect(sent).toEqual([]);
+  fireEvent.click(save()!);
+  await settle();
+  expect(sent).toEqual([{ enabled: true, shortcut: "Command+Option+Shift+K" }]);
+  expect([list.value, save(), r.container.querySelector("[role=alert]")]).toEqual(["Command+Option+Shift+K", undefined, null]);
+  takes = false;
+  fireEvent.click(r.container.querySelector('[role=switch][aria-label="Show bot in menu bar"]')!);
+  await settle();
+  expect(r.container.querySelector("[role=alert]")?.textContent).toBe("The setting wasn't saved.");
   r.unmount();
 });

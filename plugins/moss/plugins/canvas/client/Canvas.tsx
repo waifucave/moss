@@ -428,7 +428,7 @@ export function Canvas(p: CanvasProps) {
   });
 
   return (
-    <section className="cv" aria-label={S.canvas} data-hidden={hidden || undefined} style={{ "--cv-bar-inset": `${inset}px` } as CSSProperties} onKeyDown={(e) => { if (e.key === "Escape") { setOpen(undefined); setPanel(undefined); } }}>
+    <section className="cv" aria-label={S.canvas} data-hidden={hidden || undefined} style={{ "--cv-bar-inset": `${inset}px` } as CSSProperties} onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229) { setOpen(undefined); setPanel(undefined); } }}>
       <div className="cv-stage">
       {panel !== undefined && (
         <NewSessionPanel

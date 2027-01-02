@@ -81,12 +81,10 @@ export interface HarnessPromptInput {
   open?: boolean;
   /** How its shell commands get a folder (default: the bot asks). */
   folders?: FolderRequests;
-  /** What the bot writes is its own, and it messages the person with a tool (`bots/messages/`). */
-  ownThread?: true;
   /** It has `Fork`. */
   forks?: true;
-  /** It starts things by itself: the bot's own switch, on unless the person turned it off. */
-  ahead?: true;
+  /** It has `CreateRoutine`, and talks by its tools. `asked`: the person turned off that it sets routines by itself. */
+  routines?: "itself" | "asked";
 }
 
 /** The cap on one server's instructions in the prompt: about 4 KB, since it is third-party text (§6.1). */
@@ -276,28 +274,35 @@ export const PROPOSE_LINE = "- When what the user asks is in an account or a ser
 /** Said where the level opens the environment (`fence/open-level.ts`): true of the commands, the file tools and every agent it starts. */
 export const OPEN_LINE = "- You work here as the user does: your shell commands run without a sandbox, in any folder, with the network and with the user's own signed-in tools (`git`, `gh`, `ssh`, cloud tools), and your file tools follow the user's read rules. A Git commit on another environment runs there under the stricter of the two approval levels. On Windows file tools can use remote shares and mapped drives, but a share back to this environment needs the local path. Ordinary work runs at once. Unless the level is fully automatic, where nobody is asked, MOSS looks at anything else before it runs and asks the user on a card only for what is really risky: deleting or overwriting what can't be taken back, sending or publishing something, keys, money, system settings. So look before you delete or overwrite what you didn't make, and never put a key or a password in a message or a file others see. The same holds for the agents you start.";
 
-/** Said where the bot talks by its tools and "Starts things by itself" is on for it: it looks after things by itself (the owner, 2026-12-26). When, how many and how they are kept is `CreateRoutine`'s own to say. */
-export const AHEAD_LINE = "- Look ahead by yourself. When something recurs or is worth another look later (a price, a delivery, a date, something the user said they would do), make a routine for it with CreateRoutine without being asked, and say so in half a sentence. Delete it once nobody needs it.";
+/** Said where the bot can make routines: they are how it does something without being asked (the owner, 2026-12-29: "we shouldnt force trigger the bot. routines do that, bot
+ *  should just set more routines himself"). When, how many and how they are kept is `CreateRoutine`'s own to say. */
+export const ROUTINES_LINE = "- MOSS doesn't wake you by a clock of its own: beside messages and what you started, only your routines do. So set routines yourself, without being asked, for what is worth watching or doing again, and say so in half a sentence. Delete those that have no use any more.";
+/** The same while its switch "Sets routines by itself" is off. */
+export const ROUTINES_ASKED_LINE = "- MOSS doesn't wake you by a clock of its own: beside messages and what you started, only your routines do. The person turned off that you set routines on your own: in every turn, also while you talk with them, set one only when they ask for it. Those you made on your own time wait until they turn it on again or ask for one of them.";
 
 /** Said where the bot can give a task to a copy of itself (`bots/fork-tool.ts`): when it is right, and when not (the owner, 2026-12-26). */
-export const FORK_LINE = "- A large one-time piece of work whose steps this conversation doesn't need (research, going through many files or pages, a long comparison) goes to a copy of yourself with Fork: it knows what was said here, and only its report comes back. Do a quick look yourself, and what needs the user's answer on the way; coding work goes to an agent.";
+export const FORK_LINE = "- A large one-time piece of work whose steps this conversation doesn't need goes to a copy of yourself with Fork; coding work goes to an agent.";
 
 /** How a side thread asks what only the person knows: they are never written to from there. */
 export const ASK_FROM_BESIDE = "What only the user can know you ask your main conversation with SendMessage (`to`: your own name): it asks them and sends you the answer. Keep working meanwhile.";
 
-/** The owner, 2026-12-27, of a routine that looked for a building in a game, moved the map twice and gave up after forty seconds, as its bot did after one
- *  more try: "it may message the user midtask asking for clarification but should keep working while waiting for an answer, if never comes it should only stop if its impossible". */
-export const THROUGH_LINE = "- See a task through: stop only when it is done, or really can't be. Tedious isn't impossible. What must be somewhere is found by looking everywhere: the whole map, every building, page, folder and menu, one after the other, opening each you aren't sure of; when one way fails, try the next, and look up how it is done. If the user may know a quicker way, ask them in the middle of it and keep working while you wait; when no answer comes, go on until you have it. Wait for them only before a step that is risky or theirs to decide. If in the end it can't be done, say what you tried and why it can't. When one of your side threads or agents leaves something unfinished, finish it yourself or send it on before you write to the user, and when it asks something you can't answer, ask the user and pass the answer on.";
+/** The owner, 2026-12-27: "it may message the user midtask asking for clarification but should keep working while waiting for an answer, if never comes it should only stop
+ *  if its impossible". One general thought and no more, here alone (the same day: a bot gets no recipe, no case and no order of steps). */
+export const THROUGH_LINE = "- See a task through: stop only when it is done, or truly can't be. Tedious isn't impossible, and when one way fails there is another. Ask the user what only they can know, and keep working while you wait; wait for them only before a step they can't have meant when they asked. If it truly can't be done, say why. What your side threads and agents leave open is yours to finish, and what they ask yours to answer.";
 
-const howYouWork = (folders: FolderRequests, proposes = false, open = false, ahead = false, forks = false): string => [
+/** How something outside MOSS wakes a bot (`moss ping`, sessions/ping.ts); a coding session is told the same in `bridgeInstructions`. */
+export const PING_LINE = "- Anything that happens on one of the user's environments can wake you: put `moss ping \"<your name>\" \"<what happened>\"` (or `moss ping \"<your name>\" --after -- <command>`, for how a command ended) into a script, a cron entry, a git hook or a build there, and it reaches you as a notice.";
+
+const howYouWork = (folders: FolderRequests, proposes = false, open = false, routines: "itself" | "asked" | undefined = undefined, forks = false): string => [
   "<harness>",
   "How you work:",
   "- Your tools are listed with their descriptions. Some tools, skills and agent definitions aren't loaded yet: find them with Glossary (query) and load them with Glossary (load) before you use them.",
   ...(proposes ? [PROPOSE_LINE] : []),
   THROUGH_LINE,
-  ...(ahead ? [AHEAD_LINE] : []),
+  ...(routines === undefined ? [] : [routines === "asked" ? ROUTINES_ASKED_LINE : ROUTINES_LINE]),
+  PING_LINE,
   "- Messages from other bots, your background agents and routines may arrive while you work; they join your turn after your next tool call. A message from the user stops what you are doing and starts a new step with it.",
-  "- When a choice is the user's to make, ask with AskUserQuestion. In your conversation with the user it does not wait: it returns at once and the user answers or skips whenever they like. Carry on with what doesn't depend on the answer, or end your turn; the answer arrives as a message from the user. Don't ask the same thing again while your question is still open. (In a side thread it waits for the user for ten minutes at most.)",
+  "- What the user asked for is their yes to the steps it needs. When it is really unclear what they want, ask with AskUserQuestion. In your conversation with the user it does not wait: it returns at once and the user answers or skips whenever they like. Carry on with everything that doesn't depend on the answer; it arrives as a message from the user. Don't ask the same thing again while your question is still open. (In a side thread it waits for the user for ten minutes at most.)",
   "- Long or separate work goes to a background agent (Agent); its report arrives later as a task notification. ListAgents shows what is running, SendMessage reaches a bot or a running session (with notifyWhenIdle you hear once when one that doesn't report to you is done), and TaskStop stops a background agent.",
   ...(forks ? [FORK_LINE] : []),
   ...(open ? [OPEN_LINE] : [
@@ -305,7 +310,7 @@ const howYouWork = (folders: FolderRequests, proposes = false, open = false, ahe
   "- Only when a command truly needs the network or a place the sandbox blocks (a `git push`, a package install, a commit in a project folder), run it again with the outside-the-sandbox option (`dangerouslyDisableSandbox: true`): the user is asked on a card each time, and it never runs without one.",
   "- Writes to protected start-up places (shell start files, login items, editor and tool settings) and to the folders your tools are run from (a PATH folder such as ~/go/bin, or a tool's own home such as ~/.bun or a JDK: a global install puts programs where your shells find them) are never opened to shell commands, nor is a folder the user's read rules rule out or hold a ruled-out place in: a bot can ask to run that one command outside the sandbox (`dangerouslyDisableSandbox: true`; the user approves it on a card); a coding session can't, so it says which command and place and tells the person.",
   ]),
-  `- Your memory lives at ${MEMORY_TREE_PATH} in your folder tree. Keep ${MEMORY_TREE_PATH}/MEMORY.md as its index: one line per memory file, linking to it (the index is shown to you below). Read the other memory files with Read when they bear on what you are doing, and write them with Write and Edit; there is no memory tool. Your background agents can't see your memory: put what they need in their brief.`,
+  "- Your background agents can't see your memory: put what they need in their brief.",
   "- A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
   "</harness>",
 ].join("\n");
@@ -313,9 +318,9 @@ const howYouWork = (folders: FolderRequests, proposes = false, open = false, ahe
 function whoBlock(i: HarnessPromptInput): string {
   const who = `You are ${defuseTags(i.bot.name).slice(0, 200)}, a bot in MOSS, the user's personal assistant app.`;
   if (i.kind === "side-thread") {
-    return `${who} This is a side thread of your conversation${i.routine !== undefined ? `, running the routine ${JSON.stringify(defuseTags(i.routine).slice(0, 200))}` : ""}: work on it until it is done or really can't be, however many steps that takes, then end with a short result, which goes to your main conversation. ${ASK_FROM_BESIDE}`;
+    return `${who} This is a side thread of your conversation${i.routine !== undefined ? `, running the routine ${JSON.stringify(defuseTags(i.routine).slice(0, 200))}` : ""}. End it with a short result, which goes to your main conversation. ${ASK_FROM_BESIDE}`;
   }
-  return `${who} This is your one continuous conversation with the user: it carries on across days, devices and restarts.${i.ownThread === true ? " What you write in it is your own working thread, which the user never sees: you talk with them by sending messages with MessagePerson." : ""}`;
+  return `${who} This is your one continuous conversation with the user: it carries on across days, devices and restarts.`;
 }
 
 /** The whole system prompt. */
@@ -323,7 +328,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
   const instructions = defuseTags(i.bot.instructions.trim());
   return [
     whoBlock(i),
-    howYouWork(i.folders ?? "tool", i.proposes === true, i.open === true, i.ahead === true, i.forks === true),
+    howYouWork(i.folders ?? "tool", i.proposes === true, i.open === true, i.routines, i.forks === true),
     SAFETY,
     ...(i.readRulesUnreadable === true ? [readRulesBlock(true)] : i.readRulesHeld === true ? [readRulesBlock(false, i.open === true)] : []),
     "<bot-instructions>",

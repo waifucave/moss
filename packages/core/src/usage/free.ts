@@ -7,6 +7,10 @@ import { isLocalModel } from "../local-model/address";
 import { accountProviders } from "../runtime-sdk/account-use";
 import { isLocalServerProvider } from "../runtime-sdk/model-plugins/local-servers";
 
+/** A provider whose models come with a plan the person has (a sign-in, or a plan's own key), as the catalog marks it. */
+export const withAPlan = (catalog: WinterCatalog, provider: string | undefined): boolean =>
+  provider !== undefined && catalog.providers.find((p) => p.id === provider)?.pricingBasis === "subscription";
+
 /** The model MOSS runs itself; and of the providers marked free, a server on the person's own computer and one reached with their MOSS account. */
 export function costsNothing(catalog: WinterCatalog, provider: string | undefined): boolean {
   if (provider === undefined) return false;

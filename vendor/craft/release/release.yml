@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       targets:
-        description: "A comma list of web (or editor-web), darwin-arm64, windows-x64, linux-x64, linux-arm64"
+        description: "A comma list of web, darwin-arm64, windows-x64, linux-x64, linux-arm64, or one editor's of any (wordcraft-web, photocraft-linux-x64)"
         type: string
         default: "web,darwin-arm64,windows-x64,linux-x64,linux-arm64"
       checks:
@@ -43,7 +43,6 @@ env:
   RUST_TOOLCHAIN: 1.99.1
   CARGO_TERM_COLOR: never
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-  EDITOR_ID: gridcraft
   TRUNK_VERSION: 0.21.14
   CARGO_ABOUT_VERSION: 0.9.3
 
@@ -77,9 +76,10 @@ jobs:
             const asked = process.env.TARGETS.split(",").map((s) => s.trim()).filter(Boolean);
             const editors = Object.keys(require("./vendor/craft/pins.json").editors);
             const selected = editors.filter(id => asked.includes("web") || asked.includes(id + "-web"));
-            const unknown = asked.filter(t => t !== "web" && !Object.hasOwn(all, t) && !selected.some(id => t === id + "-web"));
+            const programs = editors.filter(id => require("./vendor/craft/pins.json").editors[id].program === true);
+            const cli = programs.flatMap(editor => Object.entries(all).map(([target, os]) => ({ editor, target, os }))).filter(({ editor, target }) => asked.includes(target) || asked.includes(editor + "-" + target));
+            const unknown = asked.filter(t => t !== "web" && !Object.hasOwn(all, t) && !selected.some(id => t === id + "-web") && !cli.some(p => t === p.editor + "-" + p.target));
             if (unknown.length) { console.error("unknown targets: " + unknown.join(", ")); process.exit(1); }
-            const cli = asked.filter((t) => t in all).map((target) => ({ target, os: all[target] }));
             const fs = require("node:fs");
             const omit = editors.filter(id => !selected.includes(id)).map(editor => ({ editor }));
             const tests = selected.filter(id => ["gridcraft", "wordcraft", "photocraft"].includes(id));
@@ -87,16 +87,12 @@ jobs:
             if (names.some(id => !tests.includes(id))) throw new Error("native tests need a selected editor with tests");
             const native = names.length ? [...new Set(names)] : tests;
             const outputs = { web: selected.length > 0, cli, omit, tests, native };
+            if (process.env.GITHUB_REF.startsWith("refs/tags/") && (omit.length || cli.length !== programs.length * Object.keys(all).length)) throw new Error("a tag builds every target");
             for (const [k,v] of Object.entries(outputs)) fs.appendFileSync(process.env.GITHUB_OUTPUT, k + "=" + JSON.stringify(v) + "\n");
             console.log({ selected, cli, tests, native });
           '
       - name: Every patch against its pinned SHA-256
         run: bun scripts/craft/prepare.ts verify
-      - name: A tag builds every target
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          set -euo pipefail
-          [ "${{ steps.targets.outputs.web }}" = true ] && [ '${{ steps.targets.outputs.omit }}' = '[]' ] && [ "$(echo '${{ steps.targets.outputs.cli }}' | grep -o target | wc -l)" = 4 ]
 
   checks:
     name: editor tests · ${{ matrix.editor }}
@@ -123,6 +119,14 @@ jobs:
           toolchain: ${{ env.EDITOR_ID == 'photocraft' && '1.100.0' || env.RUST_TOOLCHAIN }}
       - name: The pinned sources, patched
         run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
+      # As in craft-build, wait for the patched Cargo workspaces. Each job reads its own
+      # default-branch entry. Only dry runs on that branch save one. Tags build from scratch.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
+        with:
+          key: checks-${{ env.EDITOR_ID }}
+          workspaces: .craft-work/${{ env.EDITOR_ID }} -> target
+          save-if: ${{ github.ref_name == github.event.repository.default_branch }}
       - name: Native test libraries
         run: |
           sudo apt-get update -qq
@@ -148,6 +152,21 @@ jobs:
             wordcraft) test_case -p wordcraft-engine --lib moss_comment_authors ;;
             photocraft) test_case -p photocraft-io --features pdf-editable --lib moss_photo_current ;;
           esac
+      - name: Check the font used to draw each printed cell
+        if: matrix.editor == 'gridcraft'
+        shell: python
+        run: |
+          import os, subprocess, xml.etree.ElementTree as ET
+          pdf = os.path.join(os.environ["RUNNER_TEMP"], "cells.pdf")
+          xml = subprocess.check_output(["pdftohtml", "-xml", "-stdout", "-i", "-nomerge", "-fontfullname", pdf])
+          page = ET.fromstring(xml).find("page")
+          fonts = {f.get("id"): f.get("family") for f in page.findall("fontspec")}
+          # A list of embedded fonts alone cannot catch swapped faces or a missing glyph.
+          for cell, expected in [("First", "Carlito-Regular"), ("Second", "Inter-Regular"), ("ŉ", "Carlito-Regular")]:
+              actual = [fonts[t.get("font")] for t in page.findall("text") if "".join(t.itertext()).strip() == cell]
+              if actual != [expected]:
+                  raise SystemExit(f"{cell} expected {expected}, found {actual}")
+              print(cell, expected)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.editor == 'gridcraft'
         with:
@@ -189,6 +208,12 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: The pinned sources, patched
         run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
+        with:
+          key: web-${{ env.EDITOR_ID }}-${{ env.TRUNK_VERSION }}-${{ env.CARGO_ABOUT_VERSION }}
+          workspaces: .craft-work/${{ env.EDITOR_ID }} -> target
+          save-if: ${{ github.ref_name == github.event.repository.default_branch }}
       - name: Trunk
         if: ${{ !contains(fromJSON('["lightcraft", "filmcraft", "effectcraft"]'), env.EDITOR_ID) }}
         run: cargo install trunk --locked --version "$TRUNK_VERSION"
@@ -247,7 +272,7 @@ jobs:
         run: |
           set -euo pipefail
           npm install --prefix "$RUNNER_TEMP/pictures" --no-save playwright@1.63.0
-          "$RUNNER_TEMP/pictures/node_modules/.bin/playwright" install chromium
+          "$RUNNER_TEMP/pictures/node_modules/.bin/playwright" install --with-deps chromium
           node scripts/craft/editor-pictures.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: (inputs.checks || inputs.pictures) && contains(fromJSON(needs.prepare.outputs.tests), matrix.editor)
@@ -264,13 +289,15 @@ jobs:
           if-no-files-found: error
 
   cli:
-    name: cli ${{ matrix.target }}
+    name: cli ${{ matrix.target }} · ${{ matrix.editor }}
     needs: prepare
     if: needs.prepare.outputs.cli != '[]'
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.prepare.outputs.cli) }}
+    env:
+      EDITOR_ID: ${{ matrix.editor }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -287,33 +314,75 @@ jobs:
           bun-version-file: .bun-version
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          # Photo's source asks for the newer one.
+          toolchain: ${{ env.EDITOR_ID == 'photocraft' && '1.100.0' || env.RUST_TOOLCHAIN }}
       - name: The pinned sources, patched
         run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
+        with:
+          key: cli-${{ env.EDITOR_ID }}-${{ matrix.target }}-${{ env.CARGO_ABOUT_VERSION }}
+          workspaces: .craft-work/${{ env.EDITOR_ID }} -> target
+          save-if: ${{ github.ref_name == github.event.repository.default_branch }}
       - name: cargo-about
         run: cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
       - name: The command-line program
         working-directory: .craft-work/${{ env.EDITOR_ID }}
-        run: cargo build --release -p "$EDITOR_ID-cli"
-      - name: What MOSS ships of it
+        env:
+          # A shipped program carries no symbol table.
+          CARGO_PROFILE_RELEASE_STRIP: symbols
+        # Photo's draws on the processor alone: MOSS never asks it for the graphics card, and the renderer is a large part of it.
+        run: cargo build --release -p "$EDITOR_ID-cli" ${{ env.EDITOR_ID == 'photocraft' && '--no-default-features' || '' }}
+      - name: A refused Sheets write leaves both existing files alone
+        if: inputs.checks && matrix.editor == 'gridcraft'
+        working-directory: .craft-work/gridcraft
+        env:
+          # Git Bash on Windows would hand `// placeholder` over as `/ placeholder`, which is no comment.
+          MSYS2_ARG_CONV_EXCL: "*"
         run: |
           set -euo pipefail
-          out="$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
-          mkdir -p "$out"
-          exe=""; [ "${{ matrix.target }}" = windows-x64 ] && exe=".exe"
-          cp ".craft-work/$EDITOR_ID/target/release/$EDITOR_ID-cli$exe" "$out/"
-          for f in LICENSE-MIT LICENSE-APACHE NOTICE; do cp ".craft-work/$EDITOR_ID/$f" "$out/"; done
-          cp ".craft-work/$EDITOR_ID/crates/ui-egui/moss-fonts/OFL.txt" "$out/OFL-Carlito.txt"
-          cp ".craft-work/$EDITOR_ID/crates/ui-egui/moss-fonts/OFL-Inter.txt" "$out/OFL-inter.txt"
-          printf 'Based on GridCraft by the ArtCraft team.\nMOSS builds it from the pinned source with the changes listed in vendor/craft/README.md of github.com/waifucave/moss-craft.\n' > "$out/MOSS-NOTICE.txt"
-          printf 'Carlito and Inter are embedded under the SIL Open Font License 1.1 (OFL-Carlito.txt and OFL-inter.txt).\n' >> "$out/MOSS-NOTICE.txt"
-          ls -la "$out"
-          "$out/$EDITOR_ID-cli$exe" --help | head -5 || true
+          cli="$PWD/target/release/gridcraft-cli"
+          if [ "$RUNNER_OS" = Windows ]; then cli="$cli.exe"; fi
+          cd "$RUNNER_TEMP"
+          "$cli" run --cmd 'cell.set={"cell":"A1","input":"42"}' --out 台帳.xlsx
+          cp 台帳.xlsx original.xlsx
+          printf 'other write' > 台帳.xlsx.sctmp
+          if "$cli" run --cmd 'cell.set={"cell":"A1","input":"99"}' --out 台帳.xlsx; then exit 1; fi
+          cmp original.xlsx 台帳.xlsx
+          printf 'other write' | cmp - 台帳.xlsx.sctmp
+          for command in '   ' '# placeholder' '// placeholder'; do
+            if "$cli" run --in 台帳.xlsx --cmd "$command" --out next.xlsx 2>error.txt; then exit 1; fi
+            grep -F -- '--cmd needs a command' error.txt
+            test ! -e next.xlsx
+          done
+          printf '# heading\n\ncell.set={"cell":"A1","input":"73"}\n' > changes.txt
+          "$cli" run --in 台帳.xlsx --script changes.txt --out changed.xlsx
+          "$cli" cat changed.xlsx --range A1 --csv | grep -Fx 73
+          cmp original.xlsx 台帳.xlsx
+      - name: What MOSS ships of it
+        run: bun scripts/craft/stage-cli.ts --editor "$EDITOR_ID" --target "${{ matrix.target }}" --src ".craft-work/$EDITOR_ID" --out "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
+      # A page of a PDF (Sheets draws no other, Documents and Slides make them too): Poppler turns one into a picture.
+      - name: Poppler
+        if: matrix.editor != 'photocraft' && runner.os == 'Linux'
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends poppler-utils
+      # What a program draws then comes from its own faces, as on a computer that has none for the text.
+      - name: The runner's own fonts aside
+        if: runner.os == 'Linux'
+        run: sudo mv /usr/share/fonts "$RUNNER_TEMP/fonts-aside"
+      - name: It does what MOSS's bots ask of it
+        run: bun scripts/craft/program-check.ts --editor "$EDITOR_ID" --dir "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}" --pictures "$RUNNER_TEMP/program-pictures"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.target == 'linux-x64'
+        with:
+          name: pictures-program-${{ env.EDITOR_ID }}
+          path: ${{ runner.temp }}/program-pictures
+          retention-days: 7
+          if-no-files-found: error
       - name: Third-party notices (every crate compiled in; a licence not accepted fails the build)
         run: |
           set -euo pipefail
           cargo about generate --locked --fail -c vendor/craft/release/about.toml \
-            -m ".craft-work/$EDITOR_ID/apps/$EDITOR_ID-cli/Cargo.toml" -o "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}/NOTICE-THIRD-PARTY.txt" vendor/craft/release/about.hbs
+            ${{ env.EDITOR_ID == 'photocraft' && '--no-default-features' || '' }} -m ".craft-work/$EDITOR_ID/apps/$EDITOR_ID-cli/Cargo.toml" -o "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}/NOTICE-THIRD-PARTY.txt" vendor/craft/release/about.hbs
           grep -c '^== ' "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}/NOTICE-THIRD-PARTY.txt"
       - name: Names out
         run: bun scripts/craft/names.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"

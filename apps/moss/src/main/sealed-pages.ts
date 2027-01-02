@@ -1,4 +1,4 @@
-import { cardWord } from "../../../../packages/app-release/src/card-language";
+import { cardAsk, cardField, cardLeaves, cardRow, cardSentence, cardWord } from "../../../../packages/app-release/src/card-language";
 // MOSS's own copy of MOSS Code's sealed-pages.ts (apps/desktop/src/main/sealed-pages.ts), unchanged but for its own name in WINDOW_OVER_TEXTS.this: the sealed pages MOSS's window places
 // are the same core pages (spec §5.5); the spine's lane map gives MOSS its own copy so the two apps' lanes never meet.
 /** What a sealed frame's own page says. Each card's field and each button is a frame of its own from the app's sealed
@@ -16,7 +16,7 @@ import { cardWord } from "../../../../packages/app-release/src/card-language";
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "@waifucave/moss-plugin-sdk/scroll-bars";
-import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessBehindHtml, accessCardHtml, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
+import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessBehindHtml, accessCardHtml, accessShownHtml, QUESTION_BUTTON_ID, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, type UnlockField, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 import type { AnswerColours } from "./card-colours";
@@ -25,7 +25,7 @@ import { mainFieldNames, mainView, type CardSummary, type PreviewBlock } from ".
 /** What a sealed page says of a press, one word each: taken, or why not (the app logs it with the card's id). */
 /** How long a press waits for the visibility report it asks for (a new observer made at the press) before it is refused as not checked:
  *  FRESH_LIMIT_MS (below); the report itself takes about a frame. */
-/** A test build's switch (`MOSS_SMOKE_PIN_VISIBLE`, set by index.ts only in a test or acceptance build): the island button page's periodic verdict
+/** A test build's switch (`MOSS_SMOKE_PIN_VISIBLE`, set by index.ts only in a test or acceptance build): a card's button page's periodic verdict
  *  stays "visible" once seen, so a press reaches the fresh-report check and not the page's older gate. Off in every real build. */
 export const pinVisible = { on: false };
 
@@ -227,14 +227,14 @@ function valueHtml(escaped: string): string {
 }
 
 /** A text field's HTML: its lines in a block that scrolls inside the part's size, in the part's own typography. */
-export function fieldPage(input: { cardId: string; token: string; field: string; value: SealedValue; tokens?: Readonly<Record<string, TokenValue>> }): string {
-  const drawn = readableValue(input.value);
+export function fieldPage(input: { language?: string; /** The card's kind: whose words its question is in. */ kind?: string; cardId: string; token: string; field: string; value: SealedValue; tokens?: Readonly<Record<string, TokenValue>> }): string {
+  const drawn = readableValue(input.value), field = input.field, language = input.language, kind = input.kind;
   const body = drawn.type === "picture" ? pictureHtml(drawn) : ((value: SealedValue) => {
     const input = { value };
-    if (input.value.type === "text") return `<p class="text">${esc(sealedEscape(input.value.text))}</p>`;
+    if (input.value.type === "text") return `<p class="text">${esc(sealedEscape(cardField(field, input.value.text, kind, language)))}</p>`;
     if (input.value.type === "code") return `<pre class="code"><code>${esc(sealedEscape(input.value.code))}</code></pre>`;
-    if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(i))}</li>`).join("")}</ul>`;
-    return `<dl class="rows">${input.value.rows.map((r) => `<dt>${esc(sealedEscape(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
+    if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(cardField(field, i, kind, language)))}</li>`).join("")}</ul>`;
+    return `<dl class="rows">${input.value.rows.map((r, _, all) => `<dt>${esc(sealedEscape(cardRow(r, all, language).label))}</dt><dd>${valueHtml(sealedEscape(cardRow(r, all, language).value, r.name === true))}</dd>`).join("")}</dl>`;
   })(drawn);
   return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT);
 }
@@ -255,24 +255,27 @@ const SIZE_SCRIPT = `(() => {
 /** What the app says about a tool card in a line (`field:summary`) or a short preview (`field:preview`), composed from
  *  the card's own sealed fields (card-summary.ts) and drawn here, in the card's tokens, like any sealed field. */
 export function summaryFieldPage(input: { language?: string; cardId: string; token: string; field: "summary" | "preview" | "always"; summary?: CardSummary; always?: string; tokens?: Readonly<Record<string, TokenValue>> }): string {
-  const body = input.field === "always" ? alwaysHtml(input.always) : input.summary === undefined ? "" : input.field === "summary" ? `<p class="ask">${askHtml(input.summary)}</p>` : previewHtml(input.summary, input.language);
+  const body = input.field === "always" ? alwaysHtml(input.always, input.language) : input.summary === undefined ? "" : input.field === "summary" ? `<p class="ask">${askHtml(input.summary, input.language)}</p>` : previewHtml(input.summary, input.language);
   return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT);
 }
 
 /** "Alpha wants to edit ~/Downloads/story.md": the file is the path the core resolved, drawn whole (never only a name),
  *  and when the model asked for it under another name that is said beside it. Every word escaped. */
-export function askHtml(s: CardSummary): string {
+export function askHtml(s: CardSummary, language?: string): string {
   const e = (t: string) => esc(sealedEscape(t));
+  const translated = cardAsk(s, language, e);
+  if (translated !== undefined) return translated;
   if (s.ask !== undefined) return `${e(s.ask)}${s.note !== undefined ? ` <span class="note also">${e(s.note)}</span>` : ""}`;
   const many = s.count !== undefined && s.count > 1;
   const target = s.target === undefined ? "" : many ? ` ${s.count} files, the first <b class="target">${e(s.target)}</b>` : ` <b class="target">${e(s.target)}</b>`;
-  const asked = s.asked !== undefined ? ` <span class="note">(asked as ${e(s.asked)})</span>` : "";
+  const omitted = s.askedOmitted ? " " + esc(cardWord(s.askedOmitted === 1 ? "(1 more character)" : "({count} more characters)", language).replace("{count}", String(s.askedOmitted))) : "";
+  const asked = s.asked !== undefined ? ` <span class="note">(asked as ${e(s.asked)}${omitted})</span>` : "";
   return `<span class="by">${e(s.who)}</span> wants to ${e(s.verb)}${target}${asked}${s.note !== undefined ? ` <span class="note">${e(s.note)}</span>` : ""}`;
 }
 
 /** What "Always allow" would save, as the card's own line. */
-export function alwaysHtml(always: string | undefined): string {
-  return always === undefined ? "" : `<p class="always">${esc(sealedEscape(always))}</p>`;
+export function alwaysHtml(always: string | undefined, language?: string): string {
+  return always === undefined ? "" : `<p class="always">${esc(sealedEscape(cardSentence(always, language)))}</p>`;
 }
 
 /** A preview's block: a small diff with real line breaks, a command, the start of a file or a few rows. Where it leaves
@@ -281,7 +284,7 @@ export function previewHtml(s: CardSummary, language?: string): string {
   const p = s.preview;
   if (p === undefined) return "";
   const e = (t: string) => esc(sealedEscape(t));
-  const more = (n: number, what: string) => (n > 0 ? `<p class="more">… ${n} more ${what}${n === 1 ? "" : "s"}</p>` : "");
+  const more = (n: number, what: "removed line" | "added line" | "line" | "field") => (n > 0 ? `<p class="more">${cardWord(`… {n} more ${what}${n === 1 ? "" : "s"}`, language).replace("{n}", String(n))}</p>` : "");
   const shortened = s.shortened ? `<p class="more shortened">${esc(cardWord("Shortened here. Show everything to see all of it before you decide.", language))}</p>` : "";
   const block = ((): string => {
     switch (p.kind) {
@@ -291,8 +294,8 @@ export function previewHtml(s: CardSummary, language?: string): string {
           ...p.added.map((l) => `<div class="line add"><span class="sign">+</span><span class="text">${e(l)}</span></div>`),
         ].join("");
         const extra = more(p.hiddenRemoved, "removed line") + more(p.hiddenAdded, "added line");
-        const edits = p.edits !== undefined && p.edits > 1 ? `<p class="more">The first of ${p.edits} changes. ${p.edits - 1} more in everything below.</p>` : "";
-        return `<div class="diff" role="group" aria-label="The change">${lines || `<p class="more">${esc(cardWord("Nothing is replaced.", language))}</p>`}</div>${extra}${edits}`;
+        const edits = p.edits !== undefined && p.edits > 1 ? `<p class="more">${cardWord("The first of {n} changes. {more} more in everything below.", language).replace("{n}", String(p.edits)).replace("{more}", String(p.edits - 1))}</p>` : "";
+        return `<div class="diff" role="group" aria-label="${esc(cardWord("The change", language))}">${lines || `<p class="more">${esc(cardWord("Nothing is replaced.", language))}</p>`}</div>${extra}${edits}`;
       }
       case "lines": {
         const label = p.label !== undefined ? `<p class="label-line">${e(p.label)}</p>` : "";
@@ -301,7 +304,7 @@ export function previewHtml(s: CardSummary, language?: string): string {
       }
       case "rows": {
         const rows = p.rows.map((r) => `<div class="row"><span class="k">${e(r.label)}</span><span class="v">${valueHtml(sealedEscape(r.value))}</span></div>`).join("");
-        return `<div class="rowsblock">${rows}</div>${more(p.hidden, "more field")}`;
+        return `<div class="rowsblock">${rows}</div>${more(p.hidden, "field")}`;
       }
     }
   })();
@@ -350,7 +353,7 @@ export function buttonPage(input: { language?: string; cardId: string; token: st
     }
     if (freshWatch !== null) freshWatch(entries);
   }, { threshold: [0, 0.25, 0.5, 0.75, 1], trackVisibility: true, delay: 200 });
-  // A part that takes its card's frames away (the island folding a card back into its strip) leaves nothing showing: the
+  // A part that takes its card's frames away (a surface closing over it) leaves nothing showing: the
   // page says so as it goes, so the fallback's timer runs again.
   window.addEventListener("pagehide", () => { visible = false; try { b.visible?.(false); } catch (e) { /* going */ } });
   window.addEventListener("DOMContentLoaded", () => {
@@ -373,7 +376,7 @@ export function buttonPage(input: { language?: string; cardId: string; token: st
   const mark = () => { if (document.body === null) return; document.body.dataset.ready = isReady() ? "yes" : "no"; };
   const markTimer = setInterval(mark, 100);
   window.addEventListener("pagehide", () => clearInterval(markTimer));
-  // The window holding this page hid and showed again (the pill steps aside for the main window; the island folds): a hidden
+  // The window holding this page hid and showed again (the pill steps aside for the main window): a hidden
   // page's intersection callbacks don't run, so what it knew of itself is stale. It forgets being seen, tells the main
   // process, and on showing starts both waits over (the 400 ms open delay and the 500 ms visible) and looks again.
   document.addEventListener("visibilitychange", () => {
@@ -415,7 +418,7 @@ export function buttonPage(input: { language?: string; cardId: string; token: st
     // Nothing on the page changes before the fresh reading (a status line growing could move the button, and a button that moved is not
     // read as showing): the "…" and the answering mark come after it.
     // A refused answer says so on the card and the button answers again: never a "…" that stays.
-    const refused = (r) => { answering = false; document.body.dataset.answered = "no"; delete document.body.dataset.answering; const said = r !== null && typeof r === "object" && typeof r.covered === "string" ? (${JSON.stringify(WINDOW_OVER_TEXTS)}[r.covered] ?? ${JSON.stringify(WINDOW_OVER_TEXTS.ours)}) : r !== null && typeof r === "object" && r.again === true ? ${JSON.stringify(cardWord(PRESS_AGAIN_TEXT, input.language))} : r !== null && typeof r === "object" && r.key === "changed" ? ${JSON.stringify(KEY_CHANGED_TEXT)} : r !== null && typeof r === "object" && r.key === "fault" ? ${JSON.stringify(KEY_FAULT_TEXT)} : ${JSON.stringify(REFUSED_TEXT)}; if (state !== null) state.textContent = said; closest.title = said; };
+    const refused = (r) => { answering = false; document.body.dataset.answered = "no"; delete document.body.dataset.answering; const said = r !== null && typeof r === "object" && typeof r.covered === "string" ? (${JSON.stringify(overWords(input.language))}[r.covered] ?? ${JSON.stringify(WINDOW_OVER_TEXTS.ours)}) : r !== null && typeof r === "object" && r.again === true ? ${JSON.stringify(cardWord(PRESS_AGAIN_TEXT, input.language))} : r !== null && typeof r === "object" && r.key === "changed" ? ${JSON.stringify(cardWord(KEY_CHANGED_TEXT, input.language))} : r !== null && typeof r === "object" && r.key === "fault" ? ${JSON.stringify(cardWord(KEY_FAULT_TEXT, input.language))} : ${JSON.stringify(cardWord(REFUSED_TEXT, input.language))}; if (state !== null) state.textContent = said; closest.title = said; };
     // The press counts only if the report that follows it says the button shows uncovered: asked for now, not read from the last one.
     askFresh(closest, press).then((ok) => {
       if (!ok) {
@@ -438,6 +441,9 @@ export function buttonPage(input: { language?: string; cardId: string; token: st
   return page({ ...input, tokens: input.tokens }, body, input.kind === "approve" ? "seal-approve" : "seal-deny", true, script);
 }
 
+/** Whether a card's words name `who`, as a word of its own. */
+const saysName = (words: string, who: string): boolean => new RegExp(`(?<![\\p{L}\\p{N}._/-])${who.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_/-]|\\.[\\p{L}\\p{N}])`, "iu").test(words);
+
 /** The app's own fallback card (§5.5): the whole card in one page of the app's own, so a card the parts never placed
  *  stands before the user in 2 seconds or none. A tool call says in one line who wants to do what to what, a short
  *  preview of the change, and its buttons; the whole of what the card holds (every sealed field, verbatim) is one
@@ -447,6 +453,8 @@ export function buttonPage(input: { language?: string; cardId: string; token: st
  *  (S3's fix: a beat after shown, a trusted press in the button, and about the same visible-and-uncovered run). */
 export function ownCardPage(input: {
   language?: string;
+  /** The card's kind: whose words its question is in. */
+  kind?: string;
   cardId: string; token: string; origin: string; issuedAt: number; expiresAt: number | null;
   fields: Readonly<Record<string, unknown>>;
   tokens?: Readonly<Record<string, TokenValue>>;
@@ -454,7 +462,7 @@ export function ownCardPage(input: {
   /** A card that asks whether an app may be used (`accessCardOf`), and the app's own icon where the system gave one: a small card of its own. */
   access?: AccessCardSaid;
   /** The environment such a card asks the password of, on one with a field for it. */
-  unlock?: string;
+  unlock?: UnlockField;
   icon?: string;
   who?: { bot?: string; pluginId?: string };
   /** What the app says of a tool call in a line and a preview (card-summary.ts); absent for any other card. */
@@ -496,12 +504,12 @@ export function ownCardPage(input: {
     const value: SealedValue = drawn;
     const sealedNow = (text: string): string => sealedEscape(text);
     const body = value.type === "text"
-      ? `<p class="text">${esc(sealedNow(value.text))}</p>`
+      ? `<p class="text">${esc(sealedNow(cardField(name, value.text, input.kind, input.language)))}</p>`
       : value.type === "code"
-        ? `<pre class="code"><code>${esc(sealedNow(value.code))}</code></pre>`
+        ? `<pre class="code"><code>${esc(sealedNow(name === "host" ? cardLeaves(value.code, input.language) : value.code))}</code></pre>`
         : value.type === "list"
-          ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(i))}</li>`).join("")}</ul>`
-          : `<dl class="rows">${value.rows.map((r) => `<dt>${esc(sealedNow(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
+          ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(input.kind === "plugin-ok" ? cardSentence(i, input.language) : cardField(name, i, input.kind, input.language)))}</li>`).join("")}</ul>`
+          : `<dl class="rows">${value.rows.map((r, _, all) => `<dt>${esc(sealedNow(cardRow(r, all, input.language).label))}</dt><dd>${valueHtml(sealedEscape(cardRow(r, all, input.language).value, r.name === true))}</dd>`).join("")}</dl>`;
     return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(sealedEscape(cardWord(headingOf(name, value), input.language)))}</h3>${body}</section>`;
   };
   const bits = fields.map((name) => bit(name, at(name))).join("\n");
@@ -522,29 +530,26 @@ export function ownCardPage(input: {
   const pair = pairCardOf(input.fields);
   const label = (value: string) => pair ? value : `<span class="label">${value}</span>`;
   const buttons = ordered.map((o) => `<button type="button" class="seal-button"${several && isSecondaryApprove(offered, o.id) ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}"${o.remember === "always" ? ` data-remember="always"${input.always !== undefined ? ` title="${esc(sealedEscape(input.always))}"` : ""}` : ""}>${label(esc(sealedEscape(cardWord(labelOf(o.label), input.language))))}</button>`).join("\n");
-  // The card's own who: a plugin's own asking with its name, a bot's with its name, else the core's (the words are
-  // said by the core's own strings — the page's own type carries what its table holds). The page's own footer holds
-  // what a plugin's own strip would: the asking's own source (§5.5's `source` field rides the card's own table),
-  // and the expiry the card says (a turn the user didn't start: denied after, the app's own text).
-  // The asking's own who: the card's `source` field says so (a plugin with its id and source; a bot's own). A page's
-  // own footer carries it, in the core's own table's words.
+  // Whose asking it is (a plugin's id, a bot's name), where the card says neither in any other place: a row of its details. What it says already isn't said again.
   const source = input.fields.source as { type: "text"; text: string } | undefined;
   const who = typeof source?.text === "string" ? input.who?.bot ?? input.who?.pluginId : undefined;
-  const footnote = who === undefined ? "" : `<p class="who" data-who="${esc(input.who?.bot !== undefined ? "bot" : "plugin")}">${esc(sealedEscape(who))}</p>`;
+  const asker = who === undefined || saysName(JSON.stringify([input.fields, input.say ?? null]).replace(/\\[nrt]/g, " "), who) ? ""
+    : `<section class="field" data-name="who"><h3 class="fname">${esc(cardWord(input.who?.bot !== undefined ? "Bot" : "Id", input.language))}</h3><p>${esc(sealedEscape(who))}</p></section>\n`;
   const titleField = input.fields.title === undefined ? undefined : at("title");
   const title = titleField?.type === "text" ? titleField.text : undefined;
   const said = input.sentence === true ? textOfField(input.fields.what) : undefined;
-  const sub = (input.summary?.ask !== undefined ? [] : [title, input.computer ?? undefined]).filter((t): t is string => typeof t === "string" && t !== "").map((t) => esc(sealedEscape(t))).join(" · ");
+  const sub = (input.summary?.ask !== undefined ? [] : [title === undefined ? undefined : cardWord(title, input.language), input.computer ?? undefined]).filter((t): t is string => typeof t === "string" && t !== "").map((t) => esc(sealedEscape(t))).join(" · ");
   // In the message box and behind the bell: the short question, then the one sentence in the messages' own size.
   const say = input.say;
   const question = cardQuestion({ ...(say !== undefined ? { say } : {}), fields: input.fields });
-  const sentence = say?.line !== undefined ? esc(sealedEscape(say.line)) : input.summary !== undefined ? askHtml(input.summary)
-    : say?.ask !== undefined && say.ask !== question ? esc(sealedEscape(say.ask)) : said !== undefined ? esc(sealedEscape(said)) : undefined;
+  const questionWords = say?.title !== undefined ? cardSentence(question, input.language) : cardField("title", question, input.kind, input.language);
+  const sentence = say?.line !== undefined ? esc(sealedEscape(cardSentence(say.line, input.language, say.words !== undefined))) : input.summary !== undefined ? askHtml(input.summary, input.language)
+    : say?.ask !== undefined && say.ask !== question ? esc(sealedEscape(cardSentence(say.ask, input.language))) : said !== undefined ? esc(sealedEscape(cardSentence(said, input.language))) : undefined;
   const head = input.stands !== undefined
-    ? `${input.stands === "box" ? `<h1 class="ask">${esc(sealedEscape(cardWord(question, input.language)))}</h1>` : ""}${sentence !== undefined && sentence !== esc(sealedEscape(cardWord(question, input.language))) ? `<p class="line-said">${sentence}</p>` : ""}`
+    ? `${input.stands === "box" ? `<h1 class="ask">${esc(sealedEscape(questionWords))}</h1>` : ""}${sentence !== undefined && sentence !== esc(sealedEscape(questionWords)) ? `<p class="line-said">${sentence}</p>` : ""}`
     : input.summary !== undefined
-    ? `<p class="ask">${askHtml(input.summary)}</p>${sub === "" ? "" : `<p class="sub">${sub}</p>`}`
-    : `<p class="ask">${title !== undefined ? esc(sealedEscape(cardWord(title, input.language))) : esc(sealedEscape(input.say?.ask ?? cardWord("A request", input.language)))}</p>${said !== undefined ? `<p class="sub">${esc(sealedEscape(said))}</p>` : ""}${input.computer ? `<p class="sub">${esc(sealedEscape(input.computer))}</p>` : ""}`;
+    ? `<p class="ask">${askHtml(input.summary, input.language)}</p>${sub === "" ? "" : `<p class="sub">${sub}</p>`}`
+    : `<p class="ask">${title !== undefined ? esc(sealedEscape(cardField("title", title, input.kind, input.language))) : esc(sealedEscape(cardSentence(input.say?.ask ?? "A request", input.language)))}</p>${said !== undefined ? `<p class="sub">${esc(sealedEscape(cardSentence(said, input.language)))}</p>` : ""}${input.computer ? `<p class="sub">${esc(sealedEscape(input.computer))}</p>` : ""}`;
   // A summarised card keeps its fields behind one control. Any other card shows its title, the ONE thing it asks about
   // (`mainFieldNames`: the files, the link, the command, what it asks) and its buttons; every other field sits behind the
   // same control, and a main item that was cut for the first look is there whole. Its title and place are already in the
@@ -554,6 +559,8 @@ export function ownCardPage(input: {
   const mains = say?.acts !== undefined && input.stands !== undefined ? say.acts.filter((name) => present.has(name)) : input.summary !== undefined ? [] : [...mainFieldNames((name) => present.has(name)), ...unknown];
   // A command, a file or folder says what it is; any other open field keeps its heading (a `command` may be a model, or a bot's instructions).
   const saysItself = (name: string): boolean => (name === "command" || name === "paths") && ["Command", "Files", "Folder", "File"].includes(headingOf(name, at(name)));
+  // Keep the source in sight when the engine names it as part of the decision.
+  if (input.say?.acts?.includes("source") && present.has("source") && !mains.includes("source")) mains.unshift("source");
   const views = new Map(mains.map((name) => [name, unknown.includes(name) ? { value: at(name), cut: false } : mainView(name, at(name))] as const));
   const anyCut = [...views.values()].some((v) => v.cut);
   const behind = fields.filter((name) => !views.has(name) || views.get(name)!.cut);
@@ -567,19 +574,21 @@ export function ownCardPage(input: {
   const always = input.say?.always ?? input.always;
   const rest = input.stands === undefined ? [] : behind.filter((name) => !(name === "title" && (title === question || title === say?.ask || say?.line === undefined)) && !(name === "what" && say?.line === undefined && said !== undefined));
   const all = input.stands !== undefined
-    ? rest.length === 0 && always === undefined && say?.words === undefined ? "" : `<details class="all"${cutNow ? " open" : ""}><summary>${esc(cardWord(DETAILS_TEXT, input.language))}</summary><div class="all-of-it">
+    ? rest.length === 0 && always === undefined && say?.words === undefined && asker === "" ? "" : `<details class="all"${cutNow ? " open" : ""}><summary>${esc(cardWord(DETAILS_TEXT, input.language))}</summary><div class="all-of-it">
 ${rest.map((name) => bit(name, at(name))).join("\n")}
-${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}</p>` : ""}${alwaysHtml(always)}</div></details>`
+${asker}${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}</p>` : ""}${alwaysHtml(always, input.language)}</div></details>`
     : input.summary !== undefined
-    ? `<details class="all"><summary>${esc(cardWord("Show everything this approves", input.language))}</summary>\n${bits}\n</details>`
-    : !worthOpening ? "" : `<details class="all"><summary>${esc(cardWord("Show everything this approves", input.language))}</summary>\n${behind.map((name) => bit(name, at(name))).join("\n")}\n</details>`;
+    ? `<details class="all"><summary>${esc(cardWord("Show everything this approves", input.language))}</summary>\n${bits}\n${asker}</details>`
+    : !worthOpening && asker === "" ? "" : `<details class="all"><summary>${esc(cardWord("Show everything this approves", input.language))}</summary>\n${behind.map((name) => bit(name, at(name))).join("\n")}\n${asker}</details>`;
   const preview = input.summary !== undefined && !(input.stands !== undefined && say?.acts !== undefined) ? previewHtml(input.summary, input.language) : main;
   // A device's add card (the engine's own sentence and rows, `pairCardOf`): the four words large and numbered, one to a line, with the other
   // device's name and kind in view; nothing behind a control. Any other card keeps the page above.
-  const pairHtml = pair === undefined ? undefined : `<style>${PAIR_WORDS_CSS}</style>\n${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`;
+  const pairHtml = pair === undefined ? undefined : `<style>${PAIR_WORDS_CSS}</style>\n${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc, word: (t) => cardWord(t, input.language) })}`;
   const review = input.reviewable === true
     ? `<section class="review" data-review="idle"><div class="review-row"><button type="button" class="review-button">${esc(cardWord(REVIEW_BUTTON_TEXT, input.language))}</button><span class="review-note">${esc(cardWord(REVIEW_NOTE_TEXT, input.language))}</span></div><h3 class="review-head" hidden>${esc(cardWord(REVIEW_HEAD_TEXT, input.language))}</h3><pre class="review-report" role="status" aria-live="polite"></pre></section>`
     : "";
+  // In the message box and behind the bell the words scroll and the answers stay.
+  const pinned = input.stands !== undefined && pair === undefined;
   const where = input.stands === undefined ? "seal-own" : `seal-own stands-${input.stands}`;
   const look = `${input.stands !== undefined ? `<style>${STANDS_CSS}${input.stands === "bell" ? ".access-ask { display: none }" : ""}</style>` : ""}${input.answers !== undefined && pair === undefined ? `<style>${answersCss(input.answers)}</style>` : ""}`;
   const script = `(() => {
@@ -602,8 +611,8 @@ ${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}<
   // starts at nothing and every word wraps: it read 3082 px, and a frame only grows, so it stayed that tall): nothing is said until the frame has
   // a width, and it is said when it does (the observer fires as the body takes its width).
   let sized = false;
-  const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(${input.stands !== undefined ? `document.querySelector(".own").getBoundingClientRect().height` : `document.documentElement.scrollHeight`})); sized = true; } catch (e) { /* no window to tell */ } };
-  addEventListener("DOMContentLoaded", () => { new ResizeObserver(size).observe(${input.stands !== undefined ? `document.querySelector(".own")` : `document.body`}); size(); });
+  const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(${pinned ? `whole()` : input.stands !== undefined ? `document.querySelector(".own").getBoundingClientRect().height` : `document.documentElement.scrollHeight`})); sized = true; } catch (e) { /* no window to tell */ } };
+${pinned ? PINNED_SCRIPT : ""}  addEventListener("DOMContentLoaded", () => { ${pinned ? `const o = new ResizeObserver(size); for (const part of document.querySelectorAll(".own-all, .own-foot, .own:not(:has(> .own-read))")) o.observe(part);` : `new ResizeObserver(size).observe(${input.stands !== undefined ? `document.querySelector(".own")` : `document.body`});`} size(); });
   addEventListener("load", size);
   // The page's own "ready to answer" (body[data-ready]); a real press before it says to press again, never nothing.
   const isReady = () => pointerEntered && Date.now() - openedAt >= 1000;
@@ -670,7 +679,7 @@ ${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}<
       // A list that was cut is opened and read to its end first: what is approved is what was on screen.
       say("opening");
       const hint = document.querySelector(".state");
-      if (hint !== null) { hint.textContent = ${JSON.stringify(CHILDREN_UNREAD_TEXT)}; setTimeout(() => { if (hint.textContent === ${JSON.stringify(CHILDREN_UNREAD_TEXT)}) hint.textContent = ""; }, 4000); }
+      if (hint !== null) { hint.textContent = ${JSON.stringify(cardWord(CHILDREN_UNREAD_TEXT, input.language))}; setTimeout(() => { if (hint.textContent === ${JSON.stringify(cardWord(CHILDREN_UNREAD_TEXT, input.language))}) hint.textContent = ""; }, 4000); }
       return;
     }
     if (!isReady()) {
@@ -684,7 +693,7 @@ ${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}<
       return;
     }
     e.preventDefault();
-    const given = b2.dataset.kind === "approve" ? unlockGiven() : null;
+    const given = b2.dataset.kind === "approve" ? unlockGiven(b2.dataset.option) : null;
     if (given === undefined) return;
     say("received", press);
     // Exactly the boxes ticked on screen at the press go with an approve; a deny carries none.
@@ -693,7 +702,7 @@ ${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}<
     const state = document.querySelector(".state");
     if (state !== null) state.textContent = "…";
     // A refused answer says so on the card, and its buttons answer again.
-    const refused = (r) => { lockKids(false); document.body.dataset.answered = "no"; if (state !== null) state.textContent = typeof r?.say === "string" ? r.say : r !== null && typeof r === "object" && typeof r.covered === "string" ? (${JSON.stringify(WINDOW_OVER_TEXTS)}[r.covered] ?? ${JSON.stringify(WINDOW_OVER_TEXTS.ours)}) : r !== null && typeof r === "object" && r.again === true ? ${JSON.stringify(cardWord(PRESS_AGAIN_TEXT, input.language))} : r !== null && typeof r === "object" && r.key === "changed" ? ${JSON.stringify(KEY_CHANGED_TEXT)} : r !== null && typeof r === "object" && r.key === "fault" ? ${JSON.stringify(KEY_FAULT_TEXT)} : ${JSON.stringify(REFUSED_TEXT)}; };
+    const refused = (r) => { lockKids(false); document.body.dataset.answered = "no"; if (state !== null) state.textContent = typeof r?.say === "string" ? r.say : r !== null && typeof r === "object" && typeof r.covered === "string" ? (${JSON.stringify(overWords(input.language))}[r.covered] ?? ${JSON.stringify(WINDOW_OVER_TEXTS.ours)}) : r !== null && typeof r === "object" && r.again === true ? ${JSON.stringify(cardWord(PRESS_AGAIN_TEXT, input.language))} : r !== null && typeof r === "object" && r.key === "changed" ? ${JSON.stringify(cardWord(KEY_CHANGED_TEXT, input.language))} : r !== null && typeof r === "object" && r.key === "fault" ? ${JSON.stringify(cardWord(KEY_FAULT_TEXT, input.language))} : ${JSON.stringify(cardWord(REFUSED_TEXT, input.language))}; };
     // The same rule as a part's button: the press counts only if the report that follows it says the button shows uncovered.
     void askFresh(b2, press).then((ok) => {
       if (!ok) {
@@ -752,32 +761,62 @@ ${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}<
   // Whether an app may be used: its icon, the question, a line where there is something to know, "Always allow", and the other answers behind
   // "More options" (another answer in view is outlined; a closed `details`: opening it starts the page's wait over, as "show everything" does).
   if (input.access !== undefined && input.notHere === undefined) {
-    const entry = input.unlock === undefined ? "" : unlockEntryHtml(input.unlock, { escape: sealedEscape, esc });
-    const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="${entry !== "" && o.kind === "approve" ? "submit" : "button"}" class="seal-button"${quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(cardWord(labelOf(o.label), input.language)))}</span>`}</button>`;
-    const { shown, more } = splitOptions(offered), behind = accessBehindHtml(input.access, { escape: sealedEscape, esc });
+    const entry = input.unlock === undefined ? "" : unlockEntryHtml(input.unlock, { escape: sealedEscape, esc, word: (t) => cardWord(t, input.language) });
+    const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="${entry !== "" && o.kind === "approve" ? "submit" : "button"}" class="seal-button"${asks && !ofMac(o.id) ? ' data-own="yes"' : quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(ofMac(o.id) ? labelOf(o.label) : cardWord(labelOf(o.label), input.language)))}</span>`}</button>`;
+    // A question of macOS: its buttons keep macOS's own words, and none of them is drawn as the one to press. MOSS's own answers are both quiet, so none is taken for one of macOS's.
+    const asks = input.access.mark === "question", ofMac = (id: string): boolean => asks && QUESTION_BUTTON_ID.test(id);
+    // (macOS's words can be long: where the window is low they scroll over the answers, as any card's do.)
+    const read = asks && pinned;
+    const { shown, more } = splitOptions(offered), behind = accessBehindHtml(input.access, { escape: sealedEscape, esc, word: (t) => cardWord(t, input.language) });
     return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}${entry === "" ? "" : UNLOCK_ENTRY_CSS}</style>${look}
 <main class="own own-access">
-<header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, ...(input.icon !== undefined ? { icon: input.icon } : {}) })}</header>
-${entry === "" ? "" : "<form>"}<div class="own-foot">${entry}<div class="access-answers">${more.length === 0 && behind === "" ? "" : `<details class="access-more"><summary>${esc(cardWord(more.length === 0 ? DETAILS_TEXT : MORE_OPTIONS_TEXT, input.language))}</summary><div class="access-rest">${behind}${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${shown.map((o) => button(o, o !== shown[0])).join("\n")}</div></div>
+${read ? '<div class="own-read"><div class="own-all">' : ""}<header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, word: (t) => cardSentence(t, input.language), ...(input.icon !== undefined ? { icon: input.icon } : {}) })}</header>${read ? "</div></div>" : ""}
+${entry === "" ? "" : "<form>"}<div class="own-foot">${entry}<div class="access-answers">${more.length === 0 && behind === "" ? "" : `<details class="access-more"><summary>${esc(cardWord(more.length === 0 ? DETAILS_TEXT : MORE_OPTIONS_TEXT, input.language))}</summary><div class="access-rest">${behind}${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${accessShownHtml(shown, asks, (o) => button(o, asks || o !== shown[0]))}</div></div>
 <p class="state" data-state="waiting" role="status"></p></div>${entry === "" ? "" : "</form>"}
 </main>`, where, true, script);
   }
   return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `${look}<main class="own">
-<header class="own-head">${pair === undefined && input.stands === undefined ? SHIELD : ""}<div class="own-words">${head}</div></header>
+${pinned ? '<div class="own-read"><div class="own-all">' : ""}<header class="own-head">${pair === undefined && input.stands === undefined ? SHIELD : ""}<div class="own-words">${head}</div></header>
 ${pairHtml ?? `${preview}\n${all}`}
-${kidsHtml(kids)}
+${kidsHtml(kids, input.language)}
 ${review}
-${input.notHere !== undefined ? `<div class="own-foot" data-not-here="yes"><p class="state not-here" data-state="not-here" role="status">${esc(input.notHere).replace(/\u0060([^\u0060]+)\u0060/g, "<code>$1</code>")}</p>${footnote}</div>` : `<div class="own-foot">${input.stands === undefined && input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always) : ""}<div class="buttons"${ordered.length === 2 ? ' data-two="yes"' : ""}>${buttons}</div>
-<p class="state" data-state="waiting" role="status"></p>${footnote}</div>`}
+${pinned ? "</div></div>" : ""}${input.notHere !== undefined ? `<div class="own-foot" data-not-here="yes"><p class="state not-here" data-state="not-here" role="status">${esc(input.notHere).replace(/\u0060([^\u0060]+)\u0060/g, "<code>$1</code>")}</p></div>` : `<div class="own-foot"${input.stands === undefined && pair === undefined ? ' data-row="yes"' : ""}>${pinned ? priceHtml(input.fields, input.language) : ""}${input.stands === undefined && input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always, input.language) : ""}<div class="buttons"${ordered.length === 2 ? ' data-two="yes"' : ""}>${buttons}</div>
+<p class="state" data-state="waiting" role="status"></p></div>`}
 </main>`, where, true, script);
 }
+
+/** What the thing asked for costs, again beside the answers: drawn only while the card's words are too long to stand whole, so it is always in sight once. */
+function priceHtml(fields: Readonly<Record<string, unknown>>, language?: string): string {
+  const source = fields.source as SealedValue | undefined;
+  const row = source?.type === "rows" ? source.rows.find((r) => r.label === "Price") : undefined;
+  if (row === undefined) return "";
+  const said = cardRow(row, [row], language);
+  return `<p class="foot-price"><span>${esc(sealedEscape(said.label))}</span> ${esc(sealedEscape(said.value))}</p>`;
+}
+
+/** Holds the words of a card to what its frame leaves over its answers. The height it asks for is what it would take whole; where there is hardly room for the
+ *  answers alone, the page scrolls as one. */
+const PINNED_SCRIPT = `  const whole = () => {
+    const own = document.querySelector(".own"), all = document.querySelector(".own-all"), read = document.querySelector(".own-read"), foot = document.querySelector(".own-foot"), price = document.querySelector(".foot-price");
+    // A small card about an app is as high as it is.
+    if (read === null) return own.getBoundingClientRect().height;
+    const words = all.getBoundingClientRect().height, answers = foot.getBoundingClientRect().height, again = price === null ? 0 : price.getBoundingClientRect().height;
+    own.dataset.low = innerHeight < answers + 85 ? "yes" : "no";
+    const long = words + answers - again + 13 > innerHeight + 1;
+    own.dataset.long = long ? "yes" : "no";
+    own.dataset.more = long && read.scrollTop + read.clientHeight < read.scrollHeight - 2 ? "yes" : "no";
+    return words + answers - again + 13;
+  };
+  addEventListener("resize", () => size());
+  addEventListener("DOMContentLoaded", () => document.querySelector(".own-read")?.addEventListener("scroll", () => size(), { passive: true }));
+`;
 
 /** The control over what a card knows beside its question. */
 export const DETAILS_TEXT = "Details";
 
 /** The answers' colours, over whatever the page gives them otherwise. A Deny stays grey, and an answer that has to wait for something to be read is too. */
 const answersCss = (a: AnswerColours): string => {
-  const of = (f: { fill: string; ink: string }): string => `.own .seal-button[data-kind="approve"]:not(:disabled) { background: ${f.fill}; color: ${f.ink}; border-color: transparent }`;
+  const of = (f: { fill: string; ink: string }): string => `.own .seal-button[data-kind="approve"]:not([data-own], :disabled) { background: ${f.fill}; color: ${f.ink}; border-color: transparent }`;
   return `${of(a.light)}\n@media (prefers-color-scheme: dark) { ${of(a.dark)} }`;
 };
 
@@ -808,24 +847,32 @@ const STANDS_CSS = `
 .own .field { margin: 0 }
 .own .fname { font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none }
 .always { margin: 0; font-size: 13px }
+.own:has(> .own-read) { max-height: 100vh }
+.own:has(> .own-read)[data-low="yes"] { max-height: none }
+.own-read { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none }
+.own[data-more="yes"] > .own-read { mask-image: linear-gradient(to top, transparent, #000 18px) }
+.own-all { display: flex; flex-direction: column; gap: 12px }
+.own:has(> .own-read) > .own-foot { flex: none }
+.foot-price { display: none; margin: 0; padding-bottom: 6px; font-size: 13px }
+.foot-price > span { color: var(--seal-muted) }
+.own[data-long="yes"][data-low="no"] .foot-price { display: block }
 .own-foot, .own-access .own-foot { position: static; margin: 0; padding: 0; border: 0; background: transparent }
 .own .buttons { display: grid; gap: 6px }
 .own .buttons[data-two] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
 .own .seal-button { min-height: 36px; border-radius: 18px; padding: 6px 16px; font-weight: 400 }
-.own .seal-button[data-kind="deny"] { background: color-mix(in srgb, var(--seal-text) 10%, transparent); color: var(--seal-muted) }
+.own .seal-button[data-kind="deny"], .own .seal-button[data-own="yes"] { background: color-mix(in srgb, var(--seal-text) 10%, transparent); color: var(--seal-muted) }
 .own .state { margin-top: 6px }
 .own .state:empty { display: none }
-.own .who { display: none }
 `;
 
 /** The card's boxes: one checkbox per child, one line each, with the engine's own ticks. More than a few are a cut list, shut until it is
  *  opened (the page's script holds Approve until its end has been seen). Boxes that can't be drawn whole say so in the core's words. */
-export function kidsHtml(d: DrawnChildren): string {
-  if (!d.drawn) return `<section class="kids kids-bad" data-drawn="no"><p class="kids-why">${esc(CHILDREN_NOT_DRAWN_TEXT)}</p></section>`;
+export function kidsHtml(d: DrawnChildren, language?: string): string {
+  if (!d.drawn) return `<section class="kids kids-bad" data-drawn="no"><p class="kids-why">${esc(cardWord(CHILDREN_NOT_DRAWN_TEXT, language))}</p></section>`;
   if (d.children.length === 0) return "";
   const items = d.children.map((c) => `<li class="kid"><label><input type="checkbox" data-id="${esc(c.id)}"${c.checked ? " checked" : ""}><span class="kid-line">${esc(c.line)}</span></label></li>`).join("");
-  const cut = d.cut ? `<button type="button" class="kids-open">${esc(`Show all ${d.children.length}`)}</button><p class="kids-note">${esc(CHILDREN_UNREAD_TEXT)}</p>` : "";
-  return `<section class="kids" data-cut="${d.cut ? "yes" : "no"}"><h3 class="fname">${esc(CHILDREN_HEAD_TEXT)}</h3>${cut}<ul class="kids-list"${d.cut ? ' hidden tabindex="0"' : ""}>${items}</ul></section>`;
+  const cut = d.cut ? `<button type="button" class="kids-open">${esc(cardWord("Show all {n}", language).replace("{n}", String(d.children.length)))}</button><p class="kids-note">${esc(cardWord(CHILDREN_UNREAD_TEXT, language))}</p>` : "";
+  return `<section class="kids" data-cut="${d.cut ? "yes" : "no"}"><h3 class="fname">${esc(cardWord(CHILDREN_HEAD_TEXT, language))}</h3>${cut}<ul class="kids-list"${d.cut ? ' hidden tabindex="0"' : ""}>${items}</ul></section>`;
 }
 
 /** The words that head each sealed field on the card's own page. */
@@ -859,6 +906,7 @@ export const WINDOW_OVER_TEXTS: Readonly<Record<"this" | "moss" | "code" | "host
   host: "A plugin's on-screen part is over this button — it steps aside while a card waits, so press again in a moment.",
   ours: "Another MOSS window is over this button — move it aside or close it, then press again.",
 };
+const overWords = (language?: string): Record<string, string> => Object.fromEntries(Object.entries(WINDOW_OVER_TEXTS).map(([k, t]) => [k, cardWord(t, language)]));
 /** The Review on a plugin's OK or update card (the owner's ruling, 2026-11-13). */
 export const REVIEW_BUTTON_TEXT = "Review";
 export const REVIEW_NOTE_TEXT = "Review sends this plugin's files to a model. It's advice: it doesn't answer this card.";
@@ -929,7 +977,7 @@ ${body}
 
 /** The sealed pages' look: the card's own tokens first (a part's), then MOSS's own base theme (light and dark) where
  *  a token is not given, so a frame or the fallback card reads like the rest of the app. A diff's colours are the text
- *  colour mixed toward the mark's own, so they hold on the island's black as on a window's white. */
+ *  colour mixed toward the mark's own, so they hold on black as on a window's white. */
 const PAGE_CSS = `
 :root {
   color-scheme: light dark;
@@ -951,6 +999,8 @@ body {
   color: var(--moss-card-text, var(--seal-text));
   padding: 0;
   overflow-wrap: anywhere;
+  /* The words' own margins count in the height the page tells its frame: left out, a scroll bar came and took width (packages/plugin-sdk/src/sealed-look.ts). */
+  display: flow-root;
 }
 .text { margin: 0 }
 .code { margin: 0; overflow: auto; white-space: pre-wrap; font-family: var(--seal-mono); font-size: 0.93em }
@@ -1020,7 +1070,7 @@ body:has(.seal-button.glyph) .state { display: none }
 .own .state.not-here { font-size: 0.9em; color: var(--moss-card-text, var(--seal-text)) }
 .hidden { visibility: hidden }
 /* The app's own card. */
-/* The card is the window: a frameless transparent window holds one rounded card with a hairline rim, as the island's card is, in the
+/* The card is the window: a frameless transparent window holds one rounded card with a hairline rim, in the
    same words and tokens; there is no bare window chrome around it. The header is where a hand takes it to move it. */
 .seal-own body, body:has(.own) { background: transparent }
 .own { box-sizing: border-box; min-height: 100vh; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 0; background: var(--seal-surface); border: 1px solid var(--seal-hairline); border-radius: 18px; overflow: clip }
@@ -1055,7 +1105,11 @@ body:has(.seal-button.glyph) .state { display: none }
 .own .seal-button[data-remember="always"] { background: var(--seal-control); color: var(--seal-text) }
 /* A card's other plain approve (beside its primary one) is outlined: not the accent of the narrow answer, not the grey of a Deny, so no two buttons look the same. */
 .own .seal-button[data-secondary="yes"] { background: transparent; color: var(--seal-text); border-color: var(--seal-muted) }
-.own .who { margin: 6px 0 0; font-size: 0.85em; color: var(--seal-muted) }
+/* What a press is told stands beside the answers, and under them where they fill the width: its room is always there, so no answer moves as it is pressed. */
+.own-foot[data-row] { display: flex; flex-flow: row-reverse wrap; align-items: center; gap: 0 12px }
+.own-foot[data-row] > * { flex: 1 0 100% }
+.own-foot[data-row] > .buttons { flex: 0 1 auto }
+.own-foot[data-row] > .state { flex: 1 1 17em; min-height: 1lh }
 .own .review { margin: 4px 0 10px; border-top: 1px solid var(--seal-hairline); padding-top: 8px }
 .own .review-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
 .own .review-button { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--seal-hairline); background: var(--seal-control); color: var(--seal-text); cursor: pointer }

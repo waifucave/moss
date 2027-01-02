@@ -82,6 +82,17 @@ final class NoticesTests: XCTestCase {
         XCTAssertTrue(m.notices.isEmpty)
     }
 
+    func testAnOfflineDismissalKeepsTheList() async {
+        let c = FakeEngineClient(scenario: .notices)
+        let m = NoticesModel(client: c)
+        await m.load()
+        let shown = m.notices
+        await c.setConnection(.unreachable(since: nil))
+        await m.dismissAll()
+        XCTAssertEqual(m.notices, shown)
+        XCTAssertNotNil(m.dismissalError)
+    }
+
     func testOpeningTheListMarksAllSeenAndDismissSendsItsId() async {
         let c = FakeEngineClient(scenario: .notices)
         let m = NoticesModel(client: c)

@@ -222,6 +222,22 @@ describe("their order", () => {
     expect(r.q("[data-bot-tip]")).toBeNull();
   });
 
+  test("the strip says why a move or a pin failed until the next try", async () => {
+    const r = await draw(mine());
+    const api = (window as unknown as { moss: MossBridge }).moss;
+    api.placeBot = async () => "Move refused.";
+    api.pinBot = async () => "Pin refused.";
+    await act(async () => { r.face("fig").focus(); });
+    await r.key("ArrowUp", { altKey: true });
+    expect(r.q("[role=alert]")?.textContent).toBe("Move refused.");
+    const pin = async () => { fireEvent.contextMenu(r.face("alpha")); await press(r.q("[data-bot-menu-pin]")); };
+    await pin();
+    expect(r.q("[role=alert]")?.textContent).toBe("Pin refused.");
+    api.pinBot = async () => undefined;
+    await pin();
+    expect(r.q("[role=alert]")).toBeNull();
+  });
+
   test("Alt and the arrows move the bot the keyboard stands on, which keeps the focus; its menu pins it", async () => {
     const r = await draw(mine());
     await act(async () => { r.face("fig").focus(); });
@@ -311,6 +327,56 @@ describe("a new bot", () => {
     await press(r.q("[data-make-bot]"));
     expect(pages).toEqual([{ bot: "new" }]);
     expect(r.q(".new-bot")).toBeNull();
+  });
+});
+
+describe("a new bot, with a person's mishaps", () => {
+  const openNew = async () => {
+    const r = await draw();
+    const bridge = (window as unknown as { moss: Partial<MossBridge> }).moss;
+    bridge.models = async () => [{ id: "a/b", title: "B", provider: "A", ready: true }] as never;
+    await press(r.q('[aria-label="New bot"]'));
+    const name = () => r.q(".new-bot input") as HTMLInputElement;
+    const type = async (value: string) => { await act(async () => { fireEvent.change(name(), { target: { value } }); }); };
+    return { ...r, bridge, name, type };
+  };
+
+  test("Make and Return pressed again while the bot is made make one bot", async () => {
+    const r = await openNew();
+    const made: string[] = [];
+    let answer!: () => void;
+    r.bridge.createBot = (n: string) => { made.push(n); return new Promise((res) => { answer = () => res({ ok: true, id: "new" }); }); };
+    await r.type("Moth");
+    await press(r.q("[data-make-bot]"));
+    await press(r.q("[data-make-bot]"));
+    await act(async () => { fireEvent.keyDown(r.name(), { key: "Enter" }); });
+    expect(made).toEqual(["Moth"]);
+    expect((r.q("[data-make-bot]") as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { answer(); });
+    expect(pages).toEqual([{ bot: "new" }]);
+  });
+
+  test("Escape that only cancels a word's conversion keeps the card and what is typed", async () => {
+    const r = await openNew();
+    await r.type("もす");
+    await act(async () => { fireEvent.keyDown(r.name(), { key: "Escape", isComposing: true }); });
+    await act(async () => { fireEvent.keyDown(r.name(), { key: "Escape", keyCode: 229 }); });
+    expect(r.name()?.value).toBe("もす");
+    await act(async () => { fireEvent.keyDown(r.name(), { key: "Escape" }); });
+    expect(r.q(".new-bot")).toBeNull();
+  });
+
+  test("what was typed is there again after a press elsewhere, and is gone once the bot is made", async () => {
+    const r = await openNew();
+    await r.type("Heron");
+    await act(async () => { fireEvent.change(r.q(".new-bot__task")!, { target: { value: "Watch the tide tables." } }); });
+    await act(async () => { fireEvent.mouseDown(r.face("fig")); });
+    expect(r.q(".new-bot")).toBeNull();
+    await press(r.q('[aria-label="New bot"]'));
+    expect([r.name().value, (r.q(".new-bot__task") as HTMLTextAreaElement).value]).toEqual(["Heron", "Watch the tide tables."]);
+    await press(r.q("[data-make-bot]"));
+    await press(r.q('[aria-label="New bot"]'));
+    expect([r.name().value, (r.q(".new-bot__task") as HTMLTextAreaElement).value]).toEqual(["", ""]);
   });
 });
 

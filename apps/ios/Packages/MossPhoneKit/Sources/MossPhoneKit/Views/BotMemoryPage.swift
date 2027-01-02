@@ -49,11 +49,17 @@ struct BotMemoryPage: View {
     }
 }
 
-/// What a bot works on now: an app or the screen, in the pictures it takes itself, with "Take over"; else the tab it works in, live, as a phone may watch it
-/// (`browser.watchable`, `browser.stream`); or the line that says when something will be here.
+/// What a bot works on now: an app or the screen, in the pictures it takes itself, with "Take over"; else the tab it works in, the same way
+/// (`browser.watchable`, `browser.picture`); or the line that says when something will be here.
 struct BotScreenPage: View {
     let bot: Bot
     let client: any EngineClient
+    /// The coding session whose it is, in the bot's place.
+    let session: SessionRow?
+    /// The environment the card that opened it is about.
+    private let at: String?
+    /// The browser's tab the card is about.
+    private let tab: String?
     var strip = false
     /// It has the window: the picture runs from edge to edge, and what it shows is told in the strip's head.
     var full = false
@@ -67,8 +73,13 @@ struct BotScreenPage: View {
     private struct Taken: Identifiable { let id = UUID(); let displays: ScreenDisplaysModel }
 
     init(bot: Bot, client: any EngineClient, strip: Bool = false, full: Bool = false, onLooks: ((Looks?) -> Void)? = nil) {
-        self.bot = bot; self.client = client; self.strip = strip; self.full = full; self.onLooks = onLooks
-        _screen = State(initialValue: BotScreenModel(bot: bot, client: client))
+        self.init(.bot(bot), client: client, strip: strip, full: full, onLooks: onLooks)
+    }
+    init(_ source: ConversationModel.Source, at: String? = nil, tab: String? = nil, client: any EngineClient, strip: Bool = false, full: Bool = false, onLooks: ((Looks?) -> Void)? = nil) {
+        let screen = BotScreenModel(source: source, at: at, client: client)
+        self.at = at; self.tab = tab; bot = screen.bot; self.client = client; self.strip = strip; self.full = full; self.onLooks = onLooks
+        if case .session(let row) = source { session = row } else { session = nil }
+        _screen = State(initialValue: screen)
     }
 
     var body: some View {
@@ -76,7 +87,7 @@ struct BotScreenPage: View {
             if screen.now != nil { atWork }
             else if let watched {
                 ScrollView {
-                    TabWatchScreen(model: watched, within: true, filled: full).id(ObjectIdentifier(watched))
+                    TabWatchScreen(model: watched, within: true, filled: full, barred: !strip).id(ObjectIdentifier(watched))
                         .frame(maxWidth: strip ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity).padding(.top, full ? 0 : 2)
                 }
                 .scrollIndicators(full ? .hidden : .automatic)
@@ -90,13 +101,18 @@ struct BotScreenPage: View {
         .toolbar { if !strip { ToolbarItem(placement: .principal) { Text(verbatim: Self.title(bot)).font(.headline).fadesWhenLong(wrapLines: 1).accessibilityAddTraits(.isHeader) } } }
         // Where the message box stands on the chat's page, and as large; the page scrolls free of it.
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            if screen.canTakeOver, !strip { PhoneBar { takeOver.padding(.horizontal, ComposerMetrics.side).padding(.vertical, 8) } }
+            if !strip {
+                if screen.canTakeOver { PhoneBar { takeOver.padding(.horizontal, ComposerMetrics.side).padding(.vertical, 8) } }
+                else if screen.now == nil, let watched, watched.canTakeOver {
+                    PhoneBar { TakeOverButton { Task { await watched.takeOver() } }.accessibilityIdentifier("tab-take-over").padding(.horizontal, ComposerMetrics.side).padding(.vertical, 8) }
+                }
+            }
         }
         .task(id: bot.id) { await screen.follow() }
         .task(id: bot.id) {
             // Looked at again while the page is open: the bot may begin or end with a tab.
             while !Task.isCancelled {
-                let found = await ConversationModel.browserTab(of: .bot(bot), client: client)
+                let found = await ConversationModel.browserTab(of: session.map { .session($0) } ?? .bot(bot), at: at, tab: tab, client: client)
                 guard !Task.isCancelled else { return }
                 if found?.tab.id != watched?.tab.id { watched = found.map { TabWatchModel(tab: $0.tab, client: client, on: $0.on) } }
                 askedTab = true
@@ -106,7 +122,7 @@ struct BotScreenPage: View {
         .onChange(of: looks, initial: true) { onLooks?(looks) }
         // The bot goes on however the page is left; the environment gives it back by itself if this phone is gone.
         .fullScreenCover(item: $taken) { t in
-            NavigationStack { ScreenDisplaysScreen(model: t.displays, computerName: bot.name, leave: phoneText("Give back")) }
+            NavigationStack { ScreenDisplaysScreen(model: t.displays, computerName: bot.name, title: Self.title(bot), leave: phoneText("Give back")) }
                 .onDisappear { Task { await t.displays.giveBack(); await screen.look() } }
         }
     }
@@ -115,7 +131,7 @@ struct BotScreenPage: View {
 
     private var looks: Looks? {
         if screen.now != nil { return Looks(title: screen.title, address: "", live: false) }
-        return watched.map { Looks(title: $0.tab.name, address: URL(string: $0.tab.url)?.host ?? "") }
+        return watched.map { Looks(title: $0.tab.name, address: URL(string: $0.tab.url)?.host ?? "", live: $0.state == .live) }
     }
 
     @ViewBuilder private var atWork: some View {
@@ -130,7 +146,7 @@ struct BotScreenPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     picture(radius: 12)
                     HStack(spacing: 12) {
-                        BotScreenLine(words: screen.title).font(strip ? .subheadline : .body).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("bot-screen-line")
+                        BotScreenLine(words: screen.title, whole: screen.now?.work?.taken != nil).font(strip ? .subheadline : .body).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("bot-screen-line")
                         // What it works the screen with.
                         Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: strip ? 24 : 28, height: strip ? 24 : 28).accessibilityLabel(Text(phoneText("OpenSky")))
                     }
@@ -145,11 +161,7 @@ struct BotScreenPage: View {
     }
 
     private var takeOver: some View {
-        Button { taken = Taken(displays: screen.takeOver()) } label: {
-            Text(phoneText("Take over")).foregroundStyle(Color(uiColor: .systemBackground)).frame(maxWidth: .infinity, minHeight: 46).contentShape(.capsule)
-        }
-        // White glass with black words; on a light page the other way round, where white would not be seen.
-        .buttonStyle(.plain).glassEffect(.regular.tint(Color.primary.opacity(0.92)).interactive(), in: .capsule).accessibilityIdentifier("screen-take-over")
+        TakeOverButton { taken = Taken(displays: screen.takeOver()) }.accessibilityIdentifier("screen-take-over")
     }
 
     /// The bot's own picture with its pointer; before there is one, its room.
@@ -171,36 +183,20 @@ struct BotScreenPage: View {
     private var tint: Color { CardPalette.botAccent(name: bot.name, face: bot.face).map { CardPalette.bubble($0) } ?? .black }
 }
 
-/// What the bot does: one line, and two at the largest letters. What doesn't fit fades at its end; there is no "…".
-private struct BotScreenLine: View {
+/// What the bot does: one line, which fades at its end where it doesn't fit; at the largest letters the whole of it. There is no "…".
+struct BotScreenLine: View {
     let words: String
+    /// It names a computer or a device, at its end: it goes on in the next line whatever the letters' size.
+    var whole = false
     @Environment(\.dynamicTypeSize) private var letters
-    @State private var room: CGFloat = 0
-    @State private var whole: CGFloat = 0
     var body: some View {
-        if letters.isAccessibilitySize {
-            // As high as its first two lines; over that the whole of it, of which only those two show.
-            Text(verbatim: words).lineLimit(2).hidden()
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { room = $0 }
-                .overlay(alignment: .topLeading) {
-                    Text(verbatim: words).fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { whole = $0 }
-                }
-                .mask {
-                    VStack(spacing: 0) {
-                        Color.black
-                        LinearGradient(colors: [.black, .black, .black.opacity(whole > room + 1 ? 0 : 1)], startPoint: .leading, endPoint: .trailing)
-                    }
-                }
-                .accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: words))
-        } else {
-            Text(verbatim: words).fadesWhenLong(wrapLines: 1)
-        }
+        if whole || letters.isAccessibilitySize { Text(verbatim: words).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
+        else { Text(verbatim: words).fadesWhenLong(wrapLines: 1) }
     }
 }
 
 /// A bot's pointer over its picture: in its colour, with its name, at a place given as parts of the picture. It grows with the picture, and stays readable on a phone.
-private struct BotPointer: View {
+struct BotPointer: View {
     let name: String, tint: Color, at: CGPoint
     var body: some View {
         GeometryReader { room in
@@ -208,7 +204,7 @@ private struct BotPointer: View {
             ZStack(alignment: .topLeading) {
                 Arrow().fill(tint).stroke(.white, style: StrokeStyle(lineWidth: 1.4, lineJoin: .round)).frame(width: 14, height: 21).scaleEffect(scale, anchor: .topLeading)
                     .position(x: tip.x + 7, y: tip.y + 10.5)
-                Text(verbatim: name).font(.system(size: 9.5 * scale, weight: .semibold)).lineLimit(1).foregroundStyle(.white)
+                Text(verbatim: name).font(.system(size: 9.5 * scale, weight: .semibold)).fadesWhenLong(alwaysFade: true).foregroundStyle(.white)
                     .padding(.horizontal, 6 * scale).padding(.vertical, 2.5 * scale).background(tint, in: .capsule).fixedSize()
                     .alignmentGuide(.leading) { d in -max(4, min(tip.x + 13 * scale, size.width - d.width - 4)) }
                     .alignmentGuide(.top) { d in -max(4, min(tip.y + 17 * scale, size.height - d.height - 4)) }

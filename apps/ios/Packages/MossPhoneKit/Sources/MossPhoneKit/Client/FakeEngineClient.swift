@@ -2,6 +2,17 @@ import Foundation
 
 // Debug only: a Release build carries no fake and no sample data (see Roots.swift `Fake`).
 #if DEBUG
+import UIKit
+
+/// Give the file editor its reply only after the next keystroke. No timer or file contents are needed.
+@MainActor private func waitForTyping() async {
+    for await _ in NotificationCenter.default.notifications(named: UITextView.textDidChangeNotification) { return }
+}
+
+@MainActor private func waitForEntry() async {
+    for await _ in NotificationCenter.default.notifications(named: UITextField.textDidChangeNotification) { return }
+}
+
 /// Exercise the live controls without opening the microphone, speaker or a network connection.
 @MainActor
 final class SilentTalkDevice: TalkDevice {
@@ -37,6 +48,10 @@ public actor FakeEngineClient: EngineClient {
         case readme, readmeCard
         case paleRail
         case seenSpacing
+        /// Paired; under a message that was seen Luna asks one thing, Juniper two (several may be picked), and Ember thinks. `-asked end`: the questions' own messages aren't loaded.
+        case asking
+        /// The same conversation as its newest message's turn begins; its request goes out a while later.
+        case seenLater
         case headerFade
         case bottomEdge
         /// Paired, and Alpha's turn is running (status line, Stop showing).
@@ -66,10 +81,13 @@ public actor FakeEngineClient: EngineClient {
         case sendFails
         /// Paired; the provider-consent card waits (its provider is in `host` only).
         case providerConsent
+        /// A plugin was installed from a terminal: its card is no bot's and no session's.
+        case looseCard
         /// Paired; the one card waiting is the engine's with no internet.
         case noInternet
         /// Paired; Claude Opus 5.6 was refused for want of data retention: the card in the bot's chat offers Opus 5.5.
         case modelRefused
+        case pictureCard
         /// Paired; Alpha asks to start a coding agent on another environment, the card at the foot of its conversation: from an older
         /// engine (`startAgentOld`).
         case startAgentOld
@@ -83,6 +101,7 @@ public actor FakeEngineClient: EngineClient {
         case appAccessAll
         /// A locked Mac that Alpha needs: with the password's field, with one kept, and back after a wrong one.
         case unlockScreen, unlockKept, unlockWrong
+        case macosAsks, macosStays
         /// What a bot proposes to connect: one in its conversation, and all of them.
         case connect
         case connectHistory
@@ -145,6 +164,8 @@ public actor FakeEngineClient: EngineClient {
         case delivery
         /// Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape.
         case screenShare
+        /// Paired; Ember and the coding session c2 use the computer (`-use waiting|browser|held|other`: the card's other states).
+        case computer
         /// Paired; the engine has three notices for the person (one with where names, one said 3 times, one with "and 2 more").
         case notices
         /// Paired; MOSS Code's tab bar: four sessions running (two with an icon of their own).
@@ -165,6 +186,8 @@ public actor FakeEngineClient: EngineClient {
         case codeQuestionsOver
         /// A coding session that plans: its finished plan waits, an earlier one is over.
         case codePlan
+        /// The coding session c1 ended its turn with a card: where things stand, a question and its answers (the second in Japanese, four of them).
+        case closingCard, closingCardJa
         /// Paired; two chats among the sessions, one still without a title.
         case chats
         /// The same, the first chat with two versions.
@@ -223,6 +246,7 @@ public actor FakeEngineClient: EngineClient {
     private var nextHostSeq = 2
     private var sharedPhone: Bool
     private var paired: PairedComputer?
+    private var archivedBots: [String: (Bot, BotSummary?)] = [:]
     private var botList: [Bot]
     private var summaryList: [BotSummary]
     private var conversations: [String: [ChatMessage]] = [:]      // by session id
@@ -234,6 +258,10 @@ public actor FakeEngineClient: EngineClient {
     private var settingsChoicesByList: [String: [SettingChoice]] = ["models": SampleData.settingsModelChoices]
     private var olderSettings = false
     private var nextSettingsRefusal: String?
+    private var refuseSettingsList = false
+    private var refusedRead = false
+    private var beforeSetting: (@Sendable () async -> Void)?
+    func beforeNextSetting(_ act: @escaping @Sendable () async -> Void) { beforeSetting = act }
     private var statusLines: [String: String] = [:]               // by session id
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     private var clock: @Sendable () -> Int64
@@ -246,6 +274,8 @@ public actor FakeEngineClient: EngineClient {
 
     /// Everything the client was asked to do, in order: tests read it.
     public private(set) var sent: [(session: String, text: String, clientMessageId: String)] = []
+    /// The pictures each of them took along.
+    public private(set) var sentPictures: [[String]] = []
     public private(set) var stopped: [String] = []
     public private(set) var answered: [(card: String, option: String)] = []
     public private(set) var markedRead: [String] = []
@@ -254,6 +284,8 @@ public actor FakeEngineClient: EngineClient {
     /// Settings calls made against this fake: tests read them.
     private var takesKeys = true
     public private(set) var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
+    /// The lists that aren't all there is.
+    private var openLists: Set<String> = []
     public private(set) var settingsChoicesCalls: [(computer: String, list: String)] = []
     /// Settings' own pages: each host's state, the calls made (never a typed value) and how many typed values were taken.
     private var hostStates: [String: FakeHostSettings] = [:]
@@ -261,12 +293,43 @@ public actor FakeEngineClient: EngineClient {
     private var hostPagesOffered = true
     public private(set) var hostCalls: [(method: String, params: String)] = []
     public private(set) var typedValuesTaken = 0
+    /// The character one bot has, and whose it is; nil: this environment is from before characters.
+    private var character: SampleCharacter?
+    private var characterOf = ""
+    func setCharacter(_ c: SampleCharacter?, of bot: String, portrait: String?) {
+        let had = characterOf
+        character = c; characterOf = bot
+        if let i = botList.firstIndex(where: { $0.id == bot }) { botList[i].portrait = portrait }
+        for id in Set([had, bot]) where !id.isEmpty { emit(.botRecordChanged(bot: id)) }
+    }
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
+    private var editRefusal: EnvironmentRefused?
+    func refuseNextEdit(_ words: String) { editRefusal = EnvironmentRefused(words: words) }
+    /// `-refusesOnce`: what is pressed is refused the first time, in these words, and done the second.
+    static let refusesOnce = ProcessInfo.processInfo.arguments.contains("-refusesOnce")
+    private var refusedOnce: Set<String> = []
+    private func once(_ words: String) throws {
+        if Self.refusesOnce, refusedOnce.insert(words).inserted { throw EnvironmentRefused(words: words) }
+    }
+    /// `-readsRefused`: these lists, and a search of each words, aren't read the first time.
+    private var readsRefused: Set<String> = []
+    private func readsOnce(_ what: String) -> Bool { ProcessInfo.processInfo.arguments.contains("-readsRefused") && readsRefused.insert(what).inserted }
+    /// (Who is signed in, and `-pagesRefused` the environment's own pages, are asked for twice as Settings opens: busy for their first ten seconds.)
+    private var firstAsked: [String: Date] = [:]
+    private func busy(_ what: String, _ argument: String) -> Bool {
+        guard ProcessInfo.processInfo.arguments.contains(argument) else { return false }
+        let first = firstAsked[what] ?? Date()
+        firstAsked[what] = first
+        return Date().timeIntervalSince(first) < 10
+    }
+    private static let hostRefusals = ["main.set": "Laptop runs an older MOSS.", "device.revoke": "Its bots are still moving.", "device.leave": "Nobody could be asked.",
+        "bot.remove": "Alpha is in the middle of a turn.", "account.signOut": "A backup is running.", "account.signIn": "No browser opens there.",
+        "secret.remove": "The keychain is locked.", "plugin.pin": "An update of it is running.", "session.connectorSignIn": "No browser opens there."]
     public func setFail(_ f: Failure?) { failNext = f }
 
     public func voiceReady() async throws -> Bool {
-        ProcessInfo.processInfo.arguments.contains("-botVoiceSheet") || ProcessInfo.processInfo.arguments.contains("-botVoiceReady")
+        ProcessInfo.processInfo.arguments.contains("-botVoiceSheet") || ProcessInfo.processInfo.arguments.contains("-botVoiceReady") || ProcessInfo.processInfo.arguments.contains("-everyPlace")
     }
 
     public func startVoice(_ session: String) async throws -> String {
@@ -300,6 +363,12 @@ public actor FakeEngineClient: EngineClient {
         #if DEBUG
         // For pictures: what the engine has to say, beside whatever the scenario holds.
         if ProcessInfo.processInfo.arguments.contains("-withNotices") { noticeList = SampleData.notices }
+        // A bot with a character, in the chat the run opens.
+        if let c = SampleCharacter.fromProcess {
+            let bot = UserDefaults.standard.string(forKey: "open") ?? "alpha", i = botList.firstIndex { $0.id == bot } ?? 0
+            character = c; characterOf = botList[i].id
+            botList[i].portrait = SampleCharacter.portrait
+        }
         // And a coding session (c3) that wrote to other agents.
         if ProcessInfo.processInfo.arguments.contains("-sentMessages") { conversations["c3"] = SampleData.sentMessages }
         #endif
@@ -309,7 +378,7 @@ public actor FakeEngineClient: EngineClient {
             if let i = botList.firstIndex(where: { $0.id == "juniper" }) {
                 botList[i].face = BotFaceSpec(shape: "tile", color: "ink", eyes: "round", seed: 70)
             }
-        case .seenSpacing:
+        case .seenSpacing, .seenLater:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             let rows = [
@@ -321,11 +390,28 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "seen6", role: .bot, text: "Both introductions are in the folder.", at: SampleData.now - 1000)
             ]
             conversations["s_alpha"] = rows
+            if scenario == .seenLater {
+                conversations["s_alpha"]?.removeLast()
+                conversations["s_alpha"]?[4].delivery = nil
+                statusLines["s_alpha"] = "Alpha is thinking"
+            }
             conversations["c1"] = rows.map { row in
                 var copy = row
                 if copy.role == .bot { copy.role = .agent }
                 return copy
             }
+        case .asking:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            self.clock = Self.wall
+            let now = Self.wall(), talk: [(MessageRole, String)] = [(.user, "What can I cook with eggs and rice?"), (.bot, "Egg fried rice. Ten minutes, one pan.\n\nCold rice from yesterday works even better than fresh."),
+                                                                   (.user, "No need, I have everything"), (.bot, "Perfect. Do you want something green in it?"), (.user, "Yes, and keep the week's papers in order")]
+            for bot in ["luna", "juniper", "ember"] {
+                conversations["s_" + bot] = talk.enumerated().map { i, t in ChatMessage(id: "asking-\(i)", role: t.0, text: t.1, at: now - Int64(60 - i * 10) * 1000, delivery: t.0 == .user ? .taken : nil) }
+                if let q = SampleData.questions["s_" + bot], UserDefaults.standard.string(forKey: "asked") != "end" { conversations["s_" + bot]!.append(Self.asked(q, .open, at: now - 5_000)) }
+            }
+            statusLines["s_ember"] = "Ember is thinking"
+            if let i = botList.firstIndex(where: { $0.id == "ember" }) { botList[i].state = .thinking }
         case .bottomEdge:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -468,11 +554,13 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             privatePrompts = [PrivatePrompt(request: "dc17303e-9097-4657-b9b5-e428853bf249", bot: "alpha",
-                                            name: "Weather service key", purpose: "Check tomorrow’s forecast for your morning summary.", replacing: false)]
-            conversations["s_alpha"] = [ChatMessage(id: "weather", role: .user, text: "Add the forecast to my morning summary.", at: SampleData.ago(90))]
+                                            name: "Weather service key", purpose: "Alpha needs your weather key to add the forecast to your morning summary.", replacing: false)]
+            conversations["s_alpha"] = [.receipt(id: "calendar", name: "CALENDAR_KEY", at: SampleData.ago(100)), ChatMessage(id: "weather", role: .user, text: "Add the forecast to my morning summary.", at: SampleData.ago(90))]
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
+            if replyPage == "look-refused" { nextSettingsRefusal = "That colour is unavailable." }
+            if replyPage == "look-list" { refuseSettingsList = true }
             if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
             if let replyPage, replyPage.hasPrefix("code-table-") {
                 // The Mac's release notes in pictures-probe.ts, or the long and wide bot samples.
@@ -549,6 +637,8 @@ public actor FakeEngineClient: EngineClient {
                 let named = UserDefaults.standard.bool(forKey: "numbered") ? "Message \(i). " : "", table = named.isEmpty || i % 12 != 3 ? "" : "\n\n| Place | Price |\n|---|---|\n| Casa Azul | 90 |\n| The Mill | 75 |"
                 return ChatMessage(id: "talk-\(i)", role: talk[i % 4].0, text: named + talk[i % 4].1 + table, at: now - Int64(50 + (count - i) * 10) * 1000)
             }
+            // The same as a coding session.
+            if scenario == .botStepsLong { conversations["c1"] = conversations["s_alpha"]?.map { m in var m = m; if m.role == .bot { m.role = .agent }; return m } }
             self.clock = Self.wall
             replyFileBytes = SampleData.foundBytes
             sessionList += SampleData.botAgents
@@ -594,12 +684,18 @@ public actor FakeEngineClient: EngineClient {
         case .providerConsent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.providerConsentCard]
+        case .looseCard:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.looseCard]
         case .noInternet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.noInternetCard]
         case .modelRefused:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.modelRefusedCard]
+        case .pictureCard:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.pictureCard]
         case .startAgentOld:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentOldCard]
@@ -631,9 +727,12 @@ public actor FakeEngineClient: EngineClient {
         case .unlockScreen, .unlockKept, .unlockWrong:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             var card = SampleData.unlockCard
-            if scenario == .unlockWrong { card.fields["reason"] = .text("That isn't Delta's password. Nothing was typed.") }
+            if scenario == .unlockWrong { card.fields["reason"] = .text("The password kept on Delta is no longer right. Nothing was typed. Enter it again.") }
             cardList = [card]
-            unlockable[SampleData.unlockCard.id] = scenario != .unlockKept ? SampleData.unlockAbout : UnlockAbout(computer: "Delta", field: false, ask: SampleData.unlockAbout.ask, key: SampleData.unlockAbout.key)
+            unlockable[SampleData.unlockCard.id] = scenario != .unlockKept ? SampleData.unlockAbout : UnlockAbout(computer: "Delta", field: true, kept: true, ask: SampleData.unlockAbout.ask, key: SampleData.unlockAbout.key)
+        case .macosAsks, .macosStays:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [scenario == .macosAsks ? SampleData.questionCard : SampleData.questionStaysCard]
         case .browserAsks, .browserRefused, .browserPermissions:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.browserCards[scenario == .browserAsks ? 0 : scenario == .browserRefused ? 1 : 2]]
@@ -719,7 +818,7 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["s_alpha"] = SampleData.warningConversation()
-            noticeList = SampleData.warningNotices + SampleData.notices.suffix(1)
+            noticeList = SampleData.warningNotices + [SampleData.keyedNotice]
         case .approvals:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -732,6 +831,13 @@ public actor FakeEngineClient: EngineClient {
         case .screenShare:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
+        case .computer:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_ember"] = SampleData.usesComputer(role: .bot); conversations["c2"] = SampleData.usesComputer(role: .agent)
+            statusLines["s_ember"] = "Ember is using the computer"; statusLines["c2"] = "Using the computer"
+            if let i = botList.firstIndex(where: { $0.id == "ember" }) { botList[i].state = .thinking }
+            if let i = sessionList.firstIndex(where: { $0.id == "c2" }) { sessionList[i].needsYou = nil }
         case .notices:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             noticeList = SampleData.notices
@@ -796,7 +902,11 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             sessionList = SampleData.sessions.map { var r = $0; r.needsYou = nil; r.waiting = nil; return r }
             for id in ["c2", "c3", "c5", "c6"] {
-                conversations[id] = SampleData.sessionMessages(for: "c2").enumerated().map { i, m in var m = m; m.id = "\(id)#\(i * 3 + 1)"; return m }
+                conversations[id] = SampleData.sessionMessages(for: "c2").enumerated().flatMap { i, m -> [ChatMessage] in
+                    var m = m; m.id = "\(id)#\(i * 3 + 1)"
+                    // Its turn begins behind the person's message, as an environment says it.
+                    return m.role == .user ? [m, .quiet(.began, id: "\(id)#\(i * 3 + 2)", at: m.at)] : [m]
+                }
             }
             conversations["c4"] = []
         case .codePlan:
@@ -804,6 +914,11 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             sessionList = SampleData.sessions.map { var r = $0; if r.id == "c1" { r.level = "plan:ask-risky" }; return r }
             conversations["c1"] = SampleData.codePlan
+        case .closingCard, .closingCardJa:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.sessions.map { $0.id == "c1" ? SampleData.withClosing($0, japanese: scenario == .closingCardJa) : $0 }
+            conversations["c1"] = SampleData.closingTurn(japanese: scenario == .closingCardJa)
         case .codeQuestionsOver:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1034,6 +1149,7 @@ public actor FakeEngineClient: EngineClient {
     public var pairedComputer: PairedComputer? { paired }
 
     private func maybeFail() async throws {
+        if let refusal = editRefusal { editRefusal = nil; throw refusal }
         if scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
         if case .unreachable = connection { throw Failure("unreachable") }
         if let f = failNext { failNext = nil; throw f }
@@ -1092,7 +1208,12 @@ public actor FakeEngineClient: EngineClient {
         return PairingProposal(pairingId: "pair_\(pairingDials)", computer: name, words: ["maple", "orbit", "velvet", "canyon"])
     }
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {
-        if waitForComputer || scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if waitForComputer {
+            pairingAnswer = nil
+            while pairingAnswer == nil { try await Task.sleep(for: .milliseconds(50)) }
+            if pairingAnswer == false { throw PairingError.computerDeclined }
+        }
         if let f = failNext { failNext = nil; throw f }
         saveActiveToRecord()
         let isFirst = hostOrder.isEmpty
@@ -1131,7 +1252,10 @@ public actor FakeEngineClient: EngineClient {
         emit(.connection(connection))
         return rec.paired
     }
-    public func cancelPairing(_ proposal: PairingProposal) async {}
+    /// What the environment's person says while it is asked (`waitForComputer`): the first answer counts, a cancel here among them.
+    private var pairingAnswer: Bool?
+    public func answerPairing(_ yes: Bool) { pairingAnswer = pairingAnswer ?? yes }
+    public func cancelPairing(_ proposal: PairingProposal) async { pairingAnswer = pairingAnswer ?? false }
 
     // MARK: Bots
 
@@ -1141,6 +1265,15 @@ public actor FakeEngineClient: EngineClient {
     /// The check of a routine's changed trigger doesn't end while this is on.
     private var checksHeld = ProcessInfo.processInfo.arguments.contains("-slowCheck")
     public func holdChecks(_ on: Bool) { checksHeld = on }
+    /// Tests: the environment takes its time over every call of its own pages (a slow link).
+    private var hostHeld = false
+    private var instructionsLost = ProcessInfo.processInfo.arguments.contains("-instructionsLost")
+    public func holdHost(_ on: Bool) { hostHeld = on }
+    /// The next answer to this method is made at once and comes only when it is let go (nil).
+    private var lateAnswer: String?
+    private var answerHeld = false
+    public func lateAnswer(to method: String?) { lateAnswer = method; if method == nil { answerHeld = false } }
+    public func holdsAnswer() -> Bool { answerHeld }
     public func memory(bot: String) async throws -> [BotMemoryFile] {
         try await maybeFail()
         return scenario == .everything ? SampleData.memory(for: bot).map { BotMemoryFile(path: $0.name + ".md", at: $0.at) } : []
@@ -1171,12 +1304,74 @@ public actor FakeEngineClient: EngineClient {
             if let hold = beforeScreenReply { beforeScreenReply = nil; await hold() }
             return now
         }
-        guard scenario == .everything, on == nil, let b = botList.first(where: { $0.id == bot }) else { return nil }
+        guard scenario == .everything || scenario == .computer && bot == "ember", on == nil, let b = botList.first(where: { $0.id == bot }) else { return nil }
         return await MainActor.run { FakeMac.of(bot: b).now }
     }
-    public func giveBackScreen(bot: String, on: String?) async throws {
-        givenBack.append(bot)
-        if scenario == .everything, let b = botList.first(where: { $0.id == bot }) { await MainActor.run { FakeMac.of(bot: b).taken(false) } }
+    /// The computers in use, as a test sets them; Ember's and c2's in `computer`.
+    private var works: [ScreenWork] = [], workPictures: [UInt64: Data] = [:]
+    /// How often they were asked for, and the numbers each picture was asked with.
+    public private(set) var workLists = 0, workAsks: [UInt64?] = []
+    /// An older environment, which doesn't know the calls.
+    public private(set) var olderScreens = false
+    public func setOlderScreens(_ on: Bool) { olderScreens = on }
+    public func setWork(_ work: ScreenWork, jpeg: Data? = nil) {
+        if let n = work.picture, let jpeg { workPictures[n] = jpeg }
+        works.removeAll { $0.worker == work.worker && $0.computer == work.computer }
+        works.insert(work, at: 0)
+        emit(.screenWorkChanged(work.worker, computer: work.computer, work))
+    }
+    public func endWork(_ worker: ScreenWorker, computer: String) {
+        works.removeAll { $0.worker == worker && $0.computer == computer }
+        emit(.screenWorkChanged(worker, computer: computer, nil))
+    }
+    public func screenWorks() async throws -> [ScreenWork] {
+        workLists += 1
+        if olderScreens { throw ScreenNotOffered() }
+        guard scenario == .computer else { return works }
+        return await [sampleWork(.bot("ember")), sampleWork(.session("c2"))].compactMap { $0?.now }
+    }
+    public func screenWork(_ worker: ScreenWorker, after: UInt64?, on: String?) async throws -> (now: ScreenWork, picture: ScreenPicture?)? {
+        try reaches(on == SampleData.computerName ? nil : on)
+        if let on, offPlaces.contains(on) { try await Task.sleep(for: offTakes); throw Failure("not reachable") }
+        if olderScreens { throw ScreenNotOffered() }
+        workAsks.append(after)
+        if scenario == .computer { return await sampleWork(worker) }
+        guard let work = works.first(where: { $0.worker == worker && (on == nil || $0.computer == on) }) else { return nil }
+        return (work, work.picture.flatMap { n in n == after ? nil : workPictures[n].map { ScreenPicture(number: n, jpeg: $0) } })
+    }
+    private var began: ContinuousClock.Instant?
+    private func sampleWork(_ worker: ScreenWorker) async -> (now: ScreenWork, picture: ScreenPicture?)? {
+        guard [.bot("ember"), .session("c2")].contains(worker) else { return nil }
+        let name = switch worker { case .bot(let id): botList.first { $0.id == id }?.name ?? id; case .session(let id): sessionList.first { $0.id == id }.map { AgentLook.of($0.backend).name } ?? id }
+        let now = await MainActor.run { FakeMac.of(bot: Bot(id: worker.id, name: name, mainSession: worker.id)).now }
+        var work = ScreenWork(worker: worker, computer: SampleData.computerName, app: now.app, doing: now.doing, picture: now.number, pointer: now.pointer, taken: now.taken ? .init(mine: true) : nil)
+        switch UserDefaults.standard.string(forKey: "use") {
+        case "waiting": work.picture = nil; work.pointer = nil; return (work, nil)
+        // The picture comes a while after the bot began.
+        case "late":
+            if began == nil { began = .now }
+            if began!.duration(to: .now) < .seconds(11) { work.picture = nil; work.pointer = nil; return (work, nil) }
+        case "browser": work.on = .browser
+        case "held": work.taken = .init(mine: true); work.pointer = nil
+        case "other": work.taken = .init(by: "iPad"); work.pointer = nil
+        default: break
+        }
+        return (work, now.number.flatMap { n in now.picture.map { ScreenPicture(number: n, jpeg: $0) } })
+    }
+    /// The thinking bubble says what the bot does on the made-up computer.
+    private func playComputer() async {
+        guard !playing, let bot = botList.first(where: { $0.id == "ember" }) else { return }
+        playing = true
+        while !continuations.isEmpty, statusLines["s_ember"] != nil {
+            emit(.turnStep(subject: "s_ember", text: await MainActor.run { FakeMac.of(bot: bot).doing }))
+            for worker in [ScreenWorker.bot("ember"), .session("c2")] { if let work = await sampleWork(worker)?.now { emit(.screenWorkChanged(worker, computer: work.computer, work)) } }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        playing = false
+    }
+    public func giveBackScreen(_ worker: ScreenWorker, on: String?) async throws {
+        givenBack.append(worker.id)
+        if scenario == .everything || scenario == .computer { await MainActor.run { FakeMac.own.taken(false) } }
     }
     public func routines(bot: String) async throws -> RoutineListing {
         try await maybeFail()
@@ -1192,12 +1387,6 @@ public actor FakeEngineClient: EngineClient {
         }
         guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return RoutineListing(routines: [], away: routinesAway) }
         return RoutineListing(routines: withHost { $0.routines.filter { $0.bot == bot }.map(\.view) }, away: routinesAway)
-    }
-
-    public func looks(session: String) async throws -> OwnWorkListing {
-        try await maybeFail()
-        let its = session == botList.first { $0.id == "alpha" }?.mainSession
-        return OwnWorkListing(looks: its ? SampleData.looks : [], next: its ? SampleData.now + 4 * 3_600_000 : nil)
     }
 
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }
@@ -1304,6 +1493,8 @@ public actor FakeEngineClient: EngineClient {
         for i in noticeList.indices where id == nil || noticeList[i].id == id { noticeList[i].seen = true }
     }
     public func noticesDismiss(id: String?) async throws {
+        if ProcessInfo.processInfo.arguments.contains("-dismissRefused") { throw EnvironmentRefused(words: "That notice is still needed.") }
+        try await maybeFail()
         noticeCalls.append(("dismiss", id))
         noticeList.removeAll { id == nil || $0.id == id }
     }
@@ -1381,7 +1572,7 @@ public actor FakeEngineClient: EngineClient {
     private var privateChats: [String] = []
     private var schedules: [String: CodeSchedulePage] = [:]
     public func codeSchedules() async throws -> CodeSchedules {
-        guard scenario == .work else { throw SessionPanelUnavailable() }
+        guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
         return CodeSchedules(routines: schedules.values.map(\.routine))
     }
     public func codeSchedule(_ row: CodeSchedule) async throws -> CodeSchedulePage {
@@ -1397,6 +1588,7 @@ public actor FakeEngineClient: EngineClient {
         return row
     }
     public func scheduleAction(_ row: CodeSchedule, _ action: ScheduleAction) async throws -> String? {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "The routine is busy.") }
         let current = try await codeSchedule(row)
         switch action {
         case .pause(let paused): schedules[row.key]?.routine.state = paused ? "paused" : "active"
@@ -1425,6 +1617,7 @@ public actor FakeEngineClient: EngineClient {
         return ProjectPage(project: sampleProject, sessions: members, suggestions: [.init(title: "Review", text: "Check the latest changes.")])
     }
     public func editProject(_ original: ProjectInfo, to updated: ProjectInfo) async throws {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "The project is finished.") }
         guard sampleProject.id == original.id else { throw SessionPanelUnavailable() }
         _ = try updated.patch(from: original)
         sampleProject = updated
@@ -1439,6 +1632,7 @@ public actor FakeEngineClient: EngineClient {
         emit(.sessionChanged(sessionList[i]))
     }
     public func tellMembers(_ id: String, words: String, message: String) async throws -> ProjectDelivery {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "The project is finished.") }
         let members = try await codeProject(id).sessions.filter { $0.archived != true }
         return ProjectDelivery(told: members.count, missed: [])
     }
@@ -1449,6 +1643,7 @@ public actor FakeEngineClient: EngineClient {
         instructionEdits[(project ?? "") + "/" + (note ?? "")] ?? ""
     }
     public func saveInstructions(project: String?, note: String?, text: String?) async throws {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "The folder is read only.") }
         instructionEdits[(project ?? "") + "/" + (note ?? "")] = text
     }
     public func exportMessages(_ id: String) async throws -> [ChatMessage] { conversations[id] ?? [] }
@@ -1461,20 +1656,26 @@ public actor FakeEngineClient: EngineClient {
         return ToolPictures(items: [])
     }
     public func phoneControls() async throws -> PhoneControls {
+        if scenario == .sideChats { return PhoneControls(features: ["deleteSideChats"], privateChats: []) }
         guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
-        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession"], privateChats: privateChats)
+        // What only some environments have: where every place is asked for.
+        let rare = ProcessInfo.processInfo.arguments.contains("-everyPlace") ? ["simulator", "talk"] : []
+        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession", "saveFile", "browserPoint", "browserDevice", "pluginLog", "settingsFile", "account", "otherAgents", "onePicks", "pluginPanels"], privateChats: privateChats)
     }
-    private var terminals: [String: String] = [:]
+    private var terminals: [String: FakeTerminal] = [:]
+    /// What reached a terminal, a piece for each call.
+    func terminalWrites(_ tab: String) -> [String] { terminals[tab]?.writes ?? [] }
     private var readers: [String: AsyncStream<TerminalText>.Continuation] = [:]
     public func openTerminal(_ id: String, on environment: String, cols: Int, rows: Int) async throws -> String {
         guard scenario == .work, id == "c3", environment == "Studio" else { throw SessionPanelUnavailable() }
+        try once("This session may not open a terminal.")
         let tab = UUID().uuidString
-        terminals[tab] = "$ "
+        terminals[tab] = FakeTerminal()
         return tab
     }
     public func runCommand(_ id: String, command: ReplyCommand) async throws -> String {
         let tab = try await openTerminal(id, on: "Studio", cols: 80, rows: 24)
-        terminals[tab] = "$ " + command.line + "\n"
+        _ = terminals[tab]?.write(command.line + "\r")
         return tab
     }
     public func watchTerminal(_ id: String, tab: String) async throws -> (TerminalText, AsyncStream<TerminalText>) {
@@ -1482,15 +1683,14 @@ public actor FakeEngineClient: EngineClient {
         let (stream, reader) = AsyncStream<TerminalText>.makeStream()
         readers[tab]?.finish()
         readers[tab] = reader
-        return (TerminalText(kept), stream)
+        return (TerminalText(kept.kept), stream)
     }
     public func terminalAction(_ id: String, tab: String, _ action: TerminalAction) async throws {
         guard id == "c3", terminals[tab] != nil else { throw SessionPanelUnavailable() }
+        if case .close = action { try once("A program there is still writing.") }
         switch action {
         case .write(let data, _):
-            let part = data + "\n$ "
-            terminals[tab]?.append(part)
-            readers[tab]?.yield(TerminalText(part))
+            if let part = terminals[tab]?.write(data) { readers[tab]?.yield(TerminalText(part)) }
         case .resize: break
         case .close:
             readers.removeValue(forKey: tab)?.finish()
@@ -1507,6 +1707,7 @@ public actor FakeEngineClient: EngineClient {
         return tab
     }
     public func findSessions(_ query: String) async throws -> SessionMatches {
+        if readsOnce("find " + query) { throw Failure("unreachable") }
         let hits: [SessionMatches.Hit] = sessionList.compactMap { row in
             guard let m = conversations[row.id]?.last(where: { !$0.text.isEmpty && $0.text.localizedCaseInsensitiveContains(query) }) else { return nil }
             return SessionMatches.Hit(session: row.id, text: m.text, by: m.role == .user ? "person" : "agent", seq: EarlierShown.seq(ofMessage: m.id))
@@ -1524,7 +1725,7 @@ public actor FakeEngineClient: EngineClient {
         OutsideSessions(sessions: [.init(token: "sample", folder: "shop", title: "Check the folder picker", backend: "MOSS Code")], failed: nil)
     }
     public func openOutside(_ token: String) async throws -> String { "c3" }
-    public func planUsage(on computer: String?) async throws -> PlanUsage {
+    public func planUsage(on computer: String?, opened: Bool) async throws -> PlanUsage {
         // Codex last read two hours ago, its 5 hours over since; Claude Code just read; Antigravity never.
         let now = clock(), hour: Int64 = 3_600_000, here = computer ?? "Studio"
         // For pictures of the ring: `-planUsed 100`.
@@ -1537,31 +1738,36 @@ public actor FakeEngineClient: EngineClient {
     public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals {
         // A longer period has more of it.
         let part = from == 0 ? 6 : Double(to - from) / 604_800_000
-        func of(_ key: String, _ input: Double, _ output: Double, _ cost: Double?) -> UsageTotals.Total {
-            .init(key: key, inputTokens: Int64(input * part), outputTokens: Int64(output * part), costUsd: cost.map { $0 * part })
+        func of(_ key: String, _ input: Double, _ output: Double, _ cost: Double?, _ speed: UsageTotals.Speed? = nil, reported: Double? = nil, inPlan: Bool? = nil) -> UsageTotals.Total {
+            // Of all time some of it is a provider's own word; of a week all of it is reckoned.
+            .init(key: key, inputTokens: Int64(input * part), outputTokens: Int64(output * part), costUsd: cost.map { $0 * part }, speed: speed, reportedUsd: from == 0 ? reported.map { $0 * part } : nil, inPlan: inPlan)
         }
         switch group {
-        case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04)])
-        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 1_400_000, 151_000, 4.62), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
-        case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0)])
+        case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil, inPlan: true), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04, reported: 0.04)])
+        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 2_275_000, 232_000, 5.45, .init(tokensPerSecond: 62.3, firstWordMs: 1430, answers: 120), reported: 3.35), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
+        case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35, reported: 2.35), of("alpha", 1_200_000, 120_000, 3.1, reported: 1), of("luna", 90_000, 8000, 0)])
         case "computer": return UsageTotals(groups: [of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05)])
         case "day":
             // Each week alike: a day without use, one with nothing priced, one free.
             let week: [(part: Double, cost: Double?)?] = [(0.22, 1.2), (0.1, nil), nil, (0.31, 2.4), (0.05, 0), (0.18, 0.9), (0.14, 0.95)]
             let days = UsageTotals(groups: []).days(from: from, to: to, by: .tokens, most: 42).reversed()
             return UsageTotals(groups: days.enumerated().compactMap { i, day in
-                week[i % 7].map { .init(key: day.key, inputTokens: Int64(3_450_000 * $0.part), outputTokens: Int64(330_000 * $0.part), costUsd: $0.cost) }
+                week[i % 7].map { .init(key: day.key, inputTokens: Int64(3_450_000 * $0.part), outputTokens: Int64(330_000 * $0.part), costUsd: $0.cost, reportedUsd: from == 0 && i % 7 == 3 ? $0.cost : nil) }
             })
         case "session": return UsageTotals(groups: [of("-", 40_000, 3000, nil), of("c1", 1_200_000, 120_000, 3.1)])
-        case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.6), of("own", 240_000, 20_000, 0.5)])
+        case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.48), of("own", 240_000, 20_000, 0.5), of("service:Voice", 0, 0, 0.12)])
         default: return UsageTotals(groups: [])
         }
+    }
+    public func usageForSession(on computer: String?, from: Int64, to: Int64, session: String) async throws -> UsageTotals {
+        UsageTotals(groups: session == "c1" ? [.init(key: "unpriced:Voice", inputTokens: 0, outputTokens: 0, costUsd: nil)] : [])
     }
     public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {
         CodeUsageRows(rows: [.init(id: "row", computer: computer ?? "Studio", source: "MOSS Code", at: to - 60000,
                                    inputTokens: 14000, outputTokens: 1200, model: nil, costUsd: nil)], next: nil)
     }
     public func beginPrivate(computer: String, model: String?, effort: String?) async throws -> String {
+        try once("It has as many private chats as it can keep.")
         let id = "private-" + UUID().uuidString
         privateChats.append(id)
         conversations[id] = []
@@ -1569,6 +1775,7 @@ public actor FakeEngineClient: EngineClient {
     }
     public func endPrivate(_ id: String) async throws {
         guard privateChats.contains(id) else { throw SessionPanelUnavailable() }
+        try once("Its last answer is still being written.")
         conversations[id] = nil
         privateChats.removeAll { $0 == id }
     }
@@ -1581,6 +1788,12 @@ public actor FakeEngineClient: EngineClient {
         style: .init(now: "default", list: [.init(name: "Brief")]), compactAt: .init(size: nil, auto: .init(limit: 128000, room: 8000),
         sizes: [.init(limit: 128000, room: 8000), .init(limit: 64000, room: 4000)]), changesFolder: true, plans: true)
     public func changeWork(_ id: String, _ change: WorkChange) async throws {
+        switch change {
+        case .many: break
+        case .style: try once("That style is gone.")
+        case .compactAt: try once("The model has less room than that.")
+        case .folder: try once("That folder belongs to another session.")
+        }
         switch change {
         case .many(let on): workControls.manyAgents?.on = on
         case .style(let name): workControls.style?.now = name
@@ -1626,6 +1839,7 @@ public actor FakeEngineClient: EngineClient {
         WorkLabels(labels: of.filter { ["call:watch", "task:tests"].contains($0) }.map { .init(of: $0, label: "Watch folder picker tests") }, making: [])
     }
     public func stopTask(_ id: String, task: String?) async throws -> Int {
+        try once("It is saving its work.")
         var count = 0
         for i in jobs.indices where jobs[i].canStop && (task == nil || task == jobs[i].id) {
             jobs[i].state = "done"; jobs[i].canStop = false; jobs[i].endedAt = clock(); count += 1
@@ -1634,6 +1848,18 @@ public actor FakeEngineClient: EngineClient {
     }
     public func clearTasks(_ id: String) async throws { jobs.removeAll { !$0.running } }
     public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? { start ? (id == "c1" ? "c3" : "c1") : nil }
+    public private(set) var cardsPutAway: [(session: String, card: String)] = []
+    public func putAway(_ id: String, card: String) async throws {
+        try await maybeFail()
+        cardsPutAway.append((id, card))
+        if sessionList.contains(where: { $0.id == id && $0.closing?.id == card }) { closingGoes(id) }
+    }
+    /// The person wrote or put it away.
+    private func closingGoes(_ session: String) {
+        guard let i = sessionList.firstIndex(where: { $0.id == session && $0.closing != nil }) else { return }
+        sessionList[i].closing = nil; sessionList[i].needsYou = nil
+        emit(.sessionChanged(sessionList[i]))
+    }
     public func outputs(_ id: String) async throws -> SessionOutputs {
         SessionOutputs(items: [.init(id: "Test report.html", name: "Test report.html", kind: "page")], more: 0)
     }
@@ -1642,6 +1868,7 @@ public actor FakeEngineClient: EngineClient {
         return AnswerPins(pins: pinnedAnswers)
     }
     public func pin(_ id: String, seq: Int64, on: Bool) async throws {
+        try once("Twenty answers are pinned already.")
         pinnedAnswers.removeAll { $0.seq == seq }
         if on { pinnedAnswers.append(.init(seq: seq, text: conversations[id]?.first(where: { $0.id == "\(id)#\(seq)" })?.text ?? "")) }
     }
@@ -1652,7 +1879,7 @@ public actor FakeEngineClient: EngineClient {
     public func repositoryChanges(_ id: String) async throws -> RepositoryChanges? {
         guard scenario == .work else { return nil }
         let pulls: [RepositoryChanges.Pull] = pullMade ? [.init(number: 7, title: "Check keyboard navigation", url: "https://example.com/pull/7",
-            state: "open", repo: "sample/shop", checks: "running", counts: .init(total: 4, done: 2, failed: 0), added: 1, removed: 1, linked: nil)] : []
+            state: "open", repo: "sample/shop", checks: "running", counts: .init(total: 4, done: 2, failed: 0), added: 1, removed: 1, linked: Self.refusesOnce ? true : nil)] : []
         return RepositoryChanges(label: currentBranch, base: "main", repository: "sample/shop", added: 1, removed: 1, files: 1, uncommitted: 0, prs: pulls, canCreatePr: !pullMade)
     }
     public func branches(_ id: String) async throws -> BranchList {
@@ -1667,6 +1894,13 @@ public actor FakeEngineClient: EngineClient {
         RestorePreview(now: "current", total: 1, after: 0, largeTotal: 0, files: [.init(path: "Sources/Retry.swift", what: "changes", after: nil)], large: [])
     }
     public func repositoryAction(_ id: String, _ action: RepositoryAction) async throws {
+        switch action {
+        case .seen: try once("The file changed meanwhile.")
+        case .branch: break
+        case .createPR: try once("The branch has nothing new.")
+        case .unlinkPR: try once("It was linked by its author.")
+        case .restore: try once("The files changed since you looked.")
+        }
         switch action {
         case .seen(_, let mark, let seen):
             guard mark == "revision" else { throw SessionPanelUnavailable() }
@@ -1706,6 +1940,7 @@ public actor FakeEngineClient: EngineClient {
         return FolderMatches(hits: hits, next: nil, cut: false)
     }
     public func createFile(name: String, format: String) async throws -> CreatedFile {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "That name is unavailable.") }
         guard scenario == .work else { throw SessionPanelUnavailable() }
         let file = (name.isEmpty ? "Untitled" : name) + "." + format
         let id = "p.Studio/" + file
@@ -1715,15 +1950,46 @@ public actor FakeEngineClient: EngineClient {
     public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await maybeFail()
         if path == "Sources/Retry.swift" {
-            let bytes = Data("let delay = 4".utf8)
-            return SessionFilePage(entries: nil, data: bytes, size: bytes.count, modified: 1, next: nil)
+            guard let bytes = sample.data, offset <= bytes.count else { throw SessionPanelUnavailable() }
+            return SessionFilePage(entries: nil, data: bytes.dropFirst(offset), size: bytes.count, modified: sample.modified, next: nil)
         }
         let entry = SessionFilePage.Entry(name: path.isEmpty ? "Sources" : "Retry.swift", folder: path.isEmpty)
         return SessionFilePage(entries: [entry], data: nil, size: nil, modified: nil, next: nil)
     }
-    public func options(session: String) async throws -> SessionOptions {
+    /// The sample file as it stands, and what an agent does to it meanwhile (tests, and `-fileChanges` for the pictures).
+    private var sample: (data: Data?, modified: Int64) = (Data("let delay = 4".utf8), 1)
+    /// The folder's environment lets nothing be saved, and says why.
+    private var saveRefusal: String?
+    private var savesUnanswered = false
+    func answerNoSaves(_ on: Bool) { savesUnanswered = on }
+    func refuseSaves(_ words: String?) { saveRefusal = words }
+    func changeSample(_ text: String?) { sample = (text.map { Data($0.utf8) }, sample.modified + 1) }
+    public func saveFile(session: String, path: String, data: Data, was: FileStamp?) async throws -> FileSaved {
+        if ProcessInfo.processInfo.arguments.contains("-saveWhileTyping") { await waitForTyping() }
         try await maybeFail()
-        return optionsBySession[session] ?? SessionOptions(awake: false, connectors: [.init(id: "calendar", name: "Calendar", on: true), .init(id: "issues", name: "Issues", on: true),
+        guard path == "Sources/Retry.swift" else { throw SessionPanelUnavailable() }
+        if savesUnanswered { return .unanswered }
+        if let saveRefusal { throw EnvironmentRefused(words: saveRefusal) }
+        if ProcessInfo.processInfo.arguments.contains("-saveWaits") {
+            // The folder's environment asks first, in the session.
+            let card = Card(id: "card_save0001", kind: "tool", computer: "Laptop", session: session, issuedAt: clock(), expiresAt: Int64.max, hash: String(repeating: "5", count: 64),
+                            fields: ["title": .text("Change a file on Laptop?"), "paths": .list(["home/Laptop/shop/" + path])],
+                            options: [CardOption(id: "once", kind: .approve, label: "Allow once"), CardOption(id: "refuse", kind: .deny, label: "Refuse")])
+            raise(card)
+            while cardList.contains(where: { $0.id == card.id }) { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        if was != nil, sample.modified == 1, ProcessInfo.processInfo.arguments.contains("-fileChanges") { changeSample("let delay = 9") }
+        if let was {
+            guard let now = sample.data else { return .gone }
+            guard was == FileStamp(size: now.count, modified: sample.modified) else { return .changed }
+        }
+        sample = (data, sample.modified + 1)
+        return .saved(FileStamp(size: data.count, modified: sample.modified))
+    }
+    public func options(session: String) async throws -> SessionOptions {
+        if optionsBySession[session] != nil, ProcessInfo.processInfo.arguments.contains("-optionsAway") { throw Failure("offline") }
+        try await maybeFail()
+        return optionsBySession[session] ?? SessionOptions(awake: false, connectors: [.init(id: "calendar", name: "Calendar", on: true), .init(id: "issues", name: "Issues", on: true, needsSignIn: Self.refusesOnce, canSignIn: Self.refusesOnce),
             .init(id: "walks", name: "Walks", on: true, pages: [.init(id: "walks_overview", name: "Weekly distance")])])
     }
     public func setOption(session: String, _ change: SessionOption) async throws {
@@ -1737,8 +2003,8 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var deletedCodingSessions: [String] = []
     public func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String] {
         try await maybeFail()
-        guard confirmed, scenario == .work, !privateChats.contains(id),
-              sessionList.contains(where: { $0.id == id && $0.canDeleteFromCode }) else { throw SessionEditUnavailable() }
+        guard confirmed, scenario == .work || scenario == .sideChats, !privateChats.contains(id),
+              sessionList.contains(where: { $0.id == id && ($0.canDeleteFromCode || $0.sideOf != nil) }) else { throw SessionEditUnavailable() }
         deletedCodingSessions.append(id)
         sessionList.removeAll { $0.id == id }
         conversations[id] = nil
@@ -1746,6 +2012,7 @@ public actor FakeEngineClient: EngineClient {
         return []
     }
     public func organize(session: String, edit: SessionEdit) async throws {
+        if ProcessInfo.processInfo.arguments.contains("-refuseOrganization") { throw EnvironmentRefused(words: "That session is busy.") }
         try await maybeFail()
         guard let i = sessionList.firstIndex(where: { $0.id == session }) else { throw SessionEditUnavailable() }
         switch edit {
@@ -1791,6 +2058,8 @@ public actor FakeEngineClient: EngineClient {
     private var held: CheckedContinuation<Void, Never>?
     private var awaited: CheckedContinuation<Void, Never>?
     public func holdSend() { holdsSend = true }
+    private var loseAnswer = false
+    func loseNextSendAnswer() { loseAnswer = true }
     public func sendIsOnItsWay() async { if held == nil { await withCheckedContinuation { awaited = $0 } } }
     public func letSendGo() { holdsSend = false; held?.resume(); held = nil }
 
@@ -1820,14 +2089,16 @@ public actor FakeEngineClient: EngineClient {
         if scenario == .sendFails { throw Failure("send failed") }
         // A resend with the same client id is not a second message.
         if sent.contains(where: { $0.clientMessageId == clientMessageId }) { return }
-        sent.append((session, text, clientMessageId))
+        sent.append((session, text, clientMessageId)); sentPictures.append(images)
         filesThisMessage[session] = nil
         var m = ChatMessage(id: clientMessageId, role: .user, text: text, at: clock())
         if let to = replyTo, let i = at(to, in: session), let all = conversations[session] {
             m.answers(ReplyLink(id: all[i].id, thread: root(i, in: all), said: .init(mine: all[i].role == .user, text: all[i].text), on: on))
         }
         conversations[session, default: []].append(m)
+        if loseAnswer { loseAnswer = false; throw Failure("No answer") }
         emit(.message(subject: session, m))
+        closingGoes(session)
         let isBot = botList.contains { $0.mainSession == session }
         let line = isBot ? "\(botList.first { $0.mainSession == session }?.name ?? "Bot") is thinking" : "Working"
         statusLines[session] = line
@@ -1846,6 +2117,7 @@ public actor FakeEngineClient: EngineClient {
     private var addedFolders: [String: [String]] = [:]
 
     public func messageBox(session: String) async throws -> MessageBox {
+        if addedFolders[session] != nil, ProcessInfo.processInfo.arguments.contains("-folderListAway") { throw Failure("offline") }
         guard var box = boxSays, let row = sessionList.first(where: { $0.id == session }) else { throw MessageBoxNotOffered() }
         box.sideChats = box.sideChats && row.sideOf == nil && (scenario != .branches || SampleData.backends.first { $0.id == row.backend }?.sideChats == true)
         box.waiting = waiting[session] ?? []
@@ -1870,7 +2142,7 @@ public actor FakeEngineClient: EngineClient {
         guard boxSays != nil else { throw MessageBoxNotOffered() }
         acts.append(act)
         func leaves(_ seq: Int64, _ mark: Delivery) throws -> MessageBox.Waiting {
-            guard let i = waiting[session]?.firstIndex(where: { $0.seq == seq }), let m = waiting[session]?.remove(at: i) else { throw Failure("that message isn't waiting any more") }
+            guard let i = waiting[session]?.firstIndex(where: { $0.seq == seq }), let m = waiting[session]?.remove(at: i) else { throw MessageNotWaiting() }
             let id = "\(session)#\(seq)"
             if mark == .takenBack { conversations[session]?.removeAll { $0.id == id } }
             else if let at = conversations[session]?.firstIndex(where: { $0.id == id }) { conversations[session]?[at].delivery = mark }
@@ -1960,8 +2232,12 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var questionsAnswered: [(session: String, answers: [String: String])] = []
     private var answeredQuestions: Set<String> = []
 
+    /// An agent that takes words alone.
+    private var takesFiles = true
+    func setTakesFiles(_ on: Bool) { takesFiles = on }
     public func composerOffers(session: String, kind: ConversationKind) async throws -> ComposerOffers {
         try await maybeFail()
+        if !takesFiles { return ComposerOffers() }
         switch kind {
         case .bot:
             // A bot gets no model or effort row: the engine's offers for a bot carry neither.
@@ -2008,7 +2284,14 @@ public actor FakeEngineClient: EngineClient {
     }
     public static let fileLimit = StagingLimits.maxFileBytes
     public private(set) var stagedFiles: [String] = []
+    private var holdsUpload = false
+    private var heldUpload: CheckedContinuation<Void, Never>?
+    private var uploadAwaited: CheckedContinuation<Void, Never>?
+    public func holdUpload() { holdsUpload = true }
+    public func uploadIsOnItsWay() async { if heldUpload == nil { await withCheckedContinuation { uploadAwaited = $0 } } }
+    public func letUploadGo() { holdsUpload = false; heldUpload?.resume(); heldUpload = nil }
     public func stageFile(session: String, name: String, data: Data) async throws -> StagedFile {
+        if holdsUpload { await withCheckedContinuation { heldUpload = $0; uploadAwaited?.resume(); uploadAwaited = nil } }
         try await maybeFail()
         if Int64(data.count) > Self.fileLimit { throw FileTooLarge(limit: Self.fileLimit) }
         if filesThisMessage[session, default: 0] >= StagingLimits.maxFilesPerMessage { throw TooManyFiles(limit: StagingLimits.maxFilesPerMessage) }
@@ -2087,8 +2370,12 @@ public actor FakeEngineClient: EngineClient {
     private var libraryLooks = 0
     public func setLibraryLooks(_ n: Int) { libraryLooks = n }
     public func setLibrary(_ items: [LibraryItem]) { libraryItems = items }
+    /// Tests: the next page further back waits on its way.
+    private var beforeLibraryPage: (@Sendable () async -> Void)?
+    func holdNextLibraryPage(_ hold: @escaping @Sendable () async -> Void) { beforeLibraryPage = hold }
     public func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage {
         try await maybeFail()
+        if cursor != nil, let hold = beforeLibraryPage { beforeLibraryPage = nil; await hold() }
         if libraryLooks > 0 { libraryLooks -= 1; return LibraryPage(items: [], next: nil, asking: true) }
         let words = ask.words.lowercased().split(separator: " ")
         func by(_ i: LibraryItem) -> LibraryAsk.By { i.attached || i.own ? .person : i.session == nil && i.bot != nil ? .bots : .sessions }
@@ -2119,6 +2406,8 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var botsMadeToday = 0
     public static let botsPerDay = 5
     public func createBot(name: String, model: String?, instructions: String?) async throws -> Bot {
+        // A slow link (`-slowCreate`): the bot is still being made.
+        while ProcessInfo.processInfo.arguments.contains("-slowCreate") { try await Task.sleep(for: .milliseconds(200)) }
         try await maybeFail()
         if botsMadeToday >= Self.botsPerDay {
             throw BotCreateRefused(message: "This phone has made \(Self.botsPerDay) bots today, the most a phone may make in a day. Try again tomorrow, or make it on \(SampleData.computerName).")
@@ -2149,12 +2438,18 @@ public actor FakeEngineClient: EngineClient {
     /// The next watches refuse a take-over.
     private var takeRefused = false
     public func setTakeRefused(_ on: Bool) { takeRefused = on }
+    /// The next watches answer a take-over only once `releaseTake()` is called on them.
+    private var takeGated = false
+    public func setTakeGated(_ on: Bool) { takeGated = on }
     /// The watches started, in order: tests read what each was acknowledged with.
     public private(set) var watches: [FakeTabWatch] = []
     /// A computer that offers no watching (an older engine): the next `watchableTabs` throws.
     public private(set) var offersWatching = true
     public func setOffersWatching(_ on: Bool) { offersWatching = on }
 
+    /// The tabs a test lists; nil: the sample's.
+    private var tabs: [ViewableTab]?
+    public func setTabs(_ all: [ViewableTab]) { tabs = all }
     /// How many times the tabs were listed.
     public private(set) var watchableCalls = 0
     /// The environments the calls about pages and screens named, in order; "" is the one this phone is connected to. One in `olderPlaces` can't be shown from here.
@@ -2171,8 +2466,32 @@ public actor FakeEngineClient: EngineClient {
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         guard offersWatching else { throw Failure("no such door") }
         if case .unreachable = connection { throw Failure("unreachable") }
+        if let on, offPlaces.contains(on) { try await Task.sleep(for: offTakes); throw Failure("not reachable") }
+        if let tabs { return tabs }
         if scenario == .work, let openedTab { return [openedTab] }
         return scenario == .browserTab ? [SampleData.alphaTab] : []
+    }
+    /// The tab's newest picture, by its number; none at first where `setTabPicture(nil)`.
+    private var tabStill: TabPicture? = TabPicture(number: 1, jpeg: SampleData.tabJPEG(shade: 0.95, label: "Quarterly report"))
+    private var stills: UInt64 = 1
+    /// The agent takes a picture of its tab; nil: there is none of the page it is on.
+    public func setTabPicture(_ jpeg: Data?) { stills += 1; tabStill = jpeg.map { TabPicture(number: stills, jpeg: $0) } }
+    /// An older engine: no single pictures of a tab.
+    private var offersPictures = true
+    public func setOffersPictures(_ on: Bool) { offersPictures = on }
+    /// The next calls about the tab find it closed, or the environment out of reach.
+    private var tabProblem: (any Error)?
+    public func setTabProblem(_ error: (any Error)?) { tabProblem = error }
+    /// What each call for a picture said it had, in order.
+    public private(set) var pictureAsks: [UInt64?] = []
+    public func tabPicture(id: String, after: UInt64?, on: String?) async throws -> TabPicture? {
+        try reaches(on)
+        pictureAsks.append(after)
+        if let tabProblem { throw tabProblem }
+        guard offersPictures else { throw TabPicturesNotOffered() }
+        guard (scenario == .browserTab && id == SampleData.alphaTab.id) || (scenario == .work && id == openedTab?.id) else { throw Failure("no such tab") }
+        guard let tabStill else { throw TabPageLoading() }
+        return tabStill.number == after ? nil : tabStill
     }
     public func watchTab(id: String, on: String?) async throws -> TabWatching {
         try reaches(on)
@@ -2180,8 +2499,39 @@ public actor FakeEngineClient: EngineClient {
         guard (scenario == .browserTab && id == SampleData.alphaTab.id) || (scenario == .work && id == openedTab?.id) else { throw Failure("no such tab") }
         let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces, relayed: relayedWatches)
         w.refusesTake = takeRefused
+        if takeGated { w.gateTake() }
         watches.append(w)
         return w
+    }
+    /// What was pointed at, and what each page was asked to be shown as, in order.
+    public private(set) var pointedAt: [PageChoice] = []
+    public private(set) var shownAs: [PageDevice?] = []
+    /// The page isn't there to be read or resized.
+    private var pageAway = false
+    public func setPageAway(_ away: Bool) { pageAway = away }
+    /// The page went on since it was read.
+    private var pageChanged = false
+    public func setPageChanged(_ on: Bool) { pageChanged = on }
+    public func pointAt(tab: String, on: String?) async throws -> PageReading {
+        if pageAway { throw Failure("away") }
+        return PageReading(title: "Quarterly report", url: "https://example.com/reports/q3", size: CGSize(width: 640, height: 400), parts: [
+            PagePart(at: CGRect(x: 16, y: 24, width: 420, height: 72), kind: "heading", name: "Quarterly report"),
+            PagePart(at: CGRect(x: 16, y: 120, width: 600, height: 200), kind: "section", name: ""),
+            PagePart(at: CGRect(x: 40, y: 240, width: 160, height: 48), kind: "button", name: "Download"),
+        ], picture: SampleData.pageJPEG(CGSize(width: 640, height: 400)))
+    }
+    public func pointed(tab: String, at choice: PageChoice, on: String?) async throws -> PartWords {
+        if pageAway { throw Failure("away") }
+        if pageChanged { throw PageChanged() }
+        pointedAt.append(choice)
+        return PartWords(words: "Download\nas a table", place: "main > section")
+    }
+    public func showPage(tab: String, stream: String, as device: PageDevice?, on: String?) async throws {
+        guard !pageAway, let w = watches.last, w.stream == stream else { throw Failure("away") }
+        shownAs.append(device)
+        // The page lays out anew: the stream says its size, and a picture comes.
+        w.bring(.config(codec: .jpeg, width: device?.width ?? 640, height: device?.height ?? 400, codecString: "jpeg"))
+        w.bring(.frame(key: true, timestamp: 9_000 + Int64(shownAs.count), data: SampleData.pageJPEG(CGSize(width: device?.width ?? 640, height: device?.height ?? 400))))
     }
     // MARK: Watching the computer's screen
 
@@ -2210,7 +2560,7 @@ public actor FakeEngineClient: EngineClient {
         try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
-        if scenario == .everything { return await MainActor.run { ComputerDisplays(displays: [FakeMac.own.display]) } }
+        if scenario == .everything || scenario == .computer { return await MainActor.run { ComputerDisplays(displays: [FakeMac.own.display]) } }
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
         return ComputerDisplays(displays: screenDisplays ?? FakeScreenSamples.shared, away: FakeScreenSamples.away)
     }
@@ -2219,7 +2569,7 @@ public actor FakeEngineClient: EngineClient {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         if let words = screenRefusal ?? (FakeScreenSamples.kind == "refused" ? FakeScreenSamples.refusal : nil) { throw ScreenRefused(words: words) }
-        if scenario == .everything, let w = await MainActor.run(body: { FakeMac.with(id: display).map(FakeMacWatch.init) }) { return w }
+        if scenario == .everything || scenario == .computer, let w = await MainActor.run(body: { FakeMac.with(id: display).map(FakeMacWatch.init) }) { return w }
         guard scenario == .screenShare, (screenDisplays ?? FakeScreenSamples.shared).contains(where: { $0.id == display }) else { throw Failure("no such display") }
         let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces(of: display), cursor: FakeScreenSamples.cursorEvents(relayed: screenRelayed), relayed: screenRelayed, canControl: screenControl,
                                 // In the app, not in a test: what is copied there is a sample, so that copying can be seen.
@@ -2247,8 +2597,11 @@ public actor FakeEngineClient: EngineClient {
             let q = switched ? SampleData.switchedQuestion : SampleData.fourOptionQuestion
             return answeredQuestions.contains(q.callId) ? nil : q
         }
-        guard let q = SampleData.questions[session], !answeredQuestions.contains(q.callId) else { return nil }
+        guard let q = SampleData.questions[asksNow && Self.spokenIn.contains(session) ? "c4" : session], !answeredQuestions.contains(q.callId) else { return nil }
         return q
+    }
+    private static func asked(_ q: AskQuestion, _ state: AskedQuestion.State, at: Int64) -> ChatMessage {
+        ChatMessage(id: q.callId, role: .question, text: q.text, at: at, question: AskedQuestion(callId: q.callId, parts: q.questions.map { .init(header: $0.header, text: $0.text, options: $0.options.map(\.label)) }, state: state))
     }
     public func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) async throws {
         try await maybeFail()
@@ -2259,18 +2612,25 @@ public actor FakeEngineClient: EngineClient {
         let given = QuestionAnswer.shown(asked: question.questions.map(\.text), given: answers.map { .init(question: $0.key, answer: $0.value) }, skipped: false)
         var said = ChatMessage(id: question.callId + "-answer", role: .user, text: QuestionAnswer.words(given), at: clock(), answersQuestion: question.callId)
         said.answers = given; said.answersQuestionText = question.text
-        let asked = ChatMessage(id: question.callId, role: .note, text: "", at: clock(), question: AskedQuestion(callId: question.callId, parts: question.questions.map { .init(header: $0.header, text: $0.text, options: $0.options.map(\.label)) }, state: .answered))
-        for m in [asked, said] { conversations[session, default: []].append(m); emit(.message(subject: session, m)) }
+        // Asked before in the conversation: that row is settled. Else it comes now, as it was asked.
+        if let there = conversations[session]?.firstIndex(where: { $0.question?.callId == question.callId }) {
+            conversations[session]![there].question?.state = .answered
+            emit(.questionResolved(subject: session, callId: question.callId, state: .answered, given: given))
+        } else { let asked = Self.asked(question, .answered, at: clock()); conversations[session, default: []].append(asked); emit(.message(subject: session, asked)) }
+        conversations[session, default: []].append(said); emit(.message(subject: session, said))
         emit(.questionChanged(subject: session))
         statusLines[session] = "\(bot.name) is thinking"
         emit(.statusLine(subject: session, line: statusLines[session]!))
         Task {
-            try? await Task.sleep(for: .seconds(2.5))
+            // (`-thinks 15`: so long that a test can look at the bubble.)
+            let thinks = UserDefaults.standard.double(forKey: "thinks")
+            try? await Task.sleep(for: .seconds(thinks > 0 ? thinks : 2.5))
             let reply = ChatMessage(id: question.callId + "-reply", role: .bot, text: "Got it, I'll take care of it now.", at: clock())
             conversations[session, default: []].append(reply)
+            // (As the engine does: the answer, and then that the turn is over.)
             statusLines[session] = nil
-            emit(.statusLine(subject: session, line: nil))
             emit(.message(subject: session, reply))
+            emit(.statusLine(subject: session, line: nil))
         }
     }
     /// The second question takes the first one's place, and the stream says so.
@@ -2292,6 +2652,7 @@ public actor FakeEngineClient: EngineClient {
 
     public func stop(session: String) async throws {
         try await maybeFail()
+        try once("The turn is being handed to another environment.")
         stopped.append(session)
         statusLines[session] = nil
         let m = ChatMessage.interrupted(id: "stop-\(stopped.count)", at: clock())
@@ -2352,8 +2713,8 @@ public actor FakeEngineClient: EngineClient {
     }
 
     public func shows(_ card: Card, in app: PhoneApp) async -> Bool {
-        // One a press in Settings raised is neither a bot's nor a session's: both apps show it, as the real client does.
-        guard otherAppInstalled, hostCards[card.id] == nil else { return true }
+        // One that is neither a bot's nor a session's: both apps show it, as the real client does.
+        guard otherAppInstalled, hostCards[card.id] == nil, card.bot != nil || card.session != nil else { return true }
         return (card.bot != nil) == (app == .moss)
     }
     /// Whether the other phone app is on this phone; when it is not, each app shows every pending card.
@@ -2397,16 +2758,19 @@ public actor FakeEngineClient: EngineClient {
     }
     private var clones: [String: String] = [:]
     public func clone(on computer: String, repo: String) async throws -> String {
+        try once("GitHub knows no such repository.")
         let id = UUID().uuidString
         clones[id] = repo
         return id
     }
     public func cloneStatus(on computer: String, id: String) async throws -> RepositoryClone {
         guard let repo = clones[id] else { return RepositoryClone(state: "stopped") }
+        // (Then it is at it until it is stopped.)
+        if Self.refusesOnce { return RepositoryClone(state: "running", step: "downloading", percent: 45) }
         let name = String(repo.split(separator: "/").last ?? "")
         return RepositoryClone(state: "done", folder: .init(root: "home/\(computer)/MOSS/\(name)", name: name, repository: true))
     }
-    public func stopClone(on computer: String, id: String) async throws { clones[id] = nil }
+    public func stopClone(on computer: String, id: String) async throws { try once("It is writing its last files."); clones[id] = nil }
     public func startSession(_ request: StartRequest) async throws -> String {
         try await maybeFail()
         if let refusal { throw EnvironmentRefused(words: refusal) }
@@ -2457,6 +2821,14 @@ public actor FakeEngineClient: EngineClient {
     public func linkReach() async -> LinkReach {
         if let reach { return reach }
         return await connectionState() == .connected ? .up : .cantReach
+    }
+    /// The environment that answers when the one in use doesn't (`goToOneThatAnswers`), when a test sets it: asked for once.
+    private var answering: PairedComputer?
+    public func setAnswering(_ c: PairedComputer?) { answering = c }
+    public func goToOneThatAnswers() async -> PairedComputer? {
+        switch await linkReach() { case .up, .trying: return nil; default: break }
+        defer { answering = nil }
+        return answering
     }
     private var seqs: [String: Int] = [:]
     private var followedSeq: [String: Int] = [:]
@@ -2565,15 +2937,41 @@ public actor FakeEngineClient: EngineClient {
 
     public func setOlderSettings(_ older: Bool) { olderSettings = older }
     public func setSettingsEnvironments(_ list: [SettingsComputerList]) { settingsEnvironments = list }
-    public func setSettingsChoices(_ list: String, _ choices: [SettingChoice]) { settingsChoicesByList[list] = choices }
+    public func setSettingsChoices(_ list: String, _ choices: [SettingChoice], more: Bool = false) {
+        settingsChoicesByList[list] = choices
+        if more { openLists.insert(list) } else { openLists.remove(list) }
+    }
     public func setNextSettingsRefusal(_ words: String?) { nextSettingsRefusal = words }
-    public func secretPending() async throws -> [PrivatePrompt] { privatePrompts }
+    /// `-linkAway`: the link goes once the card is there, and is back a moment after something was typed.
+    private var linkGoes = ProcessInfo.processInfo.arguments.contains("-linkAway")
+    public func secretPending() async throws -> [PrivatePrompt] {
+        guard connection == .connected else { throw PrivateEntryUnavailable() }
+        if linkGoes {
+            linkGoes = false
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                setConnection(.unreachable(since: clock()))
+                await waitForEntry()
+                try? await Task.sleep(for: .seconds(3))
+                setConnection(.connected)
+            }
+        }
+        return privatePrompts
+    }
     public func setPrivatePrompts(_ prompts: [PrivatePrompt]) {
         privatePrompts = prompts
         emit(.secretPromptsChanged)
     }
     public func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool {
-        guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192 else { return false }
+        guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192,
+              let session = botList.first(where: { $0.id == prompt.bot })?.mainSession else { return false }
+        let row = ChatMessage.receipt(id: prompt.id, name: prompt.name, at: SampleData.ago(0))
+        conversations[session, default: []].append(row)
+        emit(.message(subject: session, row))
+        setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
+        return true
+    }
+    public func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool {
         setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
         return true
     }
@@ -2581,12 +2979,12 @@ public actor FakeEngineClient: EngineClient {
     /// Tests and pictures: what an unlock card needs, the password it takes, and what was sent for it (never the password).
     private var unlockable: [String: UnlockAbout] = [:]
     private var unlockPassword = ""
-    public private(set) var unlockEntries: [(card: String, keep: Bool)] = []
+    public private(set) var unlockEntries: [String] = []
     public func setUnlock(_ card: String, _ about: UnlockAbout?, password: String = "") { unlockable[card] = about; unlockPassword = password }
     public func unlockAbout(card: String) async throws -> UnlockAbout? { unlockable[card] }
-    public func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? {
+    public func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String? {
         guard unlockable[card] == about else { throw PrivateEntryUnavailable() }
-        unlockEntries.append((card, keep))
+        unlockEntries.append(card)
         return password == unlockPassword ? nil : "That isn't \(about.computer)'s password. Nothing was typed."
     }
 
@@ -2617,7 +3015,26 @@ public actor FakeEngineClient: EngineClient {
         return try work(&state)
     }
     public func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A {
+        if lateAnswer == request.method {
+            lateAnswer = nil
+            let answer = try await host(request)
+            answerHeld = true
+            while answerHeld { try await Task.sleep(for: .milliseconds(20)) }
+            return answer
+        }
+        if !refusedRead, ProcessInfo.processInfo.arguments.contains("-listRefused"),
+           request.method == "tool.permissions" || (request.method == "plugin.auth.list" && request.params.contains("mistral")) {
+            refusedRead = true
+            throw SettingsRefused(words: "That list is busy.")
+        }
+        if request.method == "account.status" && busy("account", "-readsRefused") || request.method == "reads.list" && busy("pages", "-pagesRefused") { throw SettingsRefused(words: "That list is busy.") }
+        if ["secret.saved", "notify.mutes", "plugin.grant.list"].contains(request.method), readsOnce(request.method) { throw SettingsRefused(words: "That list is busy.") }
+        if request.method == "settings.saveFile", ProcessInfo.processInfo.arguments.contains("-saveWhileTyping") { await waitForTyping() }
+        while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         try await maybeFail()
+        if let words = Self.hostRefusals[request.method] {
+            do { try once(words) } catch let e as EnvironmentRefused { throw SettingsRefused(words: e.words) }
+        }
         if request.method == "command.list" {
             let list = #"{"commands":[{"name":"tests.run"},{"name":"review.diff","args":{"type":"object","properties":{"range":{"type":"string"}},"required":["range"]}}]}"#
             return try request.answer(list, visible: { $0 })
@@ -2629,11 +3046,52 @@ public actor FakeEngineClient: EngineClient {
             commandsRun.append(name)
             return try request.answer(name == "review.diff" ? #"{"result":{"text":"Reviewed"}}"# : #"{"result":null}"#, visible: { $0 })
         }
+        if ["bot.figure", "bot.figureRead"].contains(request.method) {
+            hostCalls.append((request.method, request.params))
+            // An environment from before characters knows neither call.
+            guard let character else { throw HostSettingsNotOffered() }
+            guard let bot = PageRules.json(request.params)?["bot"] as? String, characterOf == bot else { return try request.answer("{}", visible: { $0 }) }
+            return try request.answer(character.answer(request.method, request.params) ?? "{}", visible: { $0 })
+        }
         if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
+        // `-instructionsLost`: the first read of a bot's instructions doesn't get through.
+        if request.method == "bot.instructions.get", instructionsLost { instructionsLost = false; throw Failure("lost") }
         hostCalls.append((request.method, request.params))
+        if ["bot.remove", "bot.archived", "bot.restore"].contains(request.method) {
+            let params = try JSONSerialization.jsonObject(with: Data(request.params.utf8)) as? [String: Any]
+            let id = params?["id"] as? String ?? ""
+            let reply: [String: Any]
+            switch request.method {
+            case "bot.remove":
+                guard let index = botList.firstIndex(where: { $0.id == id }) else { throw NotSaved() }
+                archivedBots[id] = (botList.remove(at: index), summaryList.first { $0.id == id })
+                summaryList.removeAll { $0.id == id }
+                emit(.botRemoved(id: id))
+                reply = ["ok": true]
+            case "bot.restore":
+                guard let (bot, summary) = archivedBots.removeValue(forKey: id) else { throw NotSaved() }
+                botList.append(bot)
+                emit(.botChanged(bot))
+                if let summary { summaryList.append(summary); emit(.botSummaryChanged(summary)) }
+                reply = ["bot": ["id": id, "name": bot.name]]
+            default:
+                reply = ["bots": archivedBots.values.map { ["id": $0.0.id, "name": $0.0.name] }]
+            }
+            return try request.answer(String(decoding: JSONSerialization.data(withJSONObject: reply), as: UTF8.self), visible: { $0 })
+        }
         if ["routine.edit", "routine.create"].contains(request.method), request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
-        // Three calls may name another environment, which answers them itself.
-        let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list"].contains(request.method)
+        // A plugin's panel: a tab of the environment's own, with the sample page's pictures.
+        if request.method == "session.pluginPanels" {
+            return try request.answer(#"{"panels":[{"id":"mcp-board#board","title":"Task board","plugin":"mcp-board"},{"id":"mcp-notes#notes","title":"Notes","plugin":"mcp-notes"}]}"#, visible: { $0 })
+        }
+        if request.method == "session.openPluginPanel" {
+            let asked = (try? JSONSerialization.jsonObject(with: Data(request.params.utf8))) as? [String: Any]
+            let title = asked?["panel"] as? String == "mcp-notes#notes" ? "Notes" : "Task board"
+            openedTab = ViewableTab(id: "sample-panel-" + title, computer: "Studio", owner: .other, title: title, url: "")
+            return try request.answer(#"{"tab":{"id":"sample-panel-\#(title)","computer":"Studio","title":"\#(title)","viewport":{"width":\#(asked?["width"] ?? 390),"height":\#(asked?["height"] ?? 600)},"heldByUser":false}}"#, visible: { $0 })
+        }
+        // These calls may name another environment, which answers them itself.
+        let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list", "account.status", "account.signIn", "account.signOut", "settings.file", "settings.saveFile"].contains(request.method)
             ? ((try? JSONSerialization.jsonObject(with: Data(request.params.utf8))) as? [String: Any])?["computer"] as? String : nil
         let there = knowsOthers && named != paired?.name ? named : nil
         if let there, settingsEnvironments.first(where: { $0.computer == there })?.online != true { throw SettingsRefused(words: "\(there) can't be reached now. Try again when it is back.") }
@@ -2652,6 +3110,7 @@ public actor FakeEngineClient: EngineClient {
         }
     }
     public func saveSecret(name: String, purpose: String, value: String) async throws {
+        while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         guard hostPagesOffered, SavedSecret.named(name), !value.isEmpty else { throw NotSaved() }
         typedValuesTaken += 1
         withHost { $0.secrets.removeAll { $0.name == name }; $0.secrets.append((name, purpose, nil)) }
@@ -2685,16 +3144,23 @@ public actor FakeEngineClient: EngineClient {
 
     public func emitSettingsChanged(computer: String, ids: [String]) { emit(.settingsChanged(computer: computer, ids: ids)) }
 
+    /// How often a page of settings read the list as one that is open.
+    public private(set) var settingsLooks = 0
+    public func settingsLook() async throws -> [SettingsComputerList] {
+        settingsLooks += 1
+        return try await settingsList(computer: nil)
+    }
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
         if scenario == .settingsWait { try await Task.sleep(for: .seconds(3600)) }
         if scenario == .settingsOff { throw Failure("off") }
+        if refuseSettingsList { refuseSettingsList = false; throw SettingsRefused(words: "Settings are busy.") }
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
         if let computer { return settingsEnvironments.filter { $0.computer == computer } }
         return settingsEnvironments
     }
 
-    public func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] {
+    public func settingsChoices(computer: String, list: String) async throws -> SettingChoices {
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
         settingsChoicesCalls.append((computer, list))
@@ -2703,10 +3169,12 @@ public actor FakeEngineClient: EngineClient {
             throw SettingsRefused(words: "\(computer) wasn't found")
         }
         guard env.online else { throw SettingsRefused(words: "\(computer) is offline") }
-        return settingsChoicesByList[list] ?? []
+        return SettingChoices(settingsChoicesByList[list] ?? [], more: openLists.contains(list))
     }
 
     public func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
+        if id == ShardDesign.setting, ProcessInfo.processInfo.arguments.contains("-shardRefused") { throw SettingsRefused(words: "That design is unavailable.") }
+        if let act = beforeSetting { beforeSetting = nil; await act() }
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
         if let refusal = nextSettingsRefusal { nextSettingsRefusal = nil; throw SettingsRefused(words: refusal) }
@@ -2797,8 +3265,13 @@ public actor FakeEngineClient: EngineClient {
         }
     }
 
+    /// What this phone kept of the other environments can't be used.
+    public func setEntryTrouble(_ trouble: EntryTrouble?) { entryTrouble = trouble }
+    private var entryTrouble: EntryTrouble?
     public func selectHost(id: String) async throws -> PairedComputer {
+        if ProcessInfo.processInfo.arguments.contains("-choiceRefused") { throw Failure("unreachable") }
         guard hostRecords[id] != nil else { throw PairingError.unreachable }
+        if let entryTrouble { throw EntryNotOpened(trouble: entryTrouble) }
         if activeHostID == id, let paired { return paired }
         saveActiveToRecord()
         loadRecord(id)
@@ -2863,13 +3336,37 @@ public actor FakeEngineClient: EngineClient {
             }
         }
         if [.botSteps, .botStepsLong, .botStepStands].contains(scenario), !UserDefaults.standard.bool(forKey: "numbered") { Task { await playSteps() } }
+        if ProcessInfo.processInfo.arguments.contains("-comesWhileSpeaking"), !playing { playing = true; Task { await comesWhileSpeaking() } }
+        if scenario == .computer { Task { await playComputer() } }
+        if scenario == .seenLater, !playing, !ProcessInfo.processInfo.arguments.contains("-stillMotion") { playing = true; Task { try? await Task.sleep(for: .seconds(15)); wentOut("seen5", in: "s_alpha") } }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }
     private func drop(_ id: UUID) { continuations[id] = nil }
+    /// Tests: the request that holds a message went out.
+    public func wentOut(_ id: String, in session: String) {
+        if let i = conversations[session]?.firstIndex(where: { $0.id == id }) { conversations[session]?[i].delivery = .taken }
+        emit(.delivered(subject: session, id: id, mark: .taken))
+    }
 
     private static let wall: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     private var playing = false
+    private var asksNow = false
+    private static let spokenIn = ["c2", "c3"]
+    /// Once the microphone is on (a scripted ear): an answer begins and ends, a bot's card and a session's question come, and one more message.
+    private func comesWhileSpeaking() async {
+        while !ScriptedEar.began { try? await Task.sleep(for: .milliseconds(100)) }
+        let sessions = ["s_alpha"] + Self.spokenIn
+        for s in sessions { statusLines[s] = "Thinking"; emit(.statusLine(subject: s, line: "Thinking")) }
+        try? await Task.sleep(for: .seconds(2))
+        for s in sessions { finishTurn(session: s, reply: "This answer is done.") }
+        try? await Task.sleep(for: .seconds(1))
+        asksNow = true
+        raise(SampleData.cards[0])
+        for s in Self.spokenIn { emit(.questionChanged(subject: s)) }
+        try? await Task.sleep(for: .seconds(2))
+        for s in sessions { finishTurn(session: s, reply: "One more message.") }
+    }
     private var coded = 0
     private func playSteps() async {
         if playing { return }
@@ -2940,6 +3437,9 @@ public final class FakeTabWatch: TabWatching, @unchecked Sendable {
     public var refusesTake = false
     /// Whether this scripted watch is over a slow relay.
     public let relayed: Bool
+    public let stream = "st_" + UUID().uuidString
+    /// Something more the watch brings.
+    func bring(_ piece: TabPiece) { continuation.yield(piece) }
 
     public init(pieces: [TabPiece], relayed: Bool = false) {
         self.relayed = relayed

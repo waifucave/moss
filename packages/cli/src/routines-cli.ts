@@ -1,3 +1,4 @@
+import { t } from "./words";
 // Phase 5 routines T4 — pure formatting helpers for `moss routines` (main.ts) and `/routines`
 // (tui/commands.ts). Extracted here (task-display.ts's formatElapsed/formatTokens precedent:
 // shared pure formatting logic, no I/O, imported by both call sites) because main.ts's argv
@@ -16,12 +17,12 @@ export interface RoutineLike {
 
 const PROMPT_HEAD_LEN = 60;
 
-/** First line of `prompt`, truncated to 60 chars with a trailing "…" only when actually cut short
+/** First line of `prompt`, up to 60 characters
  *  — mirrors `agent/tools/schedule.ts`'s own `promptHead` (core) so `moss routines`/`/routines`
  *  read the same shape as the `schedule` tool's `op:"list"` output the model itself sees. */
 export function routinePromptHead(prompt: string): string {
   const line = (prompt.split("\n", 1)[0] ?? "").trim();
-  return line.length > PROMPT_HEAD_LEN ? `${line.slice(0, PROMPT_HEAD_LEN - 1)}…` : line;
+  return line.length > PROMPT_HEAD_LEN ? line.slice(0, PROMPT_HEAD_LEN).replace(/[\uD800-\uDBFF]$/, "") : line;
 }
 
 /** Everything after the id — enabled marker, spec, next-run ISO timestamp, prompt head. This is
@@ -29,9 +30,9 @@ export function routinePromptHead(prompt: string): string {
  *  DIM — matching `sessions`/`bg list`'s own two-tone convention) and also the tail of
  *  `formatRoutineLine` below. */
 export function formatRoutineDetail(r: RoutineLike): string {
-  const marker = r.enabled ? "enabled" : "disabled";
+  const marker = t(r.enabled ? "cli.routines.on" : "cli.routines.off");
   const nextIso = new Date(r.nextRunAt).toISOString();
-  return `${marker} · ${r.spec} · next ${nextIso} — ${routinePromptHead(r.prompt)}`;
+  return `${marker} · ${r.spec} · ${t("cli.routines.next", { time: nextIso })} — ${routinePromptHead(r.prompt)}`;
 }
 
 /** One full plain (uncolored) summary line: id + formatRoutineDetail. Printed as-is by `/routines`

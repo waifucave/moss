@@ -1,3 +1,4 @@
+import Observation
 import UIKit
 import XCTest
 @testable import MossPhoneKit
@@ -15,6 +16,19 @@ final class KeptFilesTests: XCTestCase {
         await model.load()
         return model
     }
+
+    /// The page's open menu goes back to its first entry with everything the page is told: reading the same list again tells it nothing.
+    func testTheSameLibraryReadAgainChangesNothingOnThePage() async {
+        let model = LibraryModel(client: FakeEngineClient(scenario: .keptFiles))
+        await model.load()
+        XCTAssertFalse(model.items.isEmpty)
+        XCTAssertFalse(model.computers.isEmpty)
+        let told = Told()
+        withObservationTracking { _ = (model.items, model.computers, model.loaded, model.failed, model.hasMore, model.space) } onChange: { told.count += 1 }
+        await model.load()
+        XCTAssertEqual(told.count, 0)
+    }
+    private final class Told: @unchecked Sendable { var count = 0 }
 
     func testACardSaysWhereAFileIsAndChangesWhenThatEnvironmentIsBack() async {
         let client = FakeEngineClient(scenario: .keptFiles)
@@ -256,6 +270,26 @@ final class KeptFilesTests: XCTestCase {
         XCTAssertThrowsError(try FetchedFiles.add(Data(count: 100), to: "none", at: 100))
     }
 
+    /// A name from another computer is kept whole where the phone's file system takes it, is cut at the end of its stem where it doesn't,
+    /// and is never empty.
+    func testAVeryLongNameIsStillKept() throws {
+        // 251 letters of three bytes each and ".pdf": 255 UTF-16 units, the most a name takes.
+        let longest = String(repeating: "あ", count: 251) + ".pdf"
+        XCTAssertEqual(FetchedFiles.safe(longest), longest)
+        try FetchedFiles.add(Data(count: 3), to: "long", at: 0)
+        XCTAssertEqual(try FetchedFiles.whole("long", name: "あ" + longest, size: 3).lastPathComponent.utf16.count, 255)
+        // Letters the disk takes apart count as their parts: each of these names is moved onto the disk.
+        for (n, letter) in ["が", "한", "é"].enumerated() {
+            try FetchedFiles.add(Data(count: 3), to: "apart-\(n)", at: 0)
+            XCTAssertNoThrow(try FetchedFiles.whole("apart-\(n)", name: String(repeating: letter, count: 251) + ".pdf", size: 3), letter)
+        }
+        let faces = FetchedFiles.safe(String(repeating: "😀", count: 200) + ".pdf")
+        XCTAssertEqual(faces, String(repeating: "😀", count: 125) + ".pdf")
+        let marked = "a" + String(repeating: "\u{301}", count: 300)
+        XCTAssertEqual([FetchedFiles.safe(marked), FetchedFiles.safe(".." + marked)], ["file", "file"])
+        XCTAssertEqual(FetchedFiles.safe("見積書 2.pdf"), "見積書 2.pdf")
+    }
+
     /// The file just fetched stays, however large; one nobody opened for a day goes first.
     func testAFileJustFetchedNeverGivesWay() throws {
         let old = try { () -> URL in try FetchedFiles.add(Data(count: 10), to: "old", at: 0); return try FetchedFiles.whole("old", name: "old", size: 10) }()
@@ -286,6 +320,16 @@ final class KeptFilesTests: XCTestCase {
         XCTAssertEqual(model.items.map(\.name).first, "Harbour.jpg", "one deleted here doesn't come back from a list made before")
     }
 
+    func testRefusedRemovalKeepsTheFileAndShowsWhy() async throws {
+        let client = FakeEngineClient(scenario: .keptFiles), model = LibraryModel(client: client)
+        await model.load()
+        let item = try XCTUnwrap(model.items.first)
+        await client.refuseNextEdit("This file is in use.")
+        await model.delete(item)
+        XCTAssertEqual(model.items.first?.id, item.id)
+        XCTAssertEqual(model.errorText, "This file is in use.")
+    }
+
     func testTheLibraryListsOpensAndDeletes() async throws {
         let client = FakeEngineClient(scenario: .keptFiles), model = LibraryModel(client: client)
         await model.load()
@@ -305,6 +349,50 @@ final class KeptFilesTests: XCTestCase {
         model.query = "budget"
         await model.load()
         XCTAssertEqual(model.items.map(\.name), ["Budget 2027.xlsx"])
+    }
+
+    private static let many = (0..<130).map { LibraryItem(id: "f\($0)", name: $0 % 2 == 0 ? "Plan \($0).pdf" : "Note \($0).md", kind: "document", at: Int64(1000 - $0), on: "Studio", of: "Alpha") }
+
+    /// A page still on its way for the list before holds up none of the list after a search.
+    func testAnotherListsNextPageDoesntWaitForTheOldOnes() async {
+        let client = FakeEngineClient(scenario: .keptFiles), model = LibraryModel(client: client)
+        await client.setLibrary(Self.many)
+        await model.load()
+        XCTAssertEqual(model.items.count, 60)
+        let (asked, isAsked) = AsyncStream.makeStream(of: Void.self), (go, goes) = AsyncStream.makeStream(of: Void.self)
+        await client.holdNextLibraryPage { isAsked.finish(); for await _ in go {} }
+        let old = Task { await model.more() }
+        for await _ in asked {}
+        model.query = "note"
+        await model.load()
+        await model.more()
+        XCTAssertEqual(model.items.count, 65)
+        XCTAssertFalse(model.hasMore)
+        goes.finish()
+        await old.value
+        XCTAssertEqual(model.items.count, 65)
+    }
+
+    /// A page that didn't come is asked for again when the list is next read; what was deleted elsewhere goes.
+    func testAPageThatDidntComeIsAskedForAgainAndDeletedFilesGo() async {
+        let client = FakeEngineClient(scenario: .keptFiles), model = LibraryModel(client: client)
+        await client.setLibrary(Self.many)
+        await model.load()
+        await client.setFail(.init("off"))
+        await model.more()
+        XCTAssertEqual(model.items.count, 60)
+        await model.load()
+        XCTAssertEqual(model.items.count, 120)
+        let left = Self.many.filter { $0.id != "f75" }
+        await client.setLibrary(left)
+        await model.load()
+        XCTAssertEqual(model.items, Array(left.prefix(120)))
+        await model.more()
+        XCTAssertEqual(model.items, left)
+        await client.setLibrary(Array(Self.many.prefix(50)))
+        await model.load()
+        XCTAssertEqual(model.items.count, 50)
+        XCTAssertFalse(model.hasMore)
     }
 
     /// A kind, whose, one bot's and the order are asked of the environment; each file knows where it leads.

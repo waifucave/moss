@@ -86,6 +86,9 @@ describe("the VRM avatar with the app's avatar control", () => {
     // A cue for a name it has plays; one it has not does nothing; a look-at point goes through without trouble.
     listeners.forEach((l) => l({ type: "expression", name: "happy" }));
     listeners.forEach((l) => l({ type: "expression", name: "nonsense" }));
+    await waitFor(() => expect(container.querySelector("figure")!.getAttribute("data-expression")).toBe("happy"));
+    listeners.forEach((l) => l({ type: "rest" }));
+    await waitFor(() => expect(container.querySelector("figure")!.hasAttribute("data-expression")).toBe(false));
     listeners.forEach((l) => l({ type: "lookAt", point: { x: 0.3, y: 0 } }));
     listeners.forEach((l) => l({ type: "lookAt", point: null }));
     // Its outfit parts, with what shows; an outfit cue switches one, says so again, and the figure names what it wears.

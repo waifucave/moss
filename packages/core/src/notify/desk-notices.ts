@@ -11,13 +11,13 @@
 //   and a project's member. A side chat and a private chat say nothing.
 // * **Never urgent**: whether the system shows it while the person wants quiet is the system's to say, and theirs.
 // * **One thing once at one desk.** While the person is at this computer with MOSS Code open, or at another environment that tells them (`elsewhere`), a session's push to
-//   their phones is held; it goes once they have left without looking (`phone`). Where nobody is while they are at another one, nothing is shown.
+//   their phones is held; it goes once they have left without looking (`phone`). So is a bot's, which the notifier shows here. Where nobody is while they are at another one, nothing is shown.
 import { createHash } from "node:crypto";
 import { sessionMotion, type SessionView } from "@waifucave/moss-protocol";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import type { Unsubscribe } from "../contracts/common";
 import type { SessionHost } from "../contracts/session-host";
-import type { CoreNoticeSink } from "./core-updates";
+import type { CoreNoticeSink, PhoneHow } from "./core-updates";
 import { notifyLine, type DesktopPort } from "./service";
 
 /** What the person is told of on this computer: `all`, when a session needs them and when it is done; `needs`, only that it needs them. */
@@ -56,7 +56,7 @@ interface Known {
 }
 
 export interface DeskNoticesOptions {
-  host: Pick<SessionHost, "watch" | "list">;
+  host: Pick<SessionHost, "watch" | "list" | "get">;
   clock: Pick<Clock, "setTimeout" | "clearTimeout">;
   desktop: DesktopPort;
   level(): DeskLevel;
@@ -71,6 +71,13 @@ export interface DeskNoticesOptions {
   open(): boolean;
   /** What another environment of theirs tells them of, while they are at it. */
   elsewhere(): DeskLevel | undefined;
+  /** A bot's messages, cards and questions, which this desktop shows by the notifier. */
+  bots?: {
+    /** Whether it shows them this one, here or at another environment, while they are at it. */
+    told(update: Update): Promise<boolean>;
+    /** Whether what it told of still waits for them. */
+    stands(update: Update): boolean;
+  };
 }
 
 export class DeskNotices {
@@ -81,6 +88,8 @@ export class DeskNotices {
   /** What each notice on the desktop is about, by its id. */
   readonly #shown = new Map<string, Set<string>>();
   readonly #holds = new Set<() => void>();
+  /** A delayed push names the session and kind, not an individual card. */
+  readonly #pendingPush = new Map<string, symbol>();
   readonly #off: Unsubscribe[];
   #closed = false;
 
@@ -114,7 +123,12 @@ export class DeskNotices {
     // (Read on another device: the person knows.)
     else if (was.unread && !now.unread) delete now.ended;
     else if (rests && !was.stopped && theirOwn(v)) now.ended = v.status === "failed" || v.failure !== undefined ? "failed" : "done";
-    if (needsMore || (rests && now.ended !== undefined)) this.#settle(v.id, now);
+    // Questions take precedence on the banner. Once the last one is answered,
+    // a still-visible notice must describe the approval left behind it.
+    const approvalLeft = was.questions > 0 && now.questions === 0 && now.cards > 0
+      && [...this.#shown.values()].some((sessions) => sessions.has(v.id));
+    if (approvalLeft) this.#away(v.id);
+    if (approvalLeft || needsMore || (rests && now.ended !== undefined)) this.#settle(v.id, now);
     if (this.#what(v.id) === undefined) this.#away(v.id);
   }
 
@@ -175,7 +189,7 @@ export class DeskNotices {
       id: notice, session: first.id, ...(silent ? { silent: true } : {}),
       ...(tell.length === 1 ? { title: first.title, body: WORDS[first.what] }
         : { title: `${tell.length} coding sessions`, body: [...tell.slice(0, NAMED).map((t) => `${t.title}: ${WORDS[t.what].toLowerCase().replace(/\bok\b/, "OK")}`), ...(tell.length > NAMED ? [`and ${tell.length - NAMED} more`] : [])].join("\n") }),
-    });
+    }, tell.filter((t) => NEEDS.has(t.what)).map((t) => t.id), tell.filter((t) => !NEEDS.has(t.what)).map((t) => t.id));
     if (shown) this.#shown.set(notice, new Set(tell.map((t) => t.id)));
   }
 
@@ -195,20 +209,59 @@ export class DeskNotices {
     return level !== "none" && this.o.open() && await this.o.atDesk().catch(() => false) ? level : undefined;
   }
 
-  /** `send`: a session's push to the person's phones. It waits while a desktop they are at tells them the same, and isn't sent once they have looked. */
-  async phone(update: Update, send: () => void): Promise<void> {
+  /** `send`: a push to the person's phones. It waits while a desktop they are at tells them the same (`how.desk`), and isn't sent once they have looked. */
+  async phone(update: Update, send: () => void, how: PhoneHow = {}): Promise<void> {
     const { session, kind } = update;
+    if (update.sessionKind === "bot" && how.desk === true && this.o.bots !== undefined) return this.#botsPhone(this.o.bots, update, send);
     if (session === undefined || (update.sessionKind !== "coding" && update.sessionKind !== "agent") || !["card", "question", "agent-finished"].includes(kind)) return send();
     const needs = kind !== "agent-finished";
-    for (let n = 0; needs || n < HOLDS; n++) {
-      if (!tells(await this.telling(), needs ? "card" : "done") && !tells(this.o.elsewhere(), needs ? "card" : "done")) return this.#closed ? undefined : send();
-      await new Promise<void>((over) => {
-        const done = () => { this.o.clock.clearTimeout(timer); this.#holds.delete(done); over(); }, timer = this.o.clock.setTimeout(done, HOLD_MS);
-        this.#holds.add(done);
-      });
-      const open = this.#open(session);
-      if (this.#closed || open === undefined || NEEDS.has(open) !== needs) return;
-    }
+    const key = `${kind}:${session}`, push = Symbol();
+    if (needs) this.#pendingPush.set(key, push);
+    try {
+      for (let n = 0; needs || n < HOLDS; n++) {
+        const here = await this.telling();
+        if (this.#closed) return;
+        if (needs) {
+          if (this.#pendingPush.get(key) !== push) return;
+          const now = this.#known.get(session);
+          // Archiving hides a session from desktop notices, but doesn't stop
+          // its running work. Its phone is still needed while the request stands.
+          if (now === undefined) {
+            const view = this.o.host.get(session);
+            if (view?.archived && view.status !== "stopped" && view.status !== "failed" &&
+              (view.needsYou?.[kind === "card" ? "cards" : "questions"] ?? 0) > 0) send();
+            return;
+          }
+          if ((kind === "card" ? now.cards : now.questions) === 0) return;
+        } else if (n > 0) {
+          const open = this.#open(session);
+          if (open === undefined || NEEDS.has(open)) return;
+        }
+        if (!tells(here, needs ? "card" : "done") && !tells(this.o.elsewhere(), needs ? "card" : "done")) return send();
+        await this.#hold();
+      }
+    } finally { if (this.#pendingPush.get(key) === push) this.#pendingPush.delete(key); }
+  }
+
+  /** The newest about each thing of a bot goes, once the person has left with it still waiting. */
+  async #botsPhone(bots: NonNullable<DeskNoticesOptions["bots"]>, update: Update, send: () => void): Promise<void> {
+    const key = `${update.kind}:${update.session}`, push = Symbol();
+    this.#pendingPush.set(key, push);
+    try {
+      for (let n = 0; ; n++) {
+        const told = await bots.told(update).catch(() => false);
+        if (this.#closed || this.#pendingPush.get(key) !== push || (n > 0 && !bots.stands(update))) return;
+        if (!told) return send();
+        await this.#hold();
+      }
+    } finally { if (this.#pendingPush.get(key) === push) this.#pendingPush.delete(key); }
+  }
+
+  #hold(): Promise<void> {
+    return new Promise<void>((over) => {
+      const done = () => { this.o.clock.clearTimeout(timer); this.#holds.delete(done); over(); }, timer = this.o.clock.setTimeout(done, HOLD_MS);
+      this.#holds.add(done);
+    });
   }
 }
 

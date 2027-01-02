@@ -6,6 +6,7 @@
 // host may ever appear, never a path, a command or any other argument: the line is glanceable and may be
 // seen by someone beside the person. `safeDetail` is the only place a detail is made, from the tool call's own input. A
 // web search also says what it looks for, in the conversation's own line only (`stepOfTool`): the lists of bots don't.
+import { cutText } from "./visible-text";
 import type { ActivityState } from "./activity";
 
 /** The phrases, every one through here (the app's strings): `{}` is the detail or the title. */
@@ -13,6 +14,8 @@ export const STATUS_WORDS = {
   thinking: "Thinking",
   working: "Working",
   writing: "Writing",
+  /** The model MOSS runs itself is being loaded. */
+  loading: "Loading the local model",
   search: "Searching the web",
   searchFor: "Searching for {}",
   /** An older engine's: a tool is done, and the bot has it before it. */
@@ -36,6 +39,8 @@ export const STATUS_WORDS = {
   agentModelsBare: "Listing the models",
   agentStart: "Starting {}",
   agentStartBare: "Starting an agent",
+  /** What a call would cost is asked for, before its card. */
+  pricing: "Asking what it costs",
 } as const;
 
 /** MOSS's own tools (and the agent SDK's built-in ones) in plain words, by the last name segment. */
@@ -49,7 +54,7 @@ const OWN: Readonly<Record<string, string>> = {
   listmcpresourcestool: "Checking its tools", readmcpresourcetool: "Checking its tools", readmcpresourcedirtool: "Checking its tools",
   messageperson: STATUS_WORDS.writing, editmessage: "Correcting a message", reacttomessage: "Reacting",
   searchconversation: "Looking through your messages", readconversation: "Looking through your messages",
-  glossary: "Looking something up", skill: "Reading a skill", workflow: "Running a workflow",
+  generateimage: "Making a picture", glossary: "Looking something up", skill: "Reading a skill", workflow: "Running a workflow",
   todowrite: "Planning the steps", taskcreate: "Planning the steps", taskupdate: "Planning the steps", tasklist: "Planning the steps", taskget: "Planning the steps",
   enterplanmode: "Planning the steps", exitplanmode: "Planning the steps",
   editbotinstructions: "Changing a bot's instructions", askuserquestion: "Asking you a question", requestaccess: "Asking for access",
@@ -60,6 +65,9 @@ const OWN: Readonly<Record<string, string>> = {
   pluginvalidate: "Checking a plugin", pluginstatus: "Checking a plugin", plugininstall: "Installing a plugin",
   enterworktree: "Preparing a work folder", exitworktree: "Tidying up the work folder",
 };
+/** Every phrase a step can be, `{}` for its detail: each has its key and its Japanese in the kit (`moss.kit.step.*`; `apps/desktop/test/said-words.test.ts` holds them to it). */
+export const STEP_PHRASES: readonly string[] = [...new Set([...Object.values(STATUS_WORDS), ...Object.values(OWN)])];
+
 /** The outside agents by their own names: an agent named in a call is said by this list, and no other word of the call. */
 const AGENTS: Readonly<Record<string, string>> = {
   antigravity: "Antigravity", "claude-code": "Claude Code", codex: "Codex", copilot: "Copilot", cursor: "Cursor", deepseek: "DeepSeek", devin: "Devin",
@@ -69,10 +77,10 @@ const AGENT_CALLS: readonly string[] = ["agent", "agentmodels"];
 
 const fill = (words: string, detail: string | undefined, bare: string): string => (detail === undefined ? bare : words.replace("{}", detail));
 
-/** One line of plain text, at most `max` UTF-16 units: control, bidirectional and zero-width characters dropped. */
+/** One line of plain text, at most `max` UTF-16 units and never half a character at its end: control, bidirectional and zero-width characters dropped. */
 export function oneLine(text: string, max: number): string {
   // eslint-disable-next-line no-control-regex
-  return text.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+  return cutText(text.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g, " ").replace(/\s+/g, " ").trim(), max);
 }
 
 /** A tool's last name segment (`mcp__moss_browser__Open` → `Open`), lower case, with `_` and `-` taken out. */

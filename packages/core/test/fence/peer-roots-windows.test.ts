@@ -113,8 +113,8 @@ describe("the grant record and its forgets (§4)", () => {
       { path: FOLDER, id: "7:9", computer: "Alpha", first: 1, last: 1, wasRoot: false },
       { path: "C:\\Users\\me\\old", id: "7:8", computer: "Alpha", first: 1, last: 1, wasRoot: false },
     ] }));
-    const calls: string[][] = [];
-    const roots = new PeerRoots({ mossHome: home, launcher: LAUNCHER, exec: async (argv) => {
+    const calls: string[][] = [], said: string[] = [];
+    const roots = new PeerRoots({ mossHome: home, launcher: LAUNCHER, log: (line) => said.push(line), exec: async (argv) => {
       calls.push([...argv]);
       if (argv[1] === "user") return { code: 0, stdout: status([FOLDER]), stderr: "" };
       return { code: 0, stdout: JSON.stringify([{ path: argv[4], status: "removed" }]), stderr: "" };
@@ -122,6 +122,11 @@ describe("the grant record and its forgets (§4)", () => {
     await roots.start();
     expect(forgets(calls)).toEqual([[LAUNCHER, "acl", "forget", "--json", FOLDER]]);
     expect(roots.roots()).toEqual([]);
+    // Both are said, each in its own words: the one taken back now, and the one that was gone.
+    expect(said).toEqual([
+      `[peer-folder] the grant another environment's commands had on ${FOLDER} was taken back`,
+      "[peer-folder] the grant another environment's commands had on C:\\Users\\me\\old was gone already at this start",
+    ]);
   });
 
   test("the start's forget waits for the start duties (srt-win's lock runs crash recovery first); the stop waits too, bounded", async () => {

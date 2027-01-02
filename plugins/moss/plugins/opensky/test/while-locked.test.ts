@@ -101,7 +101,9 @@ async function world(temp: string, agent = false) {
     const c = broker.cards()[0]!;
     expect(await broker.answer(c.id, { optionId: option, hash: c.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(c.id)!, input: "click", at: 1 } }, { role: "app" })).toBe("accepted");
   };
-  return { mac, mcp, broker, js, press, signs, windows, done: () => mac.events.map((e: { type: string }) => e.type) as string[], cards: () => broker.cards().map((c) => (c.fields.title as { text: string }).text) };
+  /** What the person types into the card's own field, before they answer. */
+  const type = async (password: string) => cards.methods(() => true)["unlock.enter"]!({ card: broker.cards()[0]!.id, password, keep: false } as never, { caller: { kind: "user", client: "app" }, role: "app" } as never);
+  return { mac, mcp, broker, js, press, type, signs, windows, done: () => mac.events.map((e: { type: string }) => e.type) as string[], cards: () => broker.cards().map((c) => (c.fields.title as { text: string }).text) };
 }
 async function using(run: (temp: string) => Promise<void>): Promise<void> {
   const temp = mkdtempSync(join(tmpdir(), "opensky-locked-"));
@@ -134,6 +136,7 @@ row("an agent's act that waited while the person unlocked is told to look anew, 
   const act = w.js("const a = await cua.getApp('Notes');\nawait a.typeText('hello')");
   for (let i = 0; i < 400 && w.cards().length === 0; i++) await Bun.sleep(5);
   expect(w.cards()).toEqual(["Unlock Delta?"]);
+  expect(await w.type("a password")).toEqual({ ok: true });
   await w.press("unlock");
   const said = await act;
   // (Before it stands what the look at the start of the call said.)

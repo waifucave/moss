@@ -151,6 +151,8 @@ export const ActivityView = z.strictObject({
   name: utf16(200).optional(),
   tool: utf16(128).regex(/^[A-Za-z0-9_.-]+$/).optional(),
   since: Timestamp,
+  /** A bot that was removed: heard once, and in no list. */
+  gone: z.literal(true).optional(),
 });
 export type ActivityView = z.infer<typeof ActivityView>;
 
@@ -219,7 +221,7 @@ export const PictureFrame = z.object({
   width: z.number().int().positive(),
   height: z.number().int().positive(),
   /** The image, base64. */
-  data: z.string().max(Math.ceil(PICTURE_FRAME_MAX_BYTES / 3) * 4),
+  data: utf16(Math.ceil(PICTURE_FRAME_MAX_BYTES / 3) * 4),
   at: Timestamp,
 });
 export type PictureFrame = z.infer<typeof PictureFrame>;

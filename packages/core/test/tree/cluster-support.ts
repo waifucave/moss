@@ -115,6 +115,7 @@ export class ClusterDevices implements DeviceRegistry {
 }
 
 export interface ClusterOptions {
+  keptTimes?: ComputerNodeOptions["keptTimes"];
   /** It holds other environments' calls to their folders whatever the level, as a system whose levels open nothing (`fence/open-level.ts`). */
   held?: boolean;
   /** A device list of the test's own, with the device ids it gives (`deviceIds`). */
@@ -139,16 +140,24 @@ export interface ClusterOptions {
   phones?: (name: string, transport: LinkTransport, computers: () => readonly string[]) => ComputerNodeOptions["phones"] | undefined;
   /** The read rules the person wrote on a computer (`fence/person-reads.ts`): they protect its files from every bot, its own and another computer's. */
   personReads?: (name: string, home: string) => ComputerNodeOptions["personReads"] | undefined;
+  /** Called before each file a patch changes there (`LocalHolderOptions.patchStep`). */
+  patchStep?: (path: string, done: number) => void | Promise<void>;
+  patchJournal?: ComputerNodeOptions["patchJournal"];
   /** A computer's own fence in place of the fake one (the real `MossFence` over its home, for the rows that prove what the holder refuses). */
   fence?: (name: string, home: string, mossHome: string) => Pick<Fence, "check" | "fencedSet"> | undefined;
 }
 
 export class Cluster {
-  readonly net = new FakeLinkNetwork();
+  readonly net: FakeLinkNetwork;
   readonly computers = new Map<string, TestComputer>();
   // The native realpath, as the holder's: on Windows it gives long names where the JS one keeps `RUNNER~1`.
   readonly #root = realpathSync.native(mkdtempSync(join(tmpdir(), "lane-j-cluster-")));
   readonly #keys = new Map<string, { publicKey: string; devices: ClusterDevices }>();
+
+  /** `features`: what each environment names in its hello; none, as an older MOSS. */
+  constructor(o: { features?: readonly string[] } = {}) {
+    this.net = new FakeLinkNetwork(o);
+  }
 
   /** A computer on its own temp home, paired with every computer already here (each a desktop that runs the core),
    *  unless the test brings its own device list. */
@@ -200,9 +209,10 @@ export class Cluster {
       devices,
       ...(answers ? { answers } : {}),
       ...(askUser ? { askUser } : {}), ...(opts.asked ? { asked: opts.asked } : {}), ...(opts.carry ? { carry: opts.carry } : {}),
-      ...(reviewer ? { reviewer } : {}),
+      ...(reviewer ? { reviewer } : {}), ...(opts.patchStep ? { patchStep: opts.patchStep } : {}), ...(opts.patchJournal ? { patchJournal: opts.patchJournal } : {}),
       ...(terminals ? { terminals } : {}),
       ...(mcp ? { mcp } : {}),
+      ...(opts.keptTimes ? { keptTimes: opts.keptTimes } : {}),
       lease: lease ?? null,
       ...(cloud ? { cloud } : {}),
       ...(memoryChanged ? { memoryChanged } : {}),

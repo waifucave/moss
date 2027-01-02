@@ -7,7 +7,7 @@
 // * A tool server, a hook, a skill, an agent definition and a command are inside when their scope is `own-bot` (their
 //   own, else their plugin's, else their top plugin's): that bot alone, its side threads and the agents it starts.
 //   Any other scope is beside: every bot and coding agent the scope says, as usual.
-// * An entry on a point another plugin declares (`island.line`, `moss.voice.providers`) is beside: that plug's owner sets its
+// * An entry on a point another plugin declares (`pill.target`, `moss.voice.providers`) is beside: that plug's owner sets its
 //   rules, and it isn't the bot's tab. One on a point of the bot's own tree (`<its id>.…`) is inside.
 // * Themes are neither: the one `bot.theme` names applies on the bot's tab, and every theme stays one the user can pick.
 //
@@ -64,7 +64,7 @@ export function pluginParts(manifest: unknown, top?: unknown): { inside: PluginP
   if (Array.isArray(c.locales)) {
     c.locales.forEach((e, i) => {
       if (!isObj(e)) return;
-      put(e.app === true, { point: "locales", ref: `locales/${i}`, key: `locales:${String(e.lang)}`, kind: "locales" });
+      put(e.app === true, { point: "locales", ref: `locales/${i}`, key: `locales:${typeof e.lang === "string" ? e.lang : JSON.stringify(e.lang) ?? ""}`, kind: "locales" });
     });
   }
   if (isObj(c.mcpServers)) {
@@ -96,7 +96,7 @@ export function pluginParts(manifest: unknown, top?: unknown): { inside: PluginP
       put(scoped(e.scope), { point: "commands", ref: `commands/${i}`, key: `commands:${e.name}`, kind: "commands" });
     });
   }
-  // An entry on a point another plugin declares (`island.line`, `moss.voice.providers`): that plug's owner sets its rules, and
+  // An entry on a point another plugin declares (`moss.voice.providers`): that plug's owner sets its rules, and
   // it isn't the bot's tab, so it is beside the bot. A point of the bot's own tree (`<its id or namespace>.…`) is inside.
   const ownIds = [top, manifest].flatMap((m) => (isObj(m) ? [m.namespace, m.id] : [])).filter((v): v is string => typeof v === "string");
   for (const [point, raw] of Object.entries(c)) {

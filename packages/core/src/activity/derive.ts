@@ -46,6 +46,8 @@ export interface ActivityTrackerOptions {
   isBotAsleep?(id: string): boolean;
   /** Fires when pause state or environment availability changes so the feed republishes immediately. */
   watchAvailability?(fn: () => void): Unsubscribe;
+  /** A bot was removed (true), or is there again. */
+  watchBots?(fn: (bot: string, gone: boolean) => void): Unsubscribe;
   /** A session stopped or failed: its pictures end with it. */
   onSessionEnded?(id: string): void;
   setTimeout?: (fn: () => void, ms: number) => unknown;
@@ -60,6 +62,9 @@ export class ActivityTracker {
   #off: Unsubscribe | undefined;
   #offAsleep: Unsubscribe | undefined;
   #offAvailability: Unsubscribe | undefined;
+  #offBots: Unsubscribe | undefined;
+  /** Bots that were removed: a session of theirs that still ends brings none of them back. */
+  readonly #gone = new Set<string>();
 
   constructor(o: ActivityTrackerOptions) {
     this.#o = o;
@@ -71,6 +76,13 @@ export class ActivityTracker {
     this.#off = this.#o.host.watch((view) => this.#see(view));
     this.#offAsleep = this.#o.host.watchAsleep?.(() => this.#republishAll());
     this.#offAvailability = this.#o.watchAvailability?.(() => this.#republishAll());
+    this.#offBots = this.#o.watchBots?.((bot, gone) => {
+      if (gone === this.#gone.has(bot)) return;
+      if (!gone) { this.#gone.delete(bot); return this.#publishBot(bot, this.#o.now()); }
+      this.#gone.add(bot);
+      this.#listening.delete(bot);
+      this.#o.feed.remove({ kind: "bots", id: bot });
+    });
     for (const view of this.#o.host.list()) this.#see(view);
     if (this.#o.botIds !== undefined) this.#republishBots();
   }
@@ -82,6 +94,8 @@ export class ActivityTracker {
     this.#offAsleep = undefined;
     this.#offAvailability?.();
     this.#offAvailability = undefined;
+    this.#offBots?.();
+    this.#offBots = undefined;
     for (const t of this.#sessions.values()) t.off();
     this.#sessions.clear();
     this.#listening.clear();
@@ -214,6 +228,7 @@ export class ActivityTracker {
   }
 
   #publishBot(bot: string, now: number): void {
+    if (this.#gone.has(bot)) return;
     const name = this.#o.botName(bot);
     // Paused or environment off: the bot is asleep.
     let mainAsleep = false;

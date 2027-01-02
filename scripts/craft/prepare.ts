@@ -77,7 +77,7 @@ export interface Pins {
    *  opts out of the patches it doesn't use (`libsPatches`), so a patch need only apply at the revs that take it. */
   libs: PatchSet & { rev: string; revisions?: Record<string, string>; apply?: string[] };
   egui: { repo: string; rev: string };
-  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string; eguiRev?: string; assets?: Assets; craftFonts?: boolean | CraftFonts; i18n?: { repo: string; commit: string }; libsPatches?: string[]; libsLocked?: boolean }>;
+  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string; eguiRev?: string; assets?: Assets; craftFonts?: boolean | CraftFonts; i18n?: { repo: string; commit: string }; libsPatches?: string[]; libsLocked?: boolean; /** MOSS ships its command-line program too (stage-cli.ts). */ program?: boolean }>;
   twoRevs: { rev: string; from: string };
 }
 
@@ -132,10 +132,10 @@ export function manifestRows(text: string): FontRow[] {
 }
 
 /** The faces a web (wasm) build of FigCraft embeds, by the rule of its crates/text/build.rs at the pinned commit: Inter,
- *  Noto Sans Georgian and Noto Sans Arabic, Archivo SemiBold (the wordmark); never the Adobe families or CJK (unasked). */
+ *  Noto Sans Georgian and Noto Sans Arabic, Archivo SemiBold (the wordmark); and the Japanese BIZ UDPGothic face. */
 export function webFaces(rows: readonly FontRow[]): FontRow[] {
   return rows.filter((r) => !["Source Sans 3", "Source Serif 4"].includes(r.family) && !r.scripts.includes("Hans")
-    && (["Inter", "Noto Sans Georgian", "Noto Sans Arabic"].includes(r.family) || (r.family === "Archivo" && r.style === "SemiBold")));
+    && (["Inter", "Noto Sans Georgian", "Noto Sans Arabic"].includes(r.family) || (r.family === "Archivo" && r.style === "SemiBold") || (r.family === "BIZ UDPGothic" && r.style === "Regular")));
 }
 
 /** The faces `editor`'s web (wasm) build embeds, by the rule of its font crate's build.rs at the pinned commit: FigCraft's
@@ -154,8 +154,7 @@ export function embeddedFaces(editor: string, rows: readonly FontRow[]): FontRow
       return rows.filter((r) => biz(r) || ["Arab", "Telu", "Hebr", "Thai", "Deva"].some((s) => r.scripts.split(",").map((x) => x.trim()).includes(s)));
     case "lightcraft":
       return rows.filter((r) => biz(r) || (r.style === "Regular" && ["Noto Sans Thai", "Noto Sans Georgian", "Noto Sans Hebrew"].includes(r.family)));
-    // Documents' crates/fonts: the small Arabic and Georgian interface faces. Its Japanese one (crates/ui-egui/build.rs)
-    // needs a manifest that marks interface faces; the pinned one marks none, so none is in.
+    // Documents uses these interface faces and a separately pinned Noto Sans JP asset for document runs.
     case "wordcraft":
       return rows.filter((r) => ["Arab", "Geor"].some((s) => r.scripts.split(",").map((x) => x.trim()).includes(s)));
     // Slides' crates/fonts, with MOSS's change to it: the interface's faces, Carlito for a deck in Calibri, and Japanese.

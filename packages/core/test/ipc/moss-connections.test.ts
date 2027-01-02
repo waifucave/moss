@@ -119,7 +119,7 @@ describe("MOSS connections (C-M1)", () => {
   let stop: (() => void) | undefined;
   afterEach(() => { stop?.(); stop = undefined; });
 
-  async function boot(opts: { earlyList?: boolean; peer?: PeerFacts; realPeer?: boolean; bridge?: FakeBridgeTokens; heartbeat?: { intervalMs: number; timeoutMs?: number; now?: () => number }; acceptUpdateExit?: () => boolean; appPeer?: AppPeerCheck | "default"; grants?: Record<string, string[]>; records?: Record<string, { enabled: boolean; state: PluginState; granted: string[] }> } = {}) {
+  async function boot(opts: { earlyList?: boolean; peer?: PeerFacts; realPeer?: boolean; bridge?: FakeBridgeTokens; heartbeat?: { intervalMs: number; timeoutMs?: number; now?: () => number }; acceptUpdateExit?: () => boolean; pagesProgramChanged?: () => void; appPeer?: AppPeerCheck | "default"; grants?: Record<string, string[]>; records?: Record<string, { enabled: boolean; state: PluginState; granted: string[] }> } = {}) {
     // A plugin's record as the registry holds it (on and running unless a test says otherwise), read on every call.
     const records = opts.records ?? Object.fromEntries(Object.entries(opts.grants ?? {}).map(([id, granted]) => [id, { enabled: true, state: "running" as PluginState, granted }]));
     const home = mkdtempSync(join(tmpdir(), "moss-conns-"));
@@ -196,7 +196,7 @@ describe("MOSS connections (C-M1)", () => {
       ...(opts.grants || opts.records ? { pluginCapabilities: (id: string) => grantsInForce(records[id]) } : {}),
       hostPidOf: (hp) => (hp === "shared" ? PEER_PID : undefined), linkPid: () => PEER_PID,
       ...(opts.realPeer ? {} : { probe: () => peer }), ...(bridge ? { bridge } : {}), handlers: { ...bridgeHandlers, ...laneHandlers, "app.capture": appCaptureHandler({ connections: () => moss.connections(), ask: (conn, method, params, ms) => moss.ask(conn, method, params, ms) }), ...appOpenHandlers({ connections: () => moss.connections(), ask: (conn, method, params, ms) => moss.ask(conn, method, params, ms) }) },
-      ...(opts.heartbeat ? { heartbeat: opts.heartbeat } : {}), ...(opts.acceptUpdateExit ? { acceptUpdateExit: opts.acceptUpdateExit } : {}), killApp: (pid, handle) => { killed.push(pid); killedVia.push(handle); }, log: (l) => logs.push(l) });
+      ...(opts.heartbeat ? { heartbeat: opts.heartbeat } : {}), ...(opts.acceptUpdateExit ? { acceptUpdateExit: opts.acceptUpdateExit } : {}), ...(opts.pagesProgramChanged ? { pagesProgramChanged: opts.pagesProgramChanged } : {}), killApp: (pid, handle) => { killed.push(pid); killedVia.push(handle); }, log: (l) => logs.push(l) });
     const server = startIpcServer({ socketPath, serverVersion: "test", tokens: authority, store, mossConnections: moss });
     stop = () => { moss.dispose(); pair.dispose(); server.stop(); store.close(); };
     return { logs, socketPath, appToken, legacy, tokens, processes, pair, stops, quits, killed, killedVia, calls, unfollowed, moss, setPeer: (p: PeerFacts) => { peer = p; } };
@@ -414,7 +414,7 @@ describe("MOSS connections (C-M1)", () => {
     expect(b.pair.status().appConnected).toBe(false);
     // Its single answer key is MOSS Code's: refused before any handler.
     expect((await moss.request("device.answerKey.set", { publicKey: "AAAA", held: "app-keychain", signature: "AAAA" })).error.code).toBe(MOSS_ERR.NOT_THE_USER);
-    // No window and no island drawer yet: a card would be elsewhere; MOSS's window reports, focused on bot A.
+    // No window yet: a card would be elsewhere; MOSS's window reports, focused on bot A.
     await moss.request("events.subscribe", { areas: ["surfaces"] });
     const report = await moss.request("presence.report", { windows: [{ window: "moss", focused: true, visible: true, showing: { kind: "bot", id: "bot-a" } }] });
     expect(report.result).toEqual({ ttlMs: PRESENCE_TTL_MS });
@@ -425,7 +425,7 @@ describe("MOSS connections (C-M1)", () => {
       { card: "card_bbbbbb", place: { kind: "conversation", program: "moss", window: "moss" } },
     ]);
     expect((await moss.request("card.placement", { ids: ["card_bbbbbb"] })).result.placements.length).toBe(1);
-    // Signed as MOSS Code, today's app: the pair's, and it draws the island; the host has no windows to report.
+    // Signed as MOSS Code, today's app: the pair's; the host has no windows to report.
     signedAs = "code";
     const code = await Client.connect(b.socketPath);
     expect((await code.hello("app", b.appToken)).result).toMatchObject({ surface: "code" });
@@ -434,17 +434,17 @@ describe("MOSS connections (C-M1)", () => {
     const host = await Client.connect(b.socketPath);
     expect((await host.hello("app", b.appToken, { surface: "host" })).result).toMatchObject({ surface: "host" });
     expect((await host.request("presence.report", { windows: [] })).error.code).toBe(MOSS_ERR.SURFACE_REFUSED);
-    // MOSS's window goes: its report with it; the cards move to the island (drawn by MOSS Code's window today), heard.
+    // MOSS's window goes: its report with it; no window is open, so the cards wait, and the host says so; heard.
     moss.close();
     // The server lets go of the closed connection on its own turn: wait for that, not for a time.
-    await settled(() => b.moss.surfaces.router.placementOf("card_aaaaaa")?.kind === "island");
-    expect(b.moss.surfaces.router.placementOf("card_aaaaaa")).toEqual({ kind: "island" });
+    await settled(() => b.moss.surfaces.router.placementOf("card_aaaaaa")?.kind === "elsewhere");
+    expect(b.moss.surfaces.router.placementOf("card_aaaaaa")).toEqual({ kind: "elsewhere", tells: "host" });
     await code.request("events.subscribe", { areas: ["surfaces"] });
     await code.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "session", id: "s_1" } }] });
     // The moves were written before the report's answer: nothing to wait for.
     const placed = code.fromDaemon.filter((m) => m.method === "core.event" && m.params?.type === "card_placed").map((m) => [m.params.card, m.params.place.kind, m.params.before?.kind]);
     // First what was there when it subscribed (each card's place, told to it alone), then the moves its report made.
-    expect(placed).toEqual([["card_aaaaaa", "island", undefined], ["card_bbbbbb", "island", undefined], ["card_aaaaaa", "strip", "island"], ["card_bbbbbb", "strip", "island"]]);
+    expect(placed).toEqual([["card_aaaaaa", "elsewhere", undefined], ["card_bbbbbb", "elsewhere", undefined], ["card_aaaaaa", "strip", "elsewhere"], ["card_bbbbbb", "strip", "elsewhere"]]);
     for (const c of [asCode, asHost, code, host]) c.close();
   });
 
@@ -812,6 +812,18 @@ describe("MOSS connections (C-M1)", () => {
     expect(b.pair.status()).toMatchObject({ appConnected: false, crashesInWindow: 0, startPending: null });
   });
 
+  test("the browser's side hears whenever the program that runs the pages may be another one: an app's hello, and the background part taking or leaving the screen", async () => {
+    let heard = 0;
+    const b = await boot({ pagesProgramChanged: () => { heard++; } });
+    const app = await Client.connect(b.socketPath);
+    await app.hello("app", b.appToken);
+    expect(heard).toBe(1);
+    b.moss.hostScreen(true);
+    b.moss.hostScreen(false);
+    expect(heard).toBe(3);
+    app.close();
+  });
+
   // lane HS: the engine's lifetime with more than one program (the coordinator's four cases).
   describe("the engine's lifetime with MOSS, MOSS Code and the host", () => {
     const settle = () => Bun.sleep(100);
@@ -849,6 +861,17 @@ describe("MOSS connections (C-M1)", () => {
       await code.hello("app", b.appToken, { surface: "code" });
       // The host takes the screen (the supervisor's state, as the daemon tells the server): the window leaves the pair.
       b.moss.hostScreen(true);
+      code.close();
+      await settle();
+      expect(b.pair.status()).toMatchObject({ stopping: null, startPending: null });
+      expect(b.stops).toEqual([]);
+    });
+    test("(2) MOSS Code's Quit while a host runs: it says so and goes alone; the engine stays", async () => {
+      const b = await boot();
+      const code = await Client.connect(b.socketPath);
+      await code.hello("app", b.appToken, { surface: "code" });
+      b.moss.hostScreen(true);
+      expect((await code.request("pair.quit", { handOver: false })).result).toEqual({ ok: true });
       code.close();
       await settle();
       expect(b.pair.status()).toMatchObject({ stopping: null, startPending: null });

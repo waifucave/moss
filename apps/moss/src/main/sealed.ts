@@ -35,6 +35,8 @@ export interface SealedCard {
   bot?: string;
   pluginId?: string;
   origin: string;
+  /** Somebody else than the person wanted it (`CardMeta.wantedByOther`). */
+  wantedByOther?: true;
   issuedAt: number;
   expiresAt: number | null;
   hash: string;
@@ -155,7 +157,7 @@ export class SealedFrames {
     if (c === null || typeof c !== "object" || typeof c.id !== "string" || typeof c.hash !== "string" || !Array.isArray(c.options)) return;
     this.cards.set(c.id, {
       id: c.id, kind: String(c.kind ?? "tool"), ...(typeof c.change === "string" ? { change: c.change } : {}), computer: c.computer ?? null, session: c.session, bot: c.bot,
-      pluginId: c.pluginId, origin: String(c.origin ?? "user"), issuedAt: Number(c.issuedAt ?? this.now()),
+      pluginId: c.pluginId, origin: String(c.origin ?? "user"), ...(c.wantedByOther === true ? { wantedByOther: true as const } : {}), issuedAt: Number(c.issuedAt ?? this.now()),
       expiresAt: c.expiresAt == null ? null : Number(c.expiresAt), hash: c.hash, fields: c.fields ?? {}, options: c.options,
       ...(Array.isArray(c.children) ? { children: c.children } : {}), ...sayOf(c.say),
       ...(c.access === "app" || c.access === "foreground" ? { access: c.access } : {}), ...(typeof c.accessRow === "string" ? { accessRow: c.accessRow } : {}),
@@ -218,7 +220,7 @@ export class SealedFrames {
    *  binding carries the frame that may answer (a part's token hangs on its document's own frame; the fallback's
    *  `own` on its window's main frame), the window it sits in, and the part's `card.*` tokens (the page's own tokens
    *  go in alone, the part's resolved ones). Same element, same card, same document's frame: replaces the older token
-   *  (two documents placing the same card's button, the island's and the conversation's, each keep their own: a token
+   *  (two documents placing the same card's button, the pill's and the conversation's, each keep their own: a token
    *  bound to one frame never answers for another). A card past its non-user expiry, or resolved, mints none. */
   mint(cardId: string, element: string, bind?: FrameKey, windowId?: number, tokens?: Readonly<Record<string, TokenValue>>, look?: "label" | "check" | "cross" | "open"): { token: string; card: SealedCard } | undefined {
     if (this.resolved.has(cardId) || this.answered.has(cardId)) return undefined;

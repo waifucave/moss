@@ -19,7 +19,7 @@ enum AuditRunner {
             // complete in time"), whatever the conversation holds (visualReply below is one).
             ("startAgent", ["-screen", "conversation", "-scenario", "startAgent", "-draft", "A short note"]), ("inventedCard", ["-screen", "conversation", "-scenario", "inventedCard", "-draft", "A short note"]),
             ("appAccess", ["-screen", "conversation", "-scenario", "appAccess", "-moreOptions", "-draft", "A short note"]),
-            ("warnings", ["-screen", "conversation", "-scenario", "warnings", "-draft", "A short note"]), ("warningsDark", ["-screen", "conversation", "-scenario", "warnings", "-draft", "A short note", "-dark"]), ("settingsApps", ["-screen", "settings", "-settingsTab", "opensky"]), ("routines", ["-screen", "conversation", "-open", "alpha", "-settingsTab", "routines"]),
+            ("warnings", ["-screen", "conversation", "-scenario", "warnings", "-draft", "A short note"]), ("warningsDark", ["-screen", "conversation", "-scenario", "warnings", "-draft", "A short note", "-dark"]), ("settingsApps", ["-screen", "settings", "-settingsTab", "opensky"]), ("settingsAppsDark", ["-screen", "settings", "-settingsTab", "opensky", "-dark"]), ("routines", ["-screen", "conversation", "-open", "alpha", "-settingsTab", "routines"]),
             ("routineEdit", ["-screen", "conversation", "-open", "alpha", "-settingsTab", "routine-edit"]),
             ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
             ("choices", ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "basic-choices-long"]),
@@ -32,6 +32,21 @@ enum AuditRunner {
             ("visualReply", ["-screen", "session", "-scenario", "visualReply"]),
         ],
     ]
+
+    /// The two texts whose letters are measured in the picture where the system's check says they have too little contrast (the owner's yes, 2026-12-31):
+    /// it failed black letters on white and white ones on dark grey, 11 to 1 and more (runs 52746996329 and 52768324516). Each is bound to its app, screen,
+    /// look (the screen's name says it), usual text size and words; every other button and field keeps the system's verdict.
+    enum Measured: Equatable { case barWord(String), field(String) }
+    static func measured(app: String, screen: String, size: String?, element: XCUIElementSnapshot?, in nodes: [any XCUIElementSnapshot]) -> Measured? {
+        guard app == "com.waifucave.moss.code.ios", size == nil, let e = element else { return nil }
+        switch screen {
+        case "terminal" where e.elementType == .button && e.label == "Done":
+            return nodes.contains { bar in bar.elementType == .navigationBar && descendants(bar).contains { same($0, e) && $0.frame == e.frame } } ? .barWord("Done") : nil
+        case "codeRoutine-dark" where e.elementType == .textField && e.identifier == "code-routine-folder" && e.value as? String == "home/Studio/moss":
+            return .field("home/Studio/moss")
+        default: return nil
+        }
+    }
 
     /// Only the exact elements and text checks verified in the pictures below, with their measured room in points.
     static func knownTextReason(app: String, screen: String, size: String?, check: XCUIAccessibilityAuditType,
@@ -441,7 +456,7 @@ enum AuditRunner {
     }
 
     @discardableResult
-    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, next: ((XCUIApplication, Found?) throws -> Bool)? = nil) throws -> [String] {
+    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, next: ((XCUIApplication, Found?) throws -> Bool)? = nil, opens: ((XCUIApplication) throws -> Void)? = nil) throws -> [String] {
         var found = Found()
         var scrolled: [String] = []
         test.continueAfterFailure = true
@@ -465,6 +480,8 @@ enum AuditRunner {
                 print("IW audit launch \(bundleID) \(name) \(size ?? "default"): launched once more, foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
                 XCTAssertTrue(up, "\(name): the app did not come to the foreground after two launches")
             }
+            // What no launch argument leads to is opened as a person does.
+            try opens?(app)
             try stand(app, name: name, size: size)
             var elements = descendants(try app.snapshot())
             let labels = elements.filter { [.button, .staticText, .textField, .switch, .searchField].contains($0.elementType) && !$0.label.isEmpty }.map(\.label)
@@ -482,6 +499,9 @@ enum AuditRunner {
             // Where each one is, so a red names the control to label.
             for b in unlabelledButtons {
                 print("AUDIT UNLABELLED \(name) \(size ?? "default"): frame \(b.frame) id '\(b.identifier)' value '\(String(describing: b.value ?? ""))'")
+                for o in elements where o.frame.contains(CGPoint(x: b.frame.midX, y: b.frame.midY)) && o.frame.height < 100 {
+                    print("AUDIT UNLABELLED THERE type \(o.elementType.rawValue) '\(firstLine(o.label))' id '\(o.identifier)' frame \(o.frame)")
+                }
             }
             print("IW AUDIT \(bundleID) \(name) \(size ?? "default"): unlabelled buttons \(unlabelled); spoken: \(labels.joined(separator: " | "))")
             XCTAssertEqual(unlabelled, 0, "\(name): a button with no label")
@@ -515,6 +535,19 @@ enum AuditRunner {
             // The bot's name in the bar over the conversation, and nothing else. Several pale tones lie behind its glass, and the system's check loses its way
             // among them: it failed black letters whose worst ground has 14.6 to 1 (run 52109232223). When it fails that name the letters are measured, against
             // every spot around them, in the picture kept with the run. Below 4.5 to 1, or where they can't be found, it stays failed.
+            @MainActor func allowedReads(_ element: XCUIElementSnapshot?, picture: UIImage?) -> Bool {
+                guard let element, let which = measured(app: bundleID, screen: name, size: size, element: element, in: elements) else { return false }
+                let image = picture ?? XCUIScreen.main.screenshot().image
+                let words: String, reading: NameContrast?
+                switch which {
+                case .barWord(let said): words = said; reading = NameContrast.readInBar(said, in: element.frame, of: image)
+                case .field(let said): words = said; reading = NameContrast.read(said, in: element.frame, somewhere: true, size: size, of: image)
+                }
+                let tag = "\(name) default \(words)"
+                print("IW AUDIT ALLOWED MEASURED \(tag): \(reading?.words ?? "the letters weren't found")")
+                NameContrast.keep(reading, tag.replacingOccurrences(of: "/", with: "-"), of: image, in: test)
+                return (reading?.worst ?? 0) >= NameContrast.needed
+            }
             @MainActor func nameReads(_ text: XCUIElementSnapshot?, picture: UIImage?) -> Bool {
                 guard let text, text.elementType == .staticText, let bar = elements.first(where: { $0.identifier == "bot-top-name" }), bar.label == text.label,
                       bar.frame.insetBy(dx: -1, dy: -1).contains(text.frame) else { return false }
@@ -563,7 +596,9 @@ enum AuditRunner {
                     }
                     if issue.auditType == .sufficientElementDescription, issue.element?.label.contains("/") == true { return true }
                     if issue.auditType == .dynamicType || issue.auditType == .textClipped {
-                        // Resolve and fail each finding in defer, after the audit releases the accessibility server.
+                        // Resolve and fail each finding in defer, after the audit releases the accessibility server. One that is made anew at another
+                        // text size is gone by then: its words are read here.
+                        print("IW AUDIT TEXT SAID \(name) \(size ?? "default"): \(firstLine(issue.element?.label))")
                         textIssues.append(issue)
                         return true
                     }
@@ -588,7 +623,7 @@ enum AuditRunner {
                     let snapshot = try issue.element?.snapshot()
                     if let shot { keepPicture(of: issue, element: snapshot, image: shot.image, screen: name, size: size, in: test) }
                     guard let element = unknownFailedContrast(issue, snapshot) else { continue }
-                    if nameReads(snapshot, picture: shot?.image) { continue }
+                    if nameReads(snapshot, picture: shot?.image) || allowedReads(snapshot, picture: shot?.image) { continue }
                     failures.append(Failed(name: element, snapshot: snapshot))
                 }
                 return failures

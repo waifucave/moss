@@ -44,7 +44,7 @@ final class RoutineStartsUITests: XCTestCase {
         from.typeText("anna@example.com")
         app.buttons["Create"].tap()
         XCTAssertTrue(name.waitForNonExistence(timeout: 15))
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'When a mail comes from anna@example.com in Gmail'", typed)).firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND value CONTAINS 'When a mail comes from anna@example.com in Gmail'", typed)).firstMatch.waitForExistence(timeout: 15))
     }
 
     /// What starts it is picked in the system's menu; the bot's sign-in is a switch, in the new one and in the one that is there.
@@ -83,6 +83,23 @@ final class RoutineStartsUITests: XCTestCase {
             turn(own)
             app.buttons["Save"].tap()
             XCTAssertTrue(own.waitForNonExistence(timeout: 15))
+        }
+    }
+
+    /// What starts it has its row to itself: the menu opens wherever the row is pressed, at the largest letters too.
+    func testTheMenuOpensWhereverItsRowIsPressed() {
+        for (letters, size) in [("L", []), ("the largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] as [(String, [String])] {
+            for across in [0.12, 0.5, 0.85] {
+                let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+                app.launchArguments = ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "routine-new", "-stillMotion"] + size
+                app.launch()
+                let starts = app.buttons["What starts it"].firstMatch
+                XCTAssertTrue(starts.waitForExistence(timeout: 40), letters)
+                reach(app, starts)
+                starts.coordinate(withNormalizedOffset: CGVector(dx: across, dy: 0.5)).tap()
+                XCTAssertTrue(app.buttons["When a web page changes"].firstMatch.waitForExistence(timeout: 15), "\(letters), pressed at \(across) of \(starts.exists ? starts.frame : .zero)")
+                app.terminate()
+            }
         }
     }
 

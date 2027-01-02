@@ -58,6 +58,16 @@ export class PrivateChats {
     if (!this.#phones.get(device)?.links) this.#away(device);
   }
 
+  /** The phone that started this private chat, or the one whose agent began it; none: a window of MOSS Code did. */
+  startedOn(id: string): string | undefined {
+    for (let at: string | undefined = id, n = 0; at !== undefined && n < 16; n++) {
+      const device = this.#owner.get(at), v: ReturnType<DurableSessionHost["get"]> = this.o.host.get(at);
+      if (device !== undefined) return device;
+      at = v?.parent ?? (v?.startedBy?.kind === "session" ? v.startedBy.session : undefined);
+    }
+    return undefined;
+  }
+
   #away(device: string): void {
     const phone = this.#phones.get(device) ?? { links: 0 };
     if (phone.timer !== undefined) return;
@@ -129,7 +139,7 @@ export class PrivateChats {
         if (!isPhoneCaller(user) || !user.device || !ctx.stream) throw new ContractError("refused", "A phone connection is needed.");
         this.hold(user.device, ctx.stream);
         return {
-          features: ["private", "terminals", "archive", "outside", "plugins", "toolPreview", "worktree", "indexApproval", "fileSearch", "libraryCreate", "designFile", "pluginLog", "talk", "deleteSession", ...(process.platform === "darwin" ? ["simulator", "simulatorInput"] : [])],
+          features: ["private", "terminals", "archive", "outside", "plugins", "toolPreview", "worktree", "indexApproval", "fileSearch", "libraryCreate", "designFile", "pluginLog", "talk", "deleteSession", "saveFile", "browserPoint", "browserDevice", "settingsFile", "account", "otherAgents", "onePicks", "pluginPanels", "deleteSideChats", ...(process.platform === "darwin" ? ["simulator", "simulatorInput"] : [])],
           privateChats: [...this.#owner].filter(([id, owner]) => owner === user.device && this.o.host.get(id)?.private === true).map(([id]) => id),
         };
       }),

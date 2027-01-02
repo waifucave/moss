@@ -153,6 +153,20 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching — Chat Completions and Responses take prompt_cache_key for routing requests with a shared prefix."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/protocols/chat-completions — Muse developer instructions apply by role and can follow earlier messages. A later message extends the cached conversation history."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -279,6 +293,20 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching — Chat Completions and Responses take prompt_cache_key for routing requests with a shared prefix."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/protocols/chat-completions — Muse developer instructions apply by role and can follow earlier messages. A later message extends the cached conversation history."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -381,7 +409,8 @@
           "high",
           "xhigh"
         ],
-        "continuation": "none"
+        "continuation": "none",
+        "defaultEffort": "high"
       },
       "pricing": {
         "value": {
@@ -396,6 +425,20 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching — Chat Completions and Responses take prompt_cache_key for routing requests with a shared prefix."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/protocols/chat-completions — Muse developer instructions apply by role and can follow earlier messages. A later message extends the cached conversation history."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -498,7 +541,8 @@
           "high",
           "xhigh"
         ],
-        "continuation": "none"
+        "continuation": "none",
+        "defaultEffort": "high"
       },
       "pricing": {
         "value": {
@@ -513,6 +557,20 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching — Chat Completions and Responses take prompt_cache_key for routing requests with a shared prefix."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/protocols/chat-completions — Muse developer instructions apply by role and can follow earlier messages. A later message extends the cached conversation history."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -630,6 +688,20 @@
       },
       "unsupportedParameters": [],
       "status": "deprecated",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching — Chat Completions and Responses take prompt_cache_key for routing requests with a shared prefix."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/protocols/chat-completions — Muse developer instructions apply by role and can follow earlier messages. A later message extends the cached conversation history."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -733,7 +805,8 @@
           "xhigh",
           "max"
         ],
-        "continuation": "none"
+        "continuation": "none",
+        "defaultEffort": "high"
       },
       "pricing": {
         "value": {
@@ -748,6 +821,20 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching — Chat Completions and Responses take prompt_cache_key for routing requests with a shared prefix."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/protocols/chat-completions — Muse developer instructions apply by role and can follow earlier messages. A later message extends the cached conversation history."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -865,6 +952,20 @@
       },
       "unsupportedParameters": [],
       "status": "deprecated",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching — Chat Completions and Responses take prompt_cache_key for routing requests with a shared prefix."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/protocols/chat-completions — Muse developer instructions apply by role and can follow earlier messages. A later message extends the cached conversation history."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -984,6 +1085,20 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/prompt-caching — Chat Completions and Responses take prompt_cache_key for routing requests with a shared prefix."
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://dev.meta.ai/docs/protocols/chat-completions — Muse developer instructions apply by role and can follow earlier messages. A later message extends the cached conversation history."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",

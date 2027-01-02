@@ -25,13 +25,16 @@ struct CodeHome: View {
     /// The box shows more than its one resting line.
     private var roomy: Bool { focused || spoken }
 
+    /// Nothing was read yet. A later reading (another agent or environment) leaves the box, its words and the keyboard where they are.
+    private var unread: Bool { model.backends.isEmpty && (model.loading || model.loadFailed) }
+
     private var names: [String] {
         Set([host.name] + environments.map(\.name) + sessions.sessions.map(\.computer)).sorted()
     }
 
     var body: some View {
         Group {
-            if !browsing && (model.loading || model.loadFailed) {
+            if !browsing && unread {
                 DaybreakConnecting(loading: phoneText("Opening Home"), failed: model.loadFailed, retry: { await model.load() })
             } else if browsing {
                 composer
@@ -81,7 +84,7 @@ struct CodeHome: View {
 
     private var composer: some View {
         VStack(spacing: 10) {
-            if model.loading { Text("Opening Home").foregroundStyle(Theme.subtle) }
+            if model.loading && model.backends.isEmpty { Text("Opening Home").foregroundStyle(Theme.subtle) }
             else if model.loadFailed {
                 if !compact { UnreachableNotice(onRetry: { Task { await model.load() } }) }
                 // Under a list that says it can't reach the environment nothing is said twice; only when the list is fine.
@@ -96,8 +99,9 @@ struct CodeHome: View {
                 if let id = model.pendingID, model.note != nil, !sessions.sessions.contains(where: { $0.id == id }) {
                     Button("OK") { model.noted() }.frame(minHeight: 44)
                 } else if let id = model.pendingID {
-                    Button("Open created session") { Task { await finish(id) } }
-                    if model.errorText != nil {
+                    Button("Open created session") { Task { await finish(id, asked: true) } }
+                    // Without its row there is nothing to open either way.
+                    if model.errorText != nil, sessions.sessions.contains(where: { $0.id == id }) {
                         Button("Open without sending") {
                             guard let row = sessions.sessions.first(where: { $0.id == id }) else { return }
                             model.noted()
@@ -116,10 +120,17 @@ struct CodeHome: View {
                     }.accessibilityLabel("Choose a folder")
                 }
                 let hint = DictationButton.hint(dictation, else: model.chat ? phoneText("Ask or tell me anything") : compact ? phoneText("Work on {0}", model.environment ?? host.name) : phoneText("Message"))
-                TextField(hint, text: $model.firstMessage, prompt: Text(hint).foregroundStyle(Theme.subtle), axis: .vertical)
+                TextField("", text: $model.firstMessage, prompt: roomy ? Text(hint).foregroundStyle(Theme.subtle) : nil, axis: .vertical)
                     .focused($focused)
                     .lineLimit(1...(roomy ? 5 : 1))
                     .multilineTextAlignment(focused || !model.firstMessage.isEmpty ? .leading : .center)
+                    .accessibilityLabel(hint)
+                    .overlay {
+                        if !roomy && model.firstMessage.isEmpty {
+                            Text(verbatim: hint).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
                 if listens || model.firstMessage.isEmpty || roomy {
                     DictationButton(dictation: dictation, slot: 44) {
                         spoken = true
@@ -131,6 +142,7 @@ struct CodeHome: View {
                 }
                 if !model.firstMessage.isEmpty {
                     Button {
+                        focused = false
                         dictation?.letGo()
                         dictation?.end()
                         Task {
@@ -264,7 +276,7 @@ struct CodeHome: View {
                     TextField("Folder path", text: $model.typedFolder)
                         .autocorrectionDisabled().textInputAutocapitalization(.never)
                         .padding(14).background(Theme.botBubble, in: .rect(cornerRadius: 18))
-                    StartLocationLinks(model: model, client: client) { folderPicker = false }
+                    if !(client is DemoEngineClient) { StartLocationLinks(model: model, client: client) { folderPicker = false } }
                     ForEach(model.folders, id: \.self) { path in
                         Button {
                             model.begin(chat: false)
@@ -283,18 +295,19 @@ struct CodeHome: View {
         .tint(.primary)
     }
 
-    private func finish(_ id: String) async {
+    private func finish(_ id: String, asked: Bool = false) async {
         guard !model.opening else { return }
         model.opening = true
         defer { model.opening = false }
         await sessions.load()
         guard await client.pairedComputer?.id == host.id else { return }
-        guard !Task.isCancelled, let row = sessions.sessions.first(where: { $0.id == id }) else { return }
+        guard !Task.isCancelled else { return }
+        guard let row = model.listed(id, in: sessions, asked: asked) else { return }
         if let choice = model.permission {
             do {
                 let result = try await client.setSessionLevel(session: id, level: choice.level, confirmed: choice.needsConfirmation)
                 guard !result.appliesWhenTurnEnds else { model.levelFailed(); return }
-            } catch { model.levelFailed(); return }
+            } catch { model.levelFailed(error); return }
         }
         guard !Task.isCancelled, await client.pairedComputer?.id == host.id else { return }
         onOpen(row, model.firstMessage)

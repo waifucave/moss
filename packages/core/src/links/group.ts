@@ -105,6 +105,8 @@ export interface GroupKeeperOptions {
     /** Whether a pairing is being written down here: it settles which record this computer is on by itself. */
     pairing(): boolean;
   };
+  /** A confirmed move is still settling at the service or on disk. */
+  movingGroup?(): boolean;
   /** Called before this computer leaves a group: it releases its lease there if it holds it. */
   beforeLeave?(group: string): Promise<void>;
   /** The group changed (joined, merged, founded after a removal): the lease's scope follows. */
@@ -141,6 +143,7 @@ export class GroupKeeper {
   readonly #keeps = new Map<string, readonly string[] | "declined">();
   /** Members on another record than this computer's, and how often each was asked again. */
   readonly #apart = new Map<string, { tries: number; timer?: ReturnType<typeof setTimeout> }>();
+  #leaving: string | undefined;
   #closed = false;
 
   constructor(o: GroupKeeperOptions) {
@@ -329,9 +332,16 @@ export class GroupKeeper {
   async #info(): Promise<GroupInfo> {
     const g = this.#o.registry.group();
     const key = g ? await this.#key(g) : undefined;
+    const account = await this.#o.signedIn();
+    // Links come up as soon as the device is listed. Never advertise the
+    // departing record, even on a link that replaces the first one. Once
+    // the move settles, pairingDone or #moveVia announces the new record.
+    if ((g && this.#leaving === g.id) || this.#o.movingGroup?.() || this.#o.registry.group()?.id !== g?.id) {
+      return { group: null, key: null, size: 0, account, recoveredFrom: null, proof: null };
+    }
     return {
       group: g?.id ?? null, key: g?.ownKey ?? null, size: g ? sizeOf(g) : 0,
-      account: await this.#o.signedIn(), recoveredFrom: g?.recoveredFrom ?? null,
+      account, recoveredFrom: g?.recoveredFrom ?? null,
       proof: g && key ? toBase64Url(key.sign(groupKeyStatement(g.id, this.#o.registry.self().id))) : null,
       ...(this.#o.oneGroup ? { left: this.#o.registry.groupsLeftFor(), phones: this.#phoneKeys(g), ...(g && Object.keys(this.#open(g.id)).length > 0 ? { open: this.#open(g.id) } : {}) } : {}),
     };
@@ -410,7 +420,7 @@ export class GroupKeeper {
    *  True when this computer moved. */
   async #together(peer: string, theirs: GroupInfo): Promise<boolean> {
     const mine = this.#o.registry.group();
-    if (theirs.group === null || mine?.id === theirs.group || this.#o.oneGroup?.pairing() === true) return false;
+    if (theirs.group === null || mine?.id === theirs.group || this.#o.oneGroup?.pairing() === true || this.#o.movingGroup?.()) return false;
     // This one's own record never got to the service (it was out of reach, or whoever let this one in had moved on by then): it joins
     // the other's, and only then lets its own go.
     const waiting = mine?.pendingCreate !== undefined || mine?.pendingJoin !== undefined;
@@ -418,7 +428,10 @@ export class GroupKeeper {
       const theyLeft = theirs.left?.includes(mine.id) === true;
       const weLeft = this.#o.registry.groupsLeftFor().includes(theirs.group);
       if (weLeft && !theyLeft) return false;
-      if (theyLeft === weLeft) {
+      // Two moves crossed: both records have followers from the other.
+      // Their cached sizes can disagree indefinitely. Use one stable order.
+      if (weLeft && mine.id < theirs.group) return false;
+      if (!theyLeft && !weLeft) {
         const size = sizeOf(mine);
         if (size > theirs.size || (size === theirs.size && mine.id < theirs.group)) return false;
       }
@@ -490,6 +503,19 @@ export class GroupKeeper {
   /** Moves into `group` with `peer`'s admit, taking this computer's key along from `old`, then invites the computers
    *  its user checked. */
   async #moveVia(peer: string, group: string, old: GroupRecord, reason: "merge" | "recovery", next: string[]): Promise<void> {
+    // An invite can have waited behind another move in the serial queue.
+    const current = this.#o.registry.group();
+    if (current?.id === group) return;
+    if (current?.id !== old.id || this.#o.movingGroup?.() || this.#o.oneGroup?.pairing()) throw new ContractError("conflict", "the group changed while moving");
+    this.#leaving = old.id;
+    try {
+      await this.#follow(peer, group, old, reason, next);
+    } finally {
+      this.#leaving = undefined;
+    }
+  }
+
+  async #follow(peer: string, group: string, old: GroupRecord, reason: "merge" | "recovery", next: string[]): Promise<void> {
     const hs = this.#o.handshake;
     const key = await this.#key(old);
     if (!key) throw new ContractError("not_found", "the group's key is gone");
@@ -602,6 +628,9 @@ export class GroupKeeper {
 
   /** The service no longer names this device, and it never left: another member removed it. */
   async #removed(g: GroupRecord): Promise<void> {
+    // A read of the old record can land after the service accepted the
+    // move but before prepareGroupMove's completion published the new one.
+    if (this.#o.movingGroup?.() || this.#o.registry.group()?.id !== g.id) return;
     this.#log(`removed from group ${g.id} by another member`);
     if (this.#o.oneGroup) {
       // It still belongs (one that is out is told so, links/one-group.ts): it goes back in through a member (`#together`).
@@ -699,6 +728,7 @@ export class GroupKeeper {
     const known = g.members[from]?.key;
     // (Removed while the service was asked.)
     this.#mustBeMember(from);
+    if (this.#leaving === g.id || this.#o.movingGroup?.() || this.#o.registry.group()?.id !== g.id) throw new ContractError("conflict", "the group is changing");
     if (live.has(p.key) || (known !== undefined && live.has(known))) throw new ContractError("refused", "that device already has a key in the group");
     if (invited) this.#expected.delete(from);
     if (known !== undefined && known !== p.key) this.#o.registry.rebindGroupMember(from, p.key);

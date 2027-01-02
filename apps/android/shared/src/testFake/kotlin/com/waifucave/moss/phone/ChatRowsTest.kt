@@ -73,6 +73,24 @@ class ChatRowsTest {
         assertTrue(m.chat); assertFalse(places.chatLast)
     }
 
+    @Test fun aChatStartWithoutAnAnswerAndARefusedLevelKeepTheFirstWords() = runTest {
+        val engine = FakeEngineClient(FakeEngineClient.Scenario.chats)
+        val client = object : EngineClient by engine {
+            override suspend fun startSession(request: StartRequest): String = throw StartUnconfirmed()
+            override suspend fun setSessionLevel(session: String, level: String, confirmed: Boolean): LevelChange =
+                throw EnvironmentRefused("That level is unavailable.")
+        }
+        val m = NewSessionModel(client, "Studio", places = MemoryBarStore(chatLast = true))
+        m.load()
+        m.prompt = "Read the notes"
+        assertNull(m.start())
+        assertTrue(m.errorText.orEmpty().contains("chat may have started"))
+        m.permission = PermissionLevel.Ask
+        assertFalse(m.applyLevel("c2"))
+        assertTrue(m.errorText.orEmpty().contains("That level is unavailable."))
+        assertEquals("Read the notes", m.prompt)
+    }
+
     @Test fun theLevelIsGivenBeforeTheFirstWordsGo() = runTest {
         val c = FakeEngineClient(FakeEngineClient.Scenario.chats)
         val m = NewSessionModel(c, "Studio", places = MemoryBarStore(chatLast = true))
@@ -116,6 +134,25 @@ class ChatRowsTest {
         assertEquals(notes["ask-risky"], PermissionLevel.AskRisky.detail(false, notes))
         assertEquals(PermissionLevel.Ask.detail(false), PermissionLevel.Ask.detail(false, notes))
         assertEquals(listOf(true, false), listOf(false, true).map { PermissionLevel.OWN_MODE_LINE in PermissionLevel.more(it) })
+    }
+
+    @Test fun openingAMissingChatKeepsTheWordsAndNeverStartsItAgain() {
+        val launch = FakeLaunch.of(AppLaunch.Screen.home, FakeEngineClient.Scenario.chats).still()
+        val engine = launch.client()
+        var starts = 0
+        val client = object : EngineClient by engine {
+            override suspend fun startSession(request: StartRequest): String { starts++; return "not-listed" }
+        }
+        compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossCodeApp(client, launch.launch, false) } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Chat").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("new-prompt").performTextInput("Read the notes")
+        compose.onNodeWithContentDescription("Start and send").performClick()
+        compose.onNodeWithText("The session list hasn’t refreshed yet.").assertExists()
+        compose.onNodeWithText("Open created chat").performClick()
+        compose.onNodeWithText("That session isn't there any more.").assertExists()
+        compose.onNodeWithTag("new-prompt").assertTextContains("Read the notes")
+        compose.onNodeWithContentDescription("Start and send").assertIsEnabled()
+        assertEquals(1, starts)
     }
 
     @Test fun theStartIsAChatOrInAFolder() {

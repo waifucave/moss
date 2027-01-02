@@ -12,7 +12,7 @@ import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registr
 import type { SettingsSources } from "../../src/settings-list/entries";
 import { agentsPerBotFrom, helperLimitFrom, scriptToolFrom, Settings, toolTypeFrom } from "../../src/settings";
 import { setRuntimeVersionForTestsOnly } from "../../src/runtime-sdk/versions";
-import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
+import { SETTINGS_RECORD_MAX_BYTES, SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
 import { settingsListWiring } from "../../src/settings-list/wiring";
 import type { SettingsCaller } from "../../src/settings-list/who";
 
@@ -21,16 +21,17 @@ const BETA = "b".repeat(32);
 const GAMMA = "c".repeat(32);
 const SECRET = "sk-test-dummy123";
 
-function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined; /** Beta's MOSS takes them by the one door. */ door?: boolean } = {}) {
+function world(o: { /** The listener's list says there are more. */ open?: true; peerList?: unknown; betaOnline?: boolean; betaFeatures?: string[] | undefined; /** Beta's MOSS takes them by the one door. */ door?: boolean } = {}) {
   const calls: { method: string; params: unknown }[] = [];
   // The level goes to the environments' registry (the contract fake), which refuses a raise without a proof.
   const registry = new FakeComputerRegistry({ clock: new FakeClock(), self: { name: "Studio", device: SELF } });
   void registry.setLevel("Studio", "ask-risky");
+  let start: Level | undefined;
   const levelProofs: (string | undefined)[] = [];
   let appearance = "system";
   let attach: string | undefined;
   const sources: SettingsSources = {
-    self: () => ({ name: "Studio", device: SELF, os: "macos", level: registry.self().level }),
+    self: () => ({ name: "Studio", device: SELF, os: "macos", level: registry.self().level, codingStart: start ?? registry.self().level }),
     mainName: () => "Studio",
     async call(method, params) {
       calls.push({ method, params });
@@ -51,13 +52,14 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined; /
         default: return {};
       }
     },
-    async setLevel(l, proof) { levelProofs.push(proof); await registry.setLevel("Studio", l, { via: proof }); },
+    async setCodingStart(l) { start = l; },
+    async setLevel(l, proof) { start ??= registry.self().level; levelProofs.push(proof); await registry.setLevel("Studio", l, proof ? { via: proof } : undefined); },
     attach: () => attach,
     async setAttach(m) { attach = m; },
     pluginsWithSettings: () => ["moss/voice"],
     pluginChoices: async (pluginId, key) => (pluginId === "moss/voice" && key === "listener" ? [
       { value: "a#mac", title: "This Mac", detail: "free", now: true }, { value: "b#cloud", title: "Cloud", detail: "$1 an hour", help: "Your words go to Cloud." },
-      { value: "c#later", title: "Later", off: "add your Later key in Settings first" }, { title: "no value" }, "not a choice",
+      { value: "c#later", title: "Later", off: "add your Later key in Settings first" }, { title: "no value" }, "not a choice", ...(o.open ? [{ more: true }] : []),
     ] : undefined),
     storedKeys: async () => [{ pluginId: "moss/model-anthropic", index: 0, name: "Anthropic" }],
     botsHere: async () => [],
@@ -77,6 +79,7 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined; /
     ...(o.door ? { carry: async (computer: string, method: string, params: Record<string, unknown>) => { requests.push({ device: computer, method, params }); return method === "settings.set" ? { applied: true, entry: { id: params["id"], section: "appearance", title: "Light or dark", apps: ["moss"], kind: "choice", value: "dark", belongs: "computer", change: "yes", asOf: 5 } } : method === "settings.icon" ? { png: null } : { choices: [] }; } } : {}),
     async request(device, method, params) {
       requests.push({ device, method, params });
+      if (method === "settings.choices" && o.peerList !== undefined) return o.peerList;
       return { applied: true, entry: { id: "ui.appearance", section: "appearance", title: "Light or dark", apps: ["moss"], kind: "choice", value: "dark", belongs: "computer", change: "yes", asOf: 5 } };
     },
     store: { read: () => { fileReads++; return { ...records }; }, write: (all) => { records = all; } },
@@ -90,7 +93,7 @@ test("the person alone turns on telemetry, and the preview is read live outside 
   const { list, sources } = world();
   const telemetry = sources.telemetry = new Telemetry({ url: "https://example.invalid", maySend: async () => false, save() {} });
   const entries = (await list.list(phone, "Studio"))[0]!.entries.filter(e => e.section === "telemetry");
-  expect(entries.filter(e => e.kind === "toggle").map(e => e.value)).toEqual([false, false, false]);
+  expect(entries.filter(e => e.kind === "toggle").map(e => e.value)).toEqual([false, false, false, false]);
   const change = { computer: "Studio", id: "telemetry.tools", value: true };
   expect((await refusal(list.set(app, { ...change, byBot: true }))).code).toBe("refused");
   expect((await list.set(phone, change)).entry.value).toBe(true);
@@ -122,6 +125,27 @@ describe("this environment's list", () => {
     expect(w.fileReads).toBe(0);
     expect(await w.list.list(app)).toHaveLength(2);
     expect(w.fileReads).toBe(1);
+  });
+
+  test("a paired phone sets a bot's effort and speed from the model's choices", async () => {
+    const w = world();
+    w.sources.botsHere = async () => [{ id: "pip", name: "Pip", effort: "high" } as never];
+    const call = w.sources.call;
+    w.sources.call = async (method, params) => method === "models.list" ? {
+      default: "sample/base", models: [
+        { id: "sample/base", efforts: ["low", "high"], signedIn: true },
+        { id: "sample/fast", efforts: ["low"], variantOf: { model: "sample/base", label: "Fast" }, signedIn: true },
+      ],
+    } : call(method, params);
+    const set = (key: string, value: string) => w.list.set(phone, { computer: "Studio", id: `bot:pip.${key}`, value });
+    await set("effort", "low");
+    await set("effort", "default");
+    await set("speed", "sample/fast");
+    expect(w.calls.filter((c) => c.method === "bot.edit").map((c) => c.params)).toEqual([
+      { id: "pip", patch: { effort: "low" } }, { id: "pip", patch: { effort: null } },
+      { id: "pip", patch: { model: "sample/fast", effort: null } },
+    ]);
+    expect((await refusal(set("speed", "other"))).code).toBe("invalid");
   });
 
   test("a paired phone and the CLI can set just the material through settings", async () => {
@@ -315,6 +339,69 @@ describe("this environment's list", () => {
     }
   }, 30_000);
 
+  for (const [pluginCount, botCount] of [[30, 3], [40, 12]] as const) test(`bot faces survive both list bounds with ${pluginCount} plugins and ${botCount} bots`, async () => {
+    const home = mkdtempSync(join(tmpdir(), "settings-long-"));
+    const registry = new FakeComputerRegistry({ clock: new FakeClock(), self: { name: "Studio", device: SELF } });
+    void registry.setLevel("Studio", "ask-risky");
+    const plugins = Array.from({ length: pluginCount }, (_, i) => ({ id: `test/p${i}`, enabled: true, state: "running", name: `P${i}`, manifest: { settings: { f0: { type: "string", title: "F" } } } }));
+    const bots = Array.from({ length: botCount }, (_, i) => ({ id: `bot${i}`, name: `Bot ${i}`, mainSession: `s${i}`, instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }));
+    const said: string[] = [];
+    const dispatch = async (method: string) => {
+      switch (method) {
+        case "ui.settings": return { appearance: "system" };
+        case "device.relay.get": return { mode: "n0" };
+        case "screen.permissions": return { available: true, screenRecording: false, accessibility: false };
+        case "plugin.ui": case "tool.permissions": return { plugins: [] };
+        case "models.list": return { default: "m/test", models: [] };
+        case "bot.records": return { bots };
+        case "plugin.settings.get": return { settings: Array.from({ length: 10 }, (_, k) => ({ key: `f${k}`, type: "string", title: `Field ${k} ${"long ".repeat(50)}`, scope: "account", required: false, value: "v", set: true })) };
+        default: return {};
+      }
+    };
+    const wire = settingsListWiring({ home, node: () => ({ registry }), dispatch, plugins: () => plugins as never, attach: () => undefined, setAttach: async () => {}, emit() {}, now: Date.now, log: (l) => { said.push(l); } });
+    try {
+      for (const caller of [app, phone]) {
+        // One from before the whole list was offered takes 512 of them, with the line; one that asks for it has every one.
+        const [all] = await wire.list.list(caller, "Studio");
+        expect(all!.entries.some(e => e.id === "settings.partial")).toBe(false);
+        expect(all!.entries.filter(e => e.id.startsWith("plugin:test/"))).toHaveLength(pluginCount * 10);
+        const [here] = await wire.list.list(caller, "Studio", false, true);
+        expect(new TextEncoder().encode(JSON.stringify(here!.entries)).length).toBeGreaterThan(SETTINGS_RECORD_MAX_BYTES);
+        expect(here!.entries.length).toBeLessThanOrEqual(512);
+        expect(here!.entries.some(e => e.id === "settings.partial")).toBe(pluginCount === 40);
+        if (pluginCount === 30) expect(here!.entries.filter(e => e.id.startsWith("plugin:test/"))).toHaveLength(300);
+        for (const b of bots) expect(here!.entries.some((e) => e.section === `bot:${b.id}` && e.id.endsWith(".shape"))).toBe(true);
+      }
+      const record = (await wire.list.recordSource().read(SELF))!;
+      expect(new TextEncoder().encode(record).length).toBeLessThanOrEqual(SETTINGS_RECORD_MAX_BYTES);
+      const peer = world();
+      await peer.list.recordSource().apply(BETA, record, { writer: BETA, via: BETA });
+      const remote = (await peer.list.list(phone, "Beta"))[0]!.entries;
+      expect(remote.length).toBeGreaterThan(50);
+      expect(remote[0]).toMatchObject({ id: "settings.partial", change: "no" });
+      for (const b of bots) expect(remote.some(e => e.id === `bot:${b.id}.shape`)).toBe(true);
+      expect(said.some((l) => l.includes("for the other environments"))).toBe(true);
+    } finally { wire.stop(); rmSync(home, { recursive: true, force: true }); }
+  });
+
+  test("a local change beyond the synced subset still refreshes the window", async () => {
+    const w = world();
+    let changed = false;
+    w.sources.pluginsWithSettings = () => Array.from({ length: 100 }, (_, i) => `test/p${i}`);
+    const call = w.sources.call;
+    w.sources.call = async (method, p) => method !== "plugin.settings.get" ? call(method, p) : {
+      settings: [{ key: "words", scope: "account", type: "string", title: "Words", value: (changed && (p as { id: string }).id === "test/p99" ? "b" : "a").repeat(1_000), required: false, set: true }],
+    };
+    const before = await w.list.list(app, "Studio");
+    expect(before[0]!.entries.some(e => e.id === "settings.partial")).toBe(false);
+    const id = "plugin:test/p99.words";
+    expect(recordEntries((await w.list.recordSource().read(SELF))!).some(e => e.id === id)).toBe(false);
+    w.events.length = 0;
+    changed = true;
+    await w.list.refresh();
+    expect(w.events.at(-1)?.ids).toContain(id);
+  });
+
   test("a change outside the event stream is checked before returning the record", async () => {
     const w = world();
     await w.list.list(app);
@@ -323,6 +410,30 @@ describe("this environment's list", () => {
     expect(changed!.entries.find((e) => e.id === "computers.mode")?.value).toBe("by-folder");
     // The mode is read at every look; what tells of its own changes is not asked again for it.
     expect(w.calls.filter((c) => c.method === "ui.settings")).toHaveLength(1);
+  });
+
+  test("all themes, languages and tool groups are available past the inline choice limit", async () => {
+    const w = world();
+    w.sources.appearance = () => Array.from({ length: 40 }, (_, i) => ({
+      pluginId: `test/p${i}`, name: `Theme ${i}`, themes: [{ id: "day" }, { id: "night" }], locales: [{ lang: `aa-x-${i}` }, { lang: `ab-x-${i}` }],
+    }));
+    w.sources.toolRows = () => Array.from({ length: 80 }, (_, i) => ({ pluginId: `test/p${i}`, server: `p${i}`, name: `Tools ${i}`, tools: [] }));
+    const entries = (await w.list.list(app, "Studio"))[0]!.entries;
+    expect(entries.some(e => e.id === "tools:test/p79")).toBe(true);
+    for (const [id, last] of [["ui.theme", "test/p39#night"], ["ui.language", "ab-x-39"]] as const) {
+      expect(entries.find(e => e.id === id)?.choicesFrom).toBe(id);
+      expect((await w.list.choicesHere(id)).at(-1)?.value).toBe(last);
+      await w.list.set(app, { computer: "Studio", id, value: last });
+      expect((await refusal(w.list.set(app, { computer: "Studio", id, value: "unknown" }))).code).toBe("invalid");
+    }
+  });
+
+  test("a choice list beyond the answer limit explains why it cannot be loaded", async () => {
+    const w = world();
+    w.sources.appearance = () => Array.from({ length: 101 }, (_, i) => ({
+      pluginId: `test/p${i}`, name: `Theme ${i}`, themes: Array.from({ length: 100 }, (_, j) => ({ id: `tone-${j}` })), locales: [],
+    }));
+    await expect(w.list.choicesHere("ui.theme")).rejects.toThrow("This list has more than 10,000 choices. Disable some plugins to shorten it.");
   });
 
   test("a refresh needs only appearance choices, the default model and stored permissions", async () => {
@@ -358,6 +469,7 @@ describe("this environment's list", () => {
     const w = world();
     const [here] = await w.list.list(app, "Studio");
     const level = here!.entries.find((e) => e.id === "computer.level")!;
+    expect(level.choices!.map((c) => [c.value, c.title])).toEqual([["ask-risky", "Ask if risky"], ["automatic", "Fully automatic"]]);
     expect(level.choices!.filter((c) => c.confirm === true).map((c) => c.value)).toEqual(["automatic"]);
   });
 
@@ -440,8 +552,33 @@ describe("settings.set on this environment", () => {
       files = now;
       expect(await line()).toEqual({ now: says, can: [...can] });
     }
+    // A new copy on its way beside the one that is here: the way out keeps that one. No room for two: the choice says so, and needs his yes.
+    files = { at: "coming", bytes, total, beside: true };
+    expect(await line()).toEqual({ now: "Downloading, 42% of 1.2 GB", can: ["Pause", "Keep the one here"] });
+    files = { at: "here", total, tight: true };
+    expect(await line()).toEqual({ now: "On this environment, 1.2 GB", can: ["Download again", "Remove"] });
+    const onComputer = (await w.list.list(app, "Studio"))[0]!.entries.find((e) => e.id === "model.localFiles");
+    expect(onComputer?.choices?.find((c) => c.value === "again")).toMatchObject({ title: "No room for both: remove it and download again", confirm: true });
+    const yes: unknown[] = [];
+    w.sources.setLocalFiles = async (what, first) => { yes.push([what, first]); };
+    await w.list.refresh();
+    for (const confirmed of [false, true]) await w.list.set(phone, { computer: "Studio", id: "model.localFiles", value: "again", confirmed });
+    // Older phones say yes to the download size even when they have never asked about removal.
+    expect(yes).toEqual([["again", false], ["again", false]]);
+    for (const caller of [{ kind: "peer", device: GAMMA } as const, cli, app]) {
+      await w.list.set(caller, { computer: "Studio", id: "model.localFiles", value: "again", confirmed: true });
+    }
+    expect(yes.slice(2)).toEqual([["again", false], ["again", false], ["again", true]]);
+    w.sources.setLocalFiles = async (what) => { did.push(what); };
     state = "off";
-    expect((await line())!.now).toBe("On this environment, 1.2 GB");
+    // Off: nothing is fetched, so nothing is said to go on, and only what works then is offered.
+    expect(await line()).toEqual({ now: "On this environment, 1.2 GB", can: ["Remove"] });
+    files = { at: "paused", bytes, total, beside: true };
+    expect(await line()).toEqual({ now: "On this environment, 1.2 GB", can: ["Remove"] });
+    files = { at: "waiting", bytes, total };
+    expect(await line()).toEqual({ now: "Off, with 42% of 1.2 GB downloaded", can: ["Remove"] });
+    await expect(w.list.set(phone, { computer: "Studio", id: "model.localFiles", value: "on" })).rejects.toThrow();
+    expect(did).toEqual(["paused"]);
     files = { at: "waiting", bytes: 0, total };
     expect(await line()).toBeUndefined();
   });
@@ -622,14 +759,25 @@ describe("settings.set on this environment", () => {
     expect([w.level, w.levelProofs]).toEqual(["automatic", ["terminal"]]);
   });
 
-  test("lowering, or a raise below Fully automatic, needs nothing, from the app, a phone and another environment", async () => {
+  test("a bot uses Ask if risky for an old choice without changing the saved level", async () => {
+    for (const old of ["ask", "read-only", "accept-edits"] as const) {
+      const w = world();
+      await w.registry.setLevel("Studio", old, { via: "terminal" });
+      const entry = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "computer.level")!;
+      expect(await entry()).toMatchObject({ value: "ask-risky", help: expect.stringContaining("previous level") });
+      expect(w.level).toBe(old);
+      await expect(w.list.set(app, { computer: "Studio", id: "computer.level", value: old })).rejects.toThrow();
+      await w.list.set(app, { computer: "Studio", id: "computer.level", value: "automatic", confirmed: true });
+      expect((await entry()).help).not.toContain("previous level");
+    }
+  });
+
+  test("lowering needs no confirmation on desktop, phone or another environment", async () => {
     for (const c of [app, phone, { kind: "peer", device: BETA } as SettingsCaller]) {
       const w = world();
-      await w.list.set(c, { computer: "Studio", id: "computer.level", value: "read-only" });
-      expect(w.level).toBe("read-only");
-      // A raise the list lets through reaches the registry with the list's proof, and the registry takes it.
-      await w.list.set(c, { computer: "Studio", id: "computer.level", value: "accept-edits" });
-      expect(w.level).toBe("accept-edits");
+      await w.list.set(cli, { computer: "Studio", id: "computer.level", value: "automatic" });
+      await w.list.set(c, { computer: "Studio", id: "computer.level", value: "ask-risky" });
+      expect(w.level).toBe("ask-risky");
     }
   });
 
@@ -770,6 +918,40 @@ describe("settings.choices", () => {
     expect((await refusal(w.list.choices({ computer: "Studio", list: "plugin:moss/voice.speakReplies" }))).code).toBe("not_found");
   });
 
+  test("a plugin can offer a reset without reserving any choice value", async () => {
+    const w = world();
+    const id = "plugin:moss/voice.listener";
+    w.sources.pluginChoices = async () => [{ reset: true }, { value: "default", title: "Recording" }];
+    expect(await w.list.peerChoices({ list: id })).toEqual({ reset: true, choices: [{ value: "default", title: "Recording" }] });
+    await w.list.set(phone, { computer: "Studio", id, value: "default" });
+    await w.list.set(phone, { computer: "Studio", id, value: null });
+    expect(w.calls.filter(c => c.method === "plugin.settings.set").map(c => (c.params as { value: unknown }).value)).toEqual(["default", null]);
+    const peer = world({ peerList: { reset: true, choices: [] } });
+    expect(await peer.list.choiceList({ computer: "Beta", list: id })).toEqual({ reset: true, choices: [] });
+  });
+
+  test("a list that says it isn't complete: a value that isn't on it is taken too, one that can't be chosen now still isn't; the list and every reader of it say so", async () => {
+    const w = world({ open: true });
+    const id = "plugin:moss/voice.listener";
+    const list = await w.list.choiceList({ computer: "Studio", list: id });
+    expect([list.more, list.choices.map((c) => c.value)]).toEqual([true, ["a#mac", "b#cloud", "c#later"]]);
+    expect(await w.list.peerChoices({ list: id })).toMatchObject({ more: true });
+    // Who reads the choices alone gets them as before.
+    expect(await w.list.choices({ computer: "Studio", list: id })).toHaveLength(3);
+    const set = (value: string) => w.list.set(app, { computer: "Studio", id, value });
+    expect(await set("a voice of my own")).toMatchObject({ applied: true });
+    expect((await refusal(set("c#later"))).message).toBe("Later: add your Later key in Settings first");
+    expect((await refusal(set("  "))).code).toBe("invalid");
+    expect((await world().list.choiceList({ computer: "Studio", list: id })).more).toBeUndefined();
+  });
+
+  test("another environment's list says it isn't complete, when its MOSS can say so", async () => {
+    for (const more of [true, undefined]) {
+      const w = world({ peerList: { choices: [{ value: "a", title: "A" }], ...(more ? { more } : {}) } });
+      expect(await w.list.choiceList({ computer: "Beta", list: "plugin:moss/voice.listener" })).toEqual({ choices: [{ value: "a", title: "A" }], ...(more ? { more } : {}) });
+    }
+  });
+
   test("a bot's own field names its bot, and the plugin is asked for that bot", async () => {
     const asked: unknown[] = [];
     const list = new SettingsList({ sources: { pluginChoices: async (...a: unknown[]) => { asked.push(a); return [{ value: "flash", title: "Flash" }]; } } } as never);
@@ -840,6 +1022,87 @@ function conversation(permission: "ask" | "allow" = "ask", origin: () => TurnOri
 }
 
 describe("Settings from the conversation", () => {
+  test("device reports and the person’s time zone are independent settings", async () => {
+    const { w, set } = conversation();
+    let pin = "auto", device = "UTC";
+    w.sources.zone = { read: () => ({ pin, device }), pin: value => { pin = value; }, report: value => { device = value; } };
+    expect((await set("ui.timeZone", "Asia/Tokyo")).isError).toBe(false);
+    await w.list.set(phone, { computer: "Studio", id: "ui.deviceTimeZone", value: "Europe/London" });
+    expect([pin, device]).toEqual(["Asia/Tokyo", "Europe/London"]);
+    expect((await set("ui.timeZone", "auto")).isError).toBe(false);
+    expect((await w.list.choicesHere("timeZones")).some(c => c.value === "Asia/Tokyo")).toBe(true);
+    expect([pin, device]).toEqual(["auto", "Europe/London"]);
+  });
+  test("job models and effort are on both Models pages, with the command check on a card", async () => {
+    const { w, set, cards, call, approve } = conversation();
+    const writes: unknown[] = [];
+    w.sources.jobs = {
+      get: () => ({ model: null, explicit: false, effort: null, efforts: ["low", "high"], permitted: [{ models: ["anthropic/claude-x"] }] }),
+      set: (...args) => { writes.push(args); },
+    };
+    const rows = (await w.list.list(app, "Studio"))[0]!.entries;
+    for (const id of ["model.titles", "model.reviewer", "model.dream", "model.cleaner"]) {
+      expect(rows.find(e => e.id === id)).toMatchObject({ section: "models", apps: ["moss", "moss-code"] });
+      expect((await call("SettingsGet", { id })).text).toContain("Claude X");
+      expect(rows.find(e => e.id === id + ".effort")?.choices?.map(c => c.value)).toEqual(["default", "low", "high"]);
+    }
+    expect((await set("model.titles", "anthropic/claude-x")).isError).toBe(false);
+    expect((await set("model.dream.effort", "low")).isError).toBe(false);
+    expect(cards).toHaveLength(0);
+    expect((await set("model.reviewer", "anthropic/claude-x")).isError).toBe(true);
+    expect((await set("model.reviewer.effort", "high")).isError).toBe(true);
+    expect(cards).toHaveLength(2);
+    approve();
+    const pinned = await set("model.reviewer", "anthropic/claude-x");
+    expect(pinned.isError).toBe(false);
+    expect(pinned.text).toContain('Undo by setting model.reviewer to "auto"');
+    expect((await set("model.reviewer", "auto")).isError).toBe(false);
+    expect(cards).toHaveLength(4);
+    for (const value of ["", null, " "]) {
+      await expect(w.list.set(app, { computer: "Studio", id: "model.reviewer", value })).rejects.toThrow();
+    }
+    expect(writes).toEqual([["titles.model", "anthropic/claude-x"], ["pins.dream", undefined, "low"], ["reviewer.model", "anthropic/claude-x"], ["reviewer.model", null]]);
+  });
+  test("how the command check is asked stands beside its model; a bot's change of it waits for the person's yes", async () => {
+    const { w, set, cards, approve } = conversation();
+    let way: "chat" | "decisions" = "chat";
+    w.sources.jobs = { get: () => ({ model: null, explicit: false, effort: null, efforts: null, permitted: [] }), set: () => {} };
+    w.sources.reviewWay = () => way;
+    w.sources.setReviewWay = async (next) => { way = next; };
+    const rows = (await w.list.list(app, "Studio"))[0]!.entries, at = rows.findIndex(e => e.id === "model.reviewer.way");
+    expect(rows[at - 1]?.id).toBe("model.reviewer.effort");
+    expect(rows[at]).toMatchObject({ section: "models", apps: ["moss", "moss-code"], value: "chat", choices: [{ value: "chat" }, { value: "decisions" }] });
+    expect((await set("model.reviewer.way", "decisions")).isError).toBe(true);
+    expect([cards.length, way]).toEqual([1, "chat"]);
+    approve();
+    expect((await set("model.reviewer.way", "decisions")).isError).toBe(false);
+    expect(way as string).toBe("decisions");
+    await w.list.set(app, { computer: "Studio", id: "model.reviewer.way", value: "chat" });
+    expect(way).toBe("chat");
+    await expect(w.list.set(app, { computer: "Studio", id: "model.reviewer.way", value: "both" })).rejects.toThrow();
+  });
+  for (const old of ["read-only", "ask", "accept-edits"] as const) {
+    for (const id of ["computer.level", "coding.startLevel"]) test(`${id} judges changes against the saved ${old} level`, async () => {
+      const { w, set, cards, approve } = conversation();
+      await w.registry.setLevel("Studio", old, { via: "terminal" });
+      const raised = old !== "accept-edits";
+      const listed = async () => (await w.list.list(app, "Studio"))[0]!.entries;
+      expect((await listed()).find(e => e.id === "coding.startLevel")?.choices?.map(c => c.value)).toEqual(["read-only", "ask", "ask-risky", "accept-edits", "automatic"]);
+      if (raised) {
+        expect((await set(id, "ask-risky")).isError).toBe(true);
+        expect(cards).toHaveLength(1);
+        expect(w.level).toBe(old);
+        expect((await refusal(w.list.setHere(app, { id, value: "ask-risky", byBot: true }))).code).toBe("refused");
+        expect((await refusal(w.list.setHere(phone, { id, value: "ask-risky" }))).code).toBe("refused");
+      }
+      approve();
+      expect((await set(id, "ask-risky")).isError).toBe(false);
+      expect(cards).toHaveLength(raised ? 2 : 0);
+      expect(w.level).toBe(id === "computer.level" ? "ask-risky" : old);
+      expect((await listed()).find(e => e.id === "coding.startLevel")?.value).toBe(id === "coding.startLevel" ? "ask-risky" : old);
+    });
+  }
+
   test("only the default record or a grant offers settings", () => {
     expect(managesSettings({ madeBy: { kind: "default" } })).toBe(true);
     expect(managesSettings({ madeBy: { kind: "user" } })).toBe(false);
@@ -863,7 +1126,8 @@ describe("Settings from the conversation", () => {
     expect((await call("SettingsSearch", { query: "speak replies" })).text).toContain("plugin:moss/voice.speakReplies");
     expect((await call("SettingsGet", { id: "model.default" })).text).toContain("Claude X");
     expect((await set("ui.appearance", "dark")).text).toContain("system");
-    expect((await set("computer.level", "ask")).isError).toBe(false);
+    expect((await set("computer.level", "ask")).isError).toBe(true);
+    expect((await set("computer.level", "ask-risky")).isError).toBe(false);
     expect(cards).toHaveLength(0);
   });
   test("what happens with no internet is MOSS's to change when asked: both settings, each read back, with no card", async () => {
@@ -901,7 +1165,7 @@ describe("Settings from the conversation", () => {
   });
   test("raises and always allow wait for a change card, a bot cannot answer its own card", async () => {
     const { w, cards, set, act, approve } = conversation();
-    expect((await set("computer.level", "accept-edits")).isError).toBe(true);
+    expect((await set("computer.level", "automatic")).isError).toBe(true);
     expect(w.level).toBe("ask-risky");
     expect((await act("card.answer")).isError).toBe(true);
     expect(w.calls.some(c => c.method === "card.answer")).toBe(false);

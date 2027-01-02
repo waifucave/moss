@@ -1,106 +1,90 @@
-name: 🐞 Bug report
-description: Something in MOSS doesn't work the way it should.
+name: 🐞 Report a fault
+description: Something in MOSS or MOSS Code doesn't work the way it should.
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time. If this is a **security** problem, please close this and
-        [report it privately](https://github.com/waifucave/moss/security/advisories/new) instead.
+        **Everyone can read what stands here.** Never post a key, a password or a private conversation, also not in a picture.
+        A security problem goes [here, in private](https://github.com/waifucave/moss/security/advisories/new).
 
   - type: textarea
-    id: what-happened
+    id: did
     attributes:
-      label: What happened?
-      description: What did you expect, and what did you get instead?
-    validations:
-      required: true
-
-  - type: textarea
-    id: repro
-    attributes:
-      label: Steps to reproduce
+      label: What did you do?
+      description: Step by step, so that we can try it too.
       placeholder: |
-        1. Open a Code session in …
-        2. Ask her to …
+        1. Open a session in …
+        2. Ask for …
         3. …
     validations:
       required: true
 
-  - type: dropdown
-    id: surface
+  - type: textarea
+    id: happened
     attributes:
-      label: Where did it happen?
-      multiple: true
-      options:
-        - Mac app (chat window)
-        - The orb / four-finger field
-        - The panel (browser, editor, files, diffs)
-        - Terminal (moss CLI / TUI)
-        - The daemon (moss-core)
-        - iPhone app
-        - Plugins / add-ons / MCP
-        - Not sure
+      label: What happened?
+      description: And what did you expect instead?
     validations:
       required: true
 
   - type: dropdown
-    id: mode
+    id: app
     attributes:
-      label: Which mode?
+      label: Which app?
+      multiple: true
       options:
-        - Chat
-        - Code
-        - Dispatch
-        - Not applicable / not sure
+        - MOSS
+        - MOSS Code
+        - The moss command
+        - Something else, or not sure
     validations:
       required: true
 
   - type: input
     id: version
     attributes:
-      label: MOSS version
-      description: "`moss --version`, or the version in the menu bar's About."
-      placeholder: "0.2.013"
-    validations:
-      required: true
-
-  - type: input
-    id: macos
-    attributes:
-      label: macOS version
-      placeholder: "26.1"
+      label: Which version?
+      description: On a phone, it stands in Settings under About. On an environment (a computer that runs MOSS), `moss --version` says it.
+      placeholder: "1.111.1"
     validations:
       required: true
 
   - type: dropdown
-    id: provider
+    id: system
     attributes:
-      label: How is your model configured?
+      label: Which system?
+      description: Where you saw it. If a phone and an environment are both part of it, choose both.
+      multiple: true
       options:
-        - ChatGPT account (Codex OAuth)
-        - OpenAI API key
-        - Not relevant to this bug
+        - iPhone or iPad
+        - Android
+        - macOS
+        - Windows
+        - Linux
+    validations:
+      required: true
+
+  - type: input
+    id: system-version
+    attributes:
+      label: Which version of the system?
+      placeholder: "iOS 27.2, and macOS 27.0 on the environment"
     validations:
       required: true
 
   - type: textarea
-    id: logs
+    id: more
     attributes:
-      label: Logs, transcript excerpt, or screenshot
-      description: |
-        Anything you can share. **Please scrub API keys, tokens, file paths you'd rather not
-        publish, and anything private from your session transcript** — this issue is public.
-      render: shell
+      label: Anything else that helps
+      description: The exact words of a message you saw, or a picture. Take out keys, passwords and everything private first.
 
   - type: checkboxes
     id: checks
     attributes:
-      label: Before you file
+      label: Before you send it
       options:
-        - label: I searched existing issues and this isn't already reported.
+        - label: I looked, and nobody has reported this yet.
           required: true
-        - label: I'm on the latest release (or I've said above why I'm not).
-          required: true
-        - label: I've removed anything private from what I pasted.
+        - label: Nothing private is in what I wrote or in my pictures.
           required: true

@@ -1,6 +1,6 @@
 // The words of a turn's steps (status-line.ts): MOSS's own tools, and which of the reasoning's titles can be one.
 import { describe, expect, test } from "bun:test";
-import { safeDetail, statusPhrase, STEP_MAX, stepOfTitle, stepOfTool } from "../src/status-line";
+import { oneLine, safeDetail, statusPhrase, STEP_MAX, stepOfTitle, stepOfTool } from "../src/status-line";
 
 describe("a tool as a step", () => {
   const rows: [string, unknown, string][] = [
@@ -46,5 +46,29 @@ describe("a reasoning title as a step", () => {
   test("one line, cut at the longest", () => {
     expect(stepOfTitle("Comparing\nboth   recipes")).toBe("Comparing both recipes");
     expect(stepOfTitle(`Comparing ${"recipes ".repeat(40)}`)!.length).toBeLessThanOrEqual(STEP_MAX);
+  });
+});
+
+describe("a line cut at its limit", () => {
+  const EMOJI = "😀"; // two UTF-16 units
+
+  test("never ends in half a character", () => {
+    expect(oneLine(`ab${EMOJI}`, 3)).toBe("ab");
+    expect(oneLine(`ab${EMOJI}`, 4)).toBe(`ab${EMOJI}`);
+    expect(oneLine(`日本${EMOJI}語`, 3)).toBe("日本");
+    expect(oneLine(EMOJI.repeat(3), 5)).toBe(EMOJI.repeat(2));
+    expect(oneLine("abcdef", 3)).toBe("abc");
+  });
+
+  test("a plugin tool's title with an emoji at the 40th unit is whole in the phrase", () => {
+    const phrase = statusPhrase({ state: "working", tool: "mcp__lamp__SetHue", title: `${"a".repeat(39)}${EMOJI} lamp` })!;
+    expect(phrase.isWellFormed()).toBe(true);
+    expect(phrase).toBe(`Using ${"a".repeat(39)}`);
+  });
+
+  test("a file's name with an emoji at the 60th unit is whole in the detail", () => {
+    const detail = safeDetail("Read", JSON.stringify({ file_path: `/notes/${"n".repeat(59)}${EMOJI}.txt` }))!;
+    expect(detail.isWellFormed()).toBe(true);
+    expect(detail).toBe("n".repeat(59));
   });
 });

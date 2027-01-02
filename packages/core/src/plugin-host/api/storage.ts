@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { errorCode, fileLanded, queuedText, queueFileWrite } from "../../file-writes";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import { listenerArg, stringArg, type ApiHandlers } from "./router";
-import { pluginDataFolder, pluginPath, readJsonOrKeepAside } from "../paths";
+import { lastKeptAside, pluginDataFolder, pluginPath, readJsonOrKeepAside } from "../paths";
 
 export { pluginDataFolder, pluginPath };
 
@@ -24,6 +24,8 @@ export interface SyncedStoreBackend {
   write(pluginId: string, values: Record<string, unknown>): void;
   /** Resolves once what was last written is kept, and rejects when it couldn't be. Without it a write is kept when it returns. */
   written?(pluginId: string): Promise<void>;
+  /** When the plugin's file was last found damaged and moved aside: what it held then is gone without having been removed. */
+  damagedAt?(pluginId: string): number | undefined;
 }
 
 /** The store files under `<home>/settings/plugin-stores/<id>.json`, written whole beside the main thread (file-writes.ts); a read sees the newest. */
@@ -37,9 +39,10 @@ export function fileSyncedStores(mossHome: string): SyncedStoreBackend {
       return readJsonOrKeepAside(f, `${id}'s synced store`);
     },
     write(id, values) {
-      void queueFileWrite(file(id), JSON.stringify(values), { mode: 0o600, dirMode: 0o700, what: `${id}'s synced store` });
+      void queueFileWrite(file(id), JSON.stringify(values), { mode: 0o600, dirMode: 0o700, flush: true, what: `${id}'s synced store` });
     },
     written: (id) => fileLanded(file(id)),
+    damagedAt: (id) => lastKeptAside(file(id)),
   };
 }
 
@@ -117,6 +120,9 @@ export class SyncedStores {
       throw new ContractError("failed", `the synced store couldn't be saved on this environment (${errorCode(err)}); MOSS keeps the change and tries again`);
     }
   }
+
+  /** When this plugin's store was last found damaged here (`SyncedStoreBackend.damagedAt`). */
+  damagedAt(pluginId: string): number | undefined { return this.#backend.damagedAt?.(pluginId); }
 
   get(pluginId: string, key: string): unknown {
     checkKey(key);

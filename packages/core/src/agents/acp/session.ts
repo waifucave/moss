@@ -29,6 +29,7 @@
 //
 // The client advertises neither `fs` nor `terminal`: agents use their own tools, inside their own sandbox (§9.3).
 // Reaching the folder tree and Bash under the fence through those doors comes with Gemini CLI, which uses them (M2).
+import { isTurnUsage } from "../../usage/counter";
 import type { FileEdit, Level, SessionContextFill } from "@waifucave/moss-protocol";
 import type {
   AgentCommand, AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, AnswerPoint, SessionFork, SteerOutcome,
@@ -38,8 +39,9 @@ import type { AgentPermissionOption } from "../../contracts/approval-broker";
 import type { Clock } from "../../contracts/clock";
 import { afterRunning } from "../../clock/running-time";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
-import { agentFailureWords, providerOfModel } from "../../projector/failure-words";
-import { RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
+import { historyDetail } from "../../projector/errors";
+import { agentFailure, providerOfModel } from "../../projector/failure-words";
+import { RPC_INVALID_PARAMS, RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
 import { listOutside, type OutsideSession, type OutsideHistory } from "./outside";
 import { UserSelections } from "./selections";
 import { editsOfCall, linesOfCall, type MadeLines } from "../edits";
@@ -112,6 +114,8 @@ export class SilentConfig extends ContractError {
 
 export interface OpenOptions {
   opening?: SavedOpening;
+  /** Nobody waits for it any more: its program is ended. */
+  over?: AbortSignal;
   /** Discovery has no prompt or bridge. A load check names just the imported session. */
   listing?: OutsideSession[] | { load: string };
   importHistory?: OutsideHistory;
@@ -269,6 +273,8 @@ export class AcpAgentSession implements AgentSession {
   #caps: AgentCaps | undefined;
   #config: ConfigOption[] = [];
   #labels = new Map<string, { name?: string; values: Map<string, string> }>();
+  /** Its model option, where it lists its models apart (`#takeModels`): the same object as in `#config`. */
+  #modelsApart: ConfigOption | undefined;
   /** The backend's record of the user's own selections, and the options this session changed. */
   readonly #selections: { keeper: UserSelections; backend: string };
   readonly #held = new Set<string>();
@@ -280,6 +286,11 @@ export class AcpAgentSession implements AgentSession {
   #planning = false;
   readonly #modeFloor: ModeFloorFor | undefined;
   readonly #levelModes: LevelModes | undefined;
+  /** The mode it was last asked into and answered for without naming any since. `#modes.current` stays the last one it named: what
+   *  the level and the floor hold it to. */
+  #modeAsked: string | undefined;
+  /** How often it has named its mode. */
+  #modeWords = 0;
   /** The mode it began in, its own default: where it goes back to at a level it lists no mode for. */
   #ownMode: string | undefined;
   #levelWork: Promise<void> = Promise.resolve();
@@ -311,6 +322,10 @@ export class AcpAgentSession implements AgentSession {
   #import?: OutsideHistory;
   #stopping = false;
   #exited = false;
+  /** Its link is closed: it was stopped, or its program ended. */
+  readonly #gone = new AbortController();
+  /** Ended by a Stop, new with the next prompt: what it asks for with no turn running is answered `cancelled` in between. */
+  #apart = new AbortController();
   #lastProgress: number;
   #preamble: string | undefined;
   /** Updates a load or replaying resume sent, dropped (S5 edit 8). */
@@ -346,8 +361,10 @@ export class AcpAgentSession implements AgentSession {
       onNotification: (method, params) => {
         if (method === "session/update") this.#onUpdate(params);
       },
+      onClose: () => this.#gone.abort(),
     });
-    this.#proc.onData((chunk) => this.#peer.feed(chunk));
+    const clean = firstWords();
+    this.#proc.onData((chunk) => { const c = clean(chunk); if (c !== undefined) this.#peer.feed(c); });
     void this.#proc.exited.then(() => {
       this.#exited = true;
       // No live session to set the user's selection back through: the record stays for the next delegation.
@@ -369,8 +386,9 @@ export class AcpAgentSession implements AgentSession {
       stopped?.resolve();
     };
     opening?.signal.addEventListener("abort", cancel, { once: true });
+    opts.over?.addEventListener("abort", cancel, { once: true });
     try {
-      if (opening?.signal.aborted) cancel();
+      if (opening?.signal.aborted || opts.over?.aborted) cancel();
       await s.#start(opts);
       return s;
     } catch (err) {
@@ -385,6 +403,7 @@ export class AcpAgentSession implements AgentSession {
       throw err;
     } finally {
       opening?.signal.removeEventListener("abort", cancel);
+      opts.over?.removeEventListener("abort", cancel);
       s.#opening = undefined;
     }
   }
@@ -425,10 +444,11 @@ export class AcpAgentSession implements AgentSession {
   }
 
   /** The config options an answer carries, and their names. */
-  #takeConfig(raw: unknown): void {
+  #takeConfig(given: unknown): void {
+    const raw = ungrouped(given);
     const read = readConfigOptions(raw);
     if (read === undefined) return;
-    this.#config = read;
+    this.#config = this.#modelsApart === undefined || read.some((c) => c.category === "model") ? read : [...read, this.#modelsApart];
     const list = Array.isArray(obj(raw)?.["configOptions"]) ? (obj(raw)!["configOptions"] as unknown[]) : Array.isArray(raw) ? raw : [];
     const labels = new Map<string, { name?: string; values: Map<string, string> }>();
     for (const o of list.slice(0, 64)) {
@@ -445,7 +465,21 @@ export class AcpAgentSession implements AgentSession {
       const name = str(c?.["name"]);
       labels.set(id, { ...(name !== undefined && name.length <= 120 ? { name } : {}), values });
     }
+    if (this.#modelsApart !== undefined && !labels.has(this.#modelsApart.id)) labels.set(this.#modelsApart.id, this.#labels.get(this.#modelsApart.id) ?? { values: new Map() });
     this.#labels = labels;
+  }
+
+  /** The models of an agent that lists them apart from its options (ACP's `models`, set by `session/set_model`: Gemini CLI), as its model
+   *  option. Only where it reports no such option. */
+  #takeModels(raw: unknown): void {
+    const said = obj(raw);
+    if (said === undefined || this.#config.some((c) => c.category === "model")) return;
+    const models = arr(said["availableModels"]).slice(0, 512).flatMap((m) => { const id = str(obj(m)?.["modelId"]); return id ? [{ id, name: str(obj(m)?.["name"]) }] : []; });
+    if (models.length === 0) return;
+    const current = str(said["currentModelId"]);
+    this.#modelsApart = { id: this.#quirks.config.modelOption ?? "model", category: "model", ...(current ? { currentValue: current } : {}), values: models.map((m) => m.id) };
+    this.#config = [...this.#config, this.#modelsApart];
+    this.#labels.set(this.#modelsApart.id, { values: new Map(models.flatMap((m) => (m.name !== undefined && m.name.length <= 120 ? [[m.id, m.name] as const] : []))) });
   }
 
   state(): AgentSessionState {
@@ -517,7 +551,7 @@ export class AcpAgentSession implements AgentSession {
       const q = this.#quirks.sessions;
       const honestResume = !opts.importHistory && q.resume.supported && !q.resume.replays && caps.resume;
       const load = q.load.supported && caps.loadSession;
-      if (!honestResume && !load) throw new ContractError("refused", "this agent can't reattach to a session");
+      if (!honestResume && !load) throw new ContractError("refused", "this agent can't reattach to a session", { reopens: false });
       this.#agentSessionId = opts.reattach.agentSessionId;
       this.reattachedWith = honestResume ? "resume" : "load";
       this.#import = opts.importHistory;
@@ -544,6 +578,7 @@ export class AcpAgentSession implements AgentSession {
     }
     opts.mark?.(opts.reattach ? "acp.session-resume" : opts.fork ? "acp.session-fork" : "acp.session-new");
     this.#takeConfig(obj(result)?.["configOptions"]);
+    this.#takeModels(obj(result)?.["models"]);
     const modes = obj(obj(result)?.["modes"]);
     if (modes) {
       const available = (Array.isArray(modes["availableModes"]) ? modes["availableModes"] : []).map((m) => str(obj(m)?.["id"])).filter((x): x is string => !!x);
@@ -556,8 +591,13 @@ export class AcpAgentSession implements AgentSession {
     this.#ownMode = this.#currentModes()[0];
     if (this.#modeFloor) await this.#holdModeFloor(this.#modeFloor(this.#level));
     if (opts.readOnly) await this.setReadOnly(true);
-    if (opts.model !== undefined) await this.setConfig("model", opts.model);
-    if (opts.effort !== undefined && !this.#quirks.config.effortInModel) await this.setConfig("effort", opts.effort);
+    // One it doesn't take (gone since it was chosen) is said as that: nothing but another choice helps.
+    const choose = (option: "model" | "effort", value: string) => this.setConfig(option, value).catch((err: unknown) => {
+      throw err instanceof ContractError && err.code === "failed" && err.detail?.code !== undefined && err.detail.waited !== true ? new ContractError("failed", err.message, { ...err.detail, notTaken: option }) : err;
+    });
+    if (opts.model !== undefined) await choose("model", opts.model);
+    // (One kept from an earlier model goes with no model that has none: the agent then reports no such option.)
+    if (opts.effort !== undefined && this.takesEffort()) await choose("effort", opts.effort);
     // Its mode for the level after its model: some modes are there with some models only (Claude Code's auto).
     if (this.#levelModes && this.#level !== undefined) await this.#holdLevelModes(this.#levelModes, this.#level);
     opts.mark?.("acp.settings");
@@ -600,6 +640,7 @@ export class AcpAgentSession implements AgentSession {
         if (isAuthRequired(err, this.#quirks.auth.requiredError)) {
           throw new ContractError("sign_in", "this agent needs its own sign-in: sign in to it yourself, then try again", { method });
         }
+        if (timeoutMs !== undefined && err.message === `${method} got no answer within ${timeoutMs} ms`) throw new ContractError("failed", err.message, { method, code: err.code, waited: true });
         throw new ContractError("failed", `the agent refused ${method}: ${err.message}`, { method, code: err.code });
       }
       if (err instanceof ContractError) throw err;
@@ -613,6 +654,7 @@ export class AcpAgentSession implements AgentSession {
     if (this.#state === "starting") throw new ContractError("conflict", "the agent is still starting");
     // A mode the agent switched itself into since (a `current_mode_update`) is held to the floor before each turn.
     if (this.#modeFloor) await this.#holdFloorOrStop();
+    if (this.#apart.signal.aborted) this.#apart = new AbortController();
     const turn: Turn = { text: "", abort: new AbortController(), toolIds: new Set(), endedOnRefusal: false };
     this.#turn = turn;
     this.#state = "prompting";
@@ -639,7 +681,7 @@ export class AcpAgentSession implements AgentSession {
         if (this.#stopping || turn.abort.signal.aborted) stopReason = "cancelled";
         else if (err instanceof RpcError && isAuthRequired(err, this.#quirks.auth.requiredError)) {
           throw new ContractError("sign_in", "this agent needs its own sign-in: sign in to it yourself, then try again");
-        } else if (this.#exited || (err instanceof ContractError && err.code === "closed")) {
+        } else if (this.#exited || this.#peer.closed || (err instanceof ContractError && err.code === "closed")) {
           throw new ContractError("closed", "the agent's process exited during the turn", { crashed: true });
         } else {
           stopReason = "error";
@@ -648,7 +690,9 @@ export class AcpAgentSession implements AgentSession {
       }
       if (stopReason === "end_turn" && this.#quirks.turns.refusal === "ends-turn" && turn.endedOnRefusal) stopReason = "refusal";
       if (stopReason === "cancelled") this.#closeOpenCalls(turn);
-      return { stopReason, text: turn.text || (errorText ?? ""), ...(errorText ? { said: agentFailureWords(errorText, this.#asks()), ...(turn.text ? { error: errorText } : {}) } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.contextTokens === undefined ? {} : { contextTokens: turn.contextTokens }) };
+      const failed = errorText ? agentFailure(errorText, this.#asks()) : undefined;
+      const detail = failed?.code === "malformed_request" ? historyDetail(errorText) : undefined;
+      return { stopReason, text: turn.text || (errorText ?? ""), ...(failed ? { said: failed.words, ...(failed.code === undefined ? {} : { failureCode: failed.code }), ...(detail === undefined ? {} : { failureDetail: detail }), ...(turn.text ? { error: errorText } : {}) } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.contextTokens === undefined ? {} : { contextTokens: turn.contextTokens }) };
     })();
     this.#turnDone = run.catch(() => undefined);
     try {
@@ -659,7 +703,7 @@ export class AcpAgentSession implements AgentSession {
         this.#scripts?.clear();
         this.#turn = undefined;
       }
-      if (this.#state === "prompting" || this.#state === "cancelling") this.#state = this.#exited ? "failed" : "idle";
+      if (this.#state === "prompting" || this.#state === "cancelling") this.#state = this.#exited || this.#stopping ? "failed" : "idle";
     }
   }
 
@@ -754,6 +798,7 @@ export class AcpAgentSession implements AgentSession {
   }
 
   async cancel(): Promise<void> {
+    this.#apart.abort();
     const turn = this.#turn;
     if (this.#state !== "prompting" || !turn) return;
     this.#state = "cancelling";
@@ -765,23 +810,48 @@ export class AcpAgentSession implements AgentSession {
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([done, new Promise((r) => (timer = setTimeout(r, AGENT_CANCEL_WAIT_MS)))]);
     clearTimeout(timer);
+    // Another maker's agent that doesn't end its turn when told to is ended itself: it would work on after the Stop, and take no other message.
+    // (MOSS's own holds its background work too: only the next message ends it, where it still hangs then.)
+    if (this.#turn === turn && !this.#stopping && this.#inProcess === undefined) await this.stop();
+  }
+
+  /** Whether an effort can be set on the model in use: the agent reports an option for it (one that reports no options at all has the one its
+   *  plugin names). An adapter leaves it out for a model with no efforts. */
+  takesEffort(): boolean {
+    const q = this.#quirks.config;
+    if (q.effortInModel) return false;
+    return this.#config.length === 0 ? q.effortOption !== null : this.#config.some((c) => c.id === q.effortOption || c.category === "thought_level");
   }
 
   async setConfig(option: "model" | "effort", value: string): Promise<void> {
     if (this.#state === "stopped" || this.#state === "failed") throw new ContractError("closed", "the agent's session has ended");
     const q = this.#quirks.config;
-    const named = option === "model" ? q.modelOption : q.effortOption;
-    if (named === null) {
+    const category = option === "model" ? "model" : "thought_level";
+    // (One the plugin names none for is set where the agent reports one, as it is offered there: `reportedModels`.)
+    const named = (option === "model" ? q.modelOption : q.effortOption) ?? (option === "effort" && q.effortInModel ? undefined : this.#config.find((c) => c.category === category)?.id);
+    if (named === undefined) {
       throw new ContractError("refused", `this agent takes no ${option} option${option === "effort" && q.effortInModel ? "; its effort is part of the model" : ""}`);
     }
     // The id sent is the AGENT'S OWN id for that option: the one the plugin names when the agent reports an option under it,
     // else the reported option of that category. A plugin may name the category where the agent's id differs: Codex reports
     // its effort as `reasoning_effort` in the category `thought_level`, and a set under `thought_level` is refused as invalid
     // params, which failed every turn of a session that had an effort (the owner's installed build, 2026-11-23).
-    const category = option === "model" ? "model" : "thought_level";
     const reported = this.#config.find((c) => c.id === named) ?? this.#config.find((c) => c.category === category);
-    await this.#setOption(reported?.id ?? named, value);
-    if (option === "model") this.#model = value;
+    if (reported !== undefined && reported === this.#modelsApart) {
+      if (!reported.values.includes(value)) throw new ContractError("failed", `the agent has no model ${value.slice(0, 128)}`, { method: "session/set_model", code: RPC_INVALID_PARAMS });
+      await this.#call("session/set_model", { sessionId: this.#agentSessionId, modelId: value }, CONFIG_TIMEOUT_MS);
+      reported.currentValue = value;
+    } else await this.#setOption(reported?.id ?? named, value);
+    if (option !== "model") return;
+    this.#model = value;
+    // A model without the mode it was in takes the agent to another (Claude Code: out of `auto`, into `acceptEdits`): the level's own again, at once.
+    if (this.#level !== undefined && this.#state !== "starting" && this.#pastLevel(this.#level)) await this.setLevel(this.#level);
+  }
+
+  /** Whether the agent names a mode the level, or its floor, doesn't allow. */
+  #pastLevel(level: Level): boolean {
+    const modes = this.#levelModes, floor = this.#modeFloor?.(level);
+    return this.#currentModes().some((m) => (modes !== undefined && modeAbove(modes, m, level)) || (floor !== undefined && !floorAllows(floor, m)));
   }
 
   /** The person's pick of one of the agent's other options (never the model, the effort or the approval level's mode:
@@ -860,9 +930,14 @@ export class AcpAgentSession implements AgentSession {
     return [this.#config.find((c) => c.id === "mode")?.currentValue, this.#modes?.current].filter((m): m is string => m !== undefined);
   }
 
+  /** Whether the ACP session mode the agent named, with no other switch answered since, is one `ok` accepts. */
+  #saysMode(ok: (mode: string) => boolean): boolean {
+    return this.#modeAsked === undefined && this.#modes?.current !== undefined && ok(this.#modes.current);
+  }
+
   /** Waits for the agent's `current_mode_update` to report a mode `ok` accepts, up to the confirm time. */
   #confirmMode(ok: (mode: string) => boolean): Promise<boolean> {
-    if (this.#modes?.current !== undefined && ok(this.#modes.current)) return Promise.resolve(true);
+    if (this.#saysMode(ok)) return Promise.resolve(true);
     return new Promise((resolve) => {
       const done = (v: boolean) => {
         clearTimeout(timer);
@@ -870,7 +945,7 @@ export class AcpAgentSession implements AgentSession {
         resolve(v);
       };
       const check = () => {
-        if (this.#modes?.current !== undefined && ok(this.#modes.current)) done(true);
+        if (this.#saysMode(ok)) done(true);
       };
       const timer = setTimeout(() => done(false), this.#modeConfirmMs);
       this.#modeWaiters.add(check);
@@ -899,22 +974,36 @@ export class AcpAgentSession implements AgentSession {
     const offered = this.offeredModes();
     const wanted = (m.modes?.[level] ?? []).filter((v) => offered.includes(v));
     const tries = wanted.length > 0 ? wanted : this.#ownMode !== undefined && offered.includes(this.#ownMode) && !modeAbove(m, this.#ownMode, level) ? [this.#ownMode] : [];
-    for (const to of tries) if (await this.#toMode(to)) return;
-    const stays = this.#currentModes().find((v) => modeAbove(m, v, level));
+    const above = () => this.#currentModes().find((v) => modeAbove(m, v, level));
+    for (const to of tries) {
+      const now = await this.#toMode(to);
+      if (now === "said") return;
+      // One that answers a switch and never names the mode after it (Gemini) is taken at its answer; not where the last mode it named is one
+      // above this level: that one stays remembered, and the switch is asked for again.
+      if (now === "answered" && above() === undefined) {
+        this.#modeAsked = to;
+        return;
+      }
+    }
+    const stays = above() ?? (this.#modeAsked !== undefined && modeAbove(m, this.#modeAsked, level) ? this.#modeAsked : undefined);
     if (stays !== undefined) throw new ContractError("refused", `the agent is in its ${stays.slice(0, 64)} mode, which this level doesn't allow, and didn't confirm leaving it, so its session was ended`);
   }
 
-  /** Switches the agent to `to`; whether it then says that it is in it. */
-  async #toMode(to: string): Promise<boolean> {
+  /** Switches the agent to `to`: `said`, it then names it as the one it is in; `answered`, it took the switch and has named none since. */
+  async #toMode(to: string): Promise<"said" | "answered" | undefined> {
     const option = this.#config.find((c) => c.id === PLAN_MODE.option);
     if (option !== undefined) {
       if (option.currentValue !== to) await this.#setOption(option.id, to).catch((err: unknown) => { if (this.#exited || this.#peer.closed) throw err; });
-      return this.#config.find((c) => c.id === option.id)?.currentValue === to;
+      return this.#config.find((c) => c.id === option.id)?.currentValue === to ? "said" : undefined;
     }
-    if (this.#modes?.current === to) return true;
+    if (this.#saysMode((v) => v === to)) return "said";
+    if (this.#modeAsked === to) return "answered";
+    const words = this.#modeWords;
     const confirmed = this.#confirmMode((v) => v === to);
     const taken = await this.#call("session/set_mode", { sessionId: this.#agentSessionId, modeId: to }, CONFIG_TIMEOUT_MS).then(() => true, (err: unknown) => { if (this.#exited || this.#peer.closed) throw err; return false; });
-    return taken && confirmed;
+    if (!taken) return undefined;
+    if (await confirmed) return "said";
+    return this.#modeWords === words ? "answered" : undefined;
   }
 
   /** Holds the floor: a mode it doesn't allow is switched to its fallback (the `mode` config option, whose answer
@@ -974,7 +1063,7 @@ export class AcpAgentSession implements AgentSession {
         const value = mode?.values.find((v) => this.#modes?.available.includes(v) && allowed(v));
         if (value === undefined) refuse("offers no read-only mode");
         this.#modeBefore = this.#modes!.current;
-        if (this.#modes!.current !== value) {
+        if (!this.#saysMode((m) => m === value)) {
           const confirmed = this.#confirmMode((m) => m === value);
           await this.#call("session/set_mode", { sessionId: this.#agentSessionId, modeId: value }, CONFIG_TIMEOUT_MS);
           if (!(await confirmed)) await unconfirmed();
@@ -985,7 +1074,7 @@ export class AcpAgentSession implements AgentSession {
     }
     if (this.#modeBefore !== undefined) {
       if (option && option.currentValue !== this.#modeBefore) await this.#setOption(option.id, this.#modeBefore);
-      else if (!option && this.#modes && this.#modes.current !== this.#modeBefore) {
+      else if (!option && this.#modes && !this.#saysMode((m) => m === this.#modeBefore)) {
         // Back to the mode it had: its own `current_mode_update` moves `#modes.current`; unconfirmed, it stays read-only,
         // which costs nothing.
         const back = this.#modeBefore;
@@ -1075,12 +1164,13 @@ export class AcpAgentSession implements AgentSession {
   }
 
   /** Waits on `ask` as on a permission's card: the turn's end ends it, and the watchdog doesn't count it. */
-  async #asked<T>(ask: (signal: AbortSignal | undefined) => Promise<T>, over: T): Promise<T> {
-    const signal = this.#turn?.abort.signal;
-    if (this.#replaying || signal?.aborted === true) return over;
+  async #asked<T>(ask: (signal: AbortSignal | undefined) => Promise<T>, over: T): Promise<T | undefined> {
+    const signal = this.#turn?.abort.signal ?? AbortSignal.any([this.#gone.signal, this.#apart.signal]);
+    if (signal.aborted) return undefined;
+    if (this.#replaying) return over;
     this.#asking++;
     try {
-      const gone = new Promise<T>((resolve) => signal?.addEventListener("abort", () => resolve(over), { once: true }));
+      const gone = new Promise<undefined>((resolve) => signal.addEventListener("abort", () => resolve(undefined), { once: true }));
       return await Promise.race([ask(signal).catch(() => over), gone]);
     } finally {
       this.#asking--;
@@ -1091,10 +1181,13 @@ export class AcpAgentSession implements AgentSession {
 
   async #onElicitation(params: unknown): Promise<Obj> {
     const page = readPage(params);
-    if (page !== undefined) return { action: await this.#asked(async (signal) => (await this.#page?.(page, signal)) === true, false) ? "accept" : "decline" };
+    if (page !== undefined) {
+      const open = await this.#asked(async (signal) => (await this.#page?.(page, signal)) === true, false);
+      return { action: open === undefined ? "cancel" : open ? "accept" : "decline" };
+    }
     const form = readForm(params);
     const answer = form === undefined || this.#question === undefined ? { action: "decline" as const } : await this.#asked<FormAnswer>((signal) => this.#question!(form, signal), { action: "decline" });
-    return { ...answer };
+    return answer === undefined ? { action: "cancel" } : { ...answer };
   }
 
   async #onPermission(params: Obj | undefined): Promise<AgentPermissionAnswer> {
@@ -1124,10 +1217,14 @@ export class AcpAgentSession implements AgentSession {
     const form = questionInAsk(this.#quirks.permissions.questions, ask, { meta: toolCall?.["_meta"], content: toolCall?.["content"] });
     if (form !== undefined) {
       const said = this.#question === undefined ? undefined : await this.#asked<FormAnswer>((signal) => this.#question!(form, signal), { action: "decline" });
+      if (said === undefined && this.#question !== undefined) return { outcome: "cancelled" };
       const picked = said?.action === "accept" ? options.find((o) => o.optionId === said.content["answer"]) : undefined;
       const no = options.find((o) => o.kind === "reject_once");
       return picked !== undefined ? { outcome: "selected", optionId: picked.optionId } : no !== undefined ? { outcome: "selected", optionId: no.optionId } : { outcome: "cancelled" };
     }
+    // Asked with no turn running (its own work in the background goes on after its answer): a card all the same, for as long as its program runs
+    // and nobody presses Stop.
+    if (turn === undefined && this.#state !== "starting") return this.#judged(record, ask, undefined, AbortSignal.any([this.#gone.signal, this.#apart.signal]), true);
     return this.#judged(record, ask, turn, turn?.abort.signal, false);
   }
 
@@ -1224,7 +1321,14 @@ export class AcpAgentSession implements AgentSession {
       case "tool_call": {
         const id = str(update?.["toolCallId"]);
         if (!id) return;
+        const before = this.#calls.get(id)?.status;
         const r = this.#merge(id, update, true);
+        const over = r.status === "completed" || r.status === "failed";
+        // Said whole once more after its end: it isn't begun again.
+        if (over && r.status === before) {
+          this.#sayStatus(id, r, before, update);
+          return;
+        }
         // (MOSS's own agent's say it apart, and are shown under the call that sent the agent off.)
         const own = this.#scripts?.agentOf(id);
         const subagent = metaParentCall(this.#quirks.subagents, update) ?? own;
@@ -1235,6 +1339,8 @@ export class AcpAgentSession implements AgentSession {
         }
         this.#emit({ type: "tool_call", id, kind: r.kind, title: r.title, status: r.status, ...(r.rawInput === undefined ? {} : { rawInput: r.rawInput }), ...(subagent === undefined ? {} : { subagent }), ...(own === undefined ? {} : { parentCallId: own }), ...(r.away === true ? { away: true } : {}) });
         this.#saySubagent(r);
+        // One said for the first time when it is over (its output and its diff in the one update) has its end here too.
+        if (over) this.#sayStatus(id, r, before, update);
         return;
       }
       case "tool_call_update": {
@@ -1245,28 +1351,7 @@ export class AcpAgentSession implements AgentSession {
         if (turn && r.away !== true) turn.toolIds.add(id);
         // Its input arrives here when the agent streamed the call (Claude Code's adapter): the subagent's name with it.
         this.#saySubagent(r);
-        // (An agent the person's stop cut off isn't done, whatever its call answers then.)
-        const told = readToolStatus(update?.["status"]);
-        const status = told === "completed" && r.subagent !== undefined && turn?.abort.signal.aborted === true ? "failed" : told;
-        if (status && status !== before) {
-          const ended = status === "completed" || status === "failed";
-          const refused = r.decision === "refused" && ended;
-          if (status === "completed" && !refused) r.edits = this.#editsOf === undefined ? editsOfCall(r, this.#root) : this.#editsOf(id, r);
-          // A diff that was counted is not also said as its kind (`[diff]`): the call's own words are its output.
-          const content = r.edits !== undefined && Array.isArray(r.fields["content"]) ? r.fields["content"].filter((c) => obj(c)?.["type"] !== "diff") : r.fields["content"];
-          const output = ended ? (toolOutputOf(content) ?? rawOutputText(r.fields["rawOutput"])) : undefined;
-          if (output && r.edits !== undefined) r.output = output;
-          this.#emit({ type: "tool_call_update", id, status, ...(r.away === true ? { away: true } : {}), ...(status === "completed" && this.#away.has(id) ? { background: true } : {}), ...(refused ? { refused: true } : {}), ...(output ? { output } : {}), ...(r.edits?.length ? { edits: r.edits } : {}) });
-          if (r.edits?.length) this.#sayLines(id, r, r.edits);
-        } else if (before === "completed" && r.edits !== undefined && this.#editsOf === undefined && update?.["content"] !== undefined) {
-          // What the edit did, after the call's end (Claude Code's adapter sends it on its own): until now its numbers were of what was asked.
-          const edits = editsOfCall(r, this.#root) ?? [];
-          if (JSON.stringify(edits) !== JSON.stringify(r.edits)) {
-            r.edits = edits;
-            this.#emit({ type: "tool_call_update", id, status: "completed", late: true, ...(r.output === undefined ? {} : { output: r.output }), ...(edits.length > 0 ? { edits } : {}) });
-          }
-          if (edits.length > 0) this.#sayLines(id, r, edits);
-        }
+        this.#sayStatus(id, r, before, update);
         return;
       }
       default:
@@ -1277,6 +1362,9 @@ export class AcpAgentSession implements AgentSession {
           if (Number.isInteger(used) && used >= 0) turn.contextTokens = used;
           const written = Number(obj(obj(update?.["_meta"])?.["moss"])?.["written"]);
           if (Number.isInteger(written) && written > 0) this.#emit({ type: "written", tokens: written });
+          const cost = obj(obj(update?.["_meta"])?.["moss"])?.["cost"];
+          const rows = Array.isArray(cost) ? cost.filter(isTurnUsage) : [];
+          if (rows.length > 0) this.#emit({ type: "cost", rows });
         }
         if (str(update?.["sessionUpdate"]) === "available_commands_update") this.#commands = readCommands(update?.["availableCommands"]);
         if (str(update?.["sessionUpdate"]) === "config_option_update") this.#takeConfig(update?.["configOptions"]);
@@ -1284,6 +1372,8 @@ export class AcpAgentSession implements AgentSession {
           const id = str(update?.["currentModeId"]) ?? str(update?.["modeId"]);
           if (id) {
             this.#modes.current = id;
+            this.#modeAsked = undefined;
+            this.#modeWords++;
             for (const w of [...this.#modeWaiters]) w();
             // The agent left its read-only mode on its own: MOSS no longer counts on it.
             if (this.#readOnly && !this.#heldMode?.values.includes(id)) {
@@ -1294,6 +1384,32 @@ export class AcpAgentSession implements AgentSession {
           }
         }
         return;
+    }
+  }
+
+  /** Says a call's status where it changed, with what the call came to at its end. */
+  #sayStatus(id: string, r: ToolCallRecord, before: ToolStatus | undefined, update: Obj | undefined): void {
+    // (An agent the person's stop cut off isn't done, whatever its call answers then.)
+    const told = readToolStatus(update?.["status"]);
+    const status = told === "completed" && r.subagent !== undefined && this.#turn?.abort.signal.aborted === true ? "failed" : told;
+    if (status && status !== before) {
+      const ended = status === "completed" || status === "failed";
+      const refused = r.decision === "refused" && ended;
+      if (status === "completed" && !refused) r.edits = this.#editsOf === undefined ? editsOfCall(r, this.#root) : this.#editsOf(id, r);
+      // A diff that was counted is not also said as its kind (`[diff]`): the call's own words are its output.
+      const content = r.edits !== undefined && Array.isArray(r.fields["content"]) ? r.fields["content"].filter((c) => obj(c)?.["type"] !== "diff") : r.fields["content"];
+      const output = ended ? (toolOutputOf(content) ?? rawOutputText(r.fields["rawOutput"])) : undefined;
+      if (output && r.edits !== undefined) r.output = output;
+      this.#emit({ type: "tool_call_update", id, status, ...(r.away === true ? { away: true } : {}), ...(status === "completed" && this.#away.has(id) ? { background: true } : {}), ...(refused ? { refused: true } : {}), ...(output ? { output } : {}), ...(r.edits?.length ? { edits: r.edits } : {}) });
+      if (r.edits?.length) this.#sayLines(id, r, r.edits);
+    } else if (before === "completed" && r.edits !== undefined && this.#editsOf === undefined && update?.["content"] !== undefined) {
+      // What the edit did, after the call's end (Claude Code's adapter sends it on its own): until now its numbers were of what was asked.
+      const edits = editsOfCall(r, this.#root) ?? [];
+      if (JSON.stringify(edits) !== JSON.stringify(r.edits)) {
+        r.edits = edits;
+        this.#emit({ type: "tool_call_update", id, status: "completed", late: true, ...(r.output === undefined ? {} : { output: r.output }), ...(edits.length > 0 ? { edits } : {}) });
+      }
+      if (edits.length > 0) this.#sayLines(id, r, edits);
     }
   }
 
@@ -1358,6 +1474,46 @@ export class AcpAgentSession implements AgentSession {
     }
     this.#events.emit(event);
   }
+}
+
+/** The most a program may print before its first message. */
+const BEFORE_FIRST_MAX = 1024 * 1024;
+
+/** An agent's output up to its first message, without what stands before that on its line: a banner or a terminal's title printed with no end
+ *  of line would take the message with it, and the start would wait for its answer to the end. Lines with no message in them are left out. */
+function firstWords(): (chunk: Uint8Array) => Uint8Array | undefined {
+  let held: Buffer | undefined = Buffer.alloc(0);
+  return (chunk) => {
+    if (held === undefined) return chunk;
+    held = Buffer.concat([held, chunk]);
+    let from = 0;
+    for (let end = held.indexOf(0x0a); end >= 0; from = end + 1, end = held.indexOf(0x0a, from)) {
+      for (let at = held.indexOf(0x7b, from), n = 0; at >= 0 && at < end && n < 64; at = held.indexOf(0x7b, at + 1), n++) {
+        try {
+          if (obj(JSON.parse(held.toString("utf8", at, end))) === undefined) continue;
+        } catch { continue; }
+        const rest = held.subarray(at);
+        held = undefined;
+        return rest;
+      }
+    }
+    held = held.subarray(from);
+    if (held.length <= BEFORE_FIRST_MAX) return undefined;
+    const all = held;
+    held = undefined;
+    return all;
+  };
+}
+
+/** Config options with every value in one list: ACP lets an agent put an option's values in groups (its models by who makes them). */
+function ungrouped(raw: unknown): unknown {
+  const flat = (list: unknown[]) => list.map((o) => {
+    const c = obj(o);
+    return Array.isArray(c?.["options"]) ? { ...c, options: c["options"].flatMap((v: unknown) => (Array.isArray(obj(v)?.["options"]) ? (obj(v)!["options"] as unknown[]) : [v])) } : o;
+  });
+  if (Array.isArray(raw)) return flat(raw);
+  const o = obj(raw);
+  return Array.isArray(o?.["configOptions"]) ? { ...o, configOptions: flat(o["configOptions"]) } : raw;
 }
 
 /** A deep merge of two `_meta` objects; the second wins on a clash of plain values. */

@@ -25,7 +25,8 @@ enum HostSettingsChecks {
         while !(remove.exists && remove.isHittable) && tries < 6 { app.swipeUp(); tries += 1 }
         remove.tap()
         XCTAssertTrue(app.navigationBars["Needs you"].waitForExistence(timeout: 10), "the card is over Settings")
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Remove this plugin?")).count, 1, "one card")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Remove this plugin?")).count, 1, "one card\n\(app.debugDescription)")
+        XCTAssertFalse(app.buttons["loose-card"].exists, "Settings already presents the card")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Allow")).count, 1)
         app.navigationBars["Needs you"].buttons["Close"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Look for the card to confirm."].waitForExistence(timeout: 10), "put away, the row says what it waits for")
@@ -65,7 +66,8 @@ enum HostSettingsChecks {
             XCTAssertTrue(choice.waitForExistence(timeout: 10))
             choice.tap()
             let kept = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", title), object: menu)
-            XCTAssertEqual(XCTWaiter().wait(for: [kept], timeout: 10), .completed)
+            XCTAssertEqual(XCTWaiter().wait(for: [kept], timeout: 10), .completed,
+                           "\(title) was pressed for \(menu.label): it says \(menu.value as? String ?? "nothing"), its menu is \(choice.exists ? "still open" : "closed")")
         }
         pick(all, "Always block")
         XCTAssertEqual(search.value as? String, "Always block", "the group's choice is each tool's")

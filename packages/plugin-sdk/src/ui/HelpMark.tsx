@@ -4,6 +4,7 @@
 // `--moss-*` tokens only, so it is one look in both.
 import { useId, useState, type CSSProperties } from "react";
 import { MossIcon } from "./icons";
+import { kitText } from "./kit-text";
 
 export interface HelpMarkProps {
   /** What the mark opens: a sentence or two. */
@@ -25,7 +26,7 @@ const tip: CSSProperties = {
   fontFamily: "var(--moss-font-sans)", fontSize: "var(--moss-font-size-control)", fontWeight: "var(--moss-font-weight-regular)", lineHeight: "var(--moss-font-line-body)", textAlign: "start",
 };
 
-export function HelpMark({ text, label = "More about this" }: HelpMarkProps) {
+export function HelpMark({ text, label = kitText("moss.kit.moreAbout") }: HelpMarkProps) {
   const id = useId();
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);

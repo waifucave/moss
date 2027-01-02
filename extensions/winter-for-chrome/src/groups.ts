@@ -122,6 +122,6 @@ export class AgentBook {
 /** "<prefix> · <title>" ("OpenSky · …"), the title cut to keep the group's chip readable. */
 export function groupTitle(sessionTitle: string, prefix = "Agent"): string {
   const t = sessionTitle.trim().replace(/\s+/g, " ");
-  const cut = t.length > 40 ? `${t.slice(0, 39)}…` : t;
+  const cut = t.length > 40 ? t.slice(0, 40).replace(/[\uD800-\uDBFF]$/, "") : t;
   return cut === "" ? prefix : `${prefix} · ${cut}`;
 }

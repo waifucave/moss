@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
+import { ChoiceMenu } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { NewSessionPage, type NewSessionPageProps, type StartChosen } from "../client/NewSessionPage";
 import { repositoryOf, startSource } from "../client/start";
 import { S } from "../client/strings";
@@ -16,6 +17,18 @@ function press(el: Element, init: { key?: string } = {}) {
   Object.defineProperty(e, "isTrusted", { value: true });
   act(() => { el.dispatchEvent(e); });
 }
+
+test("a menu's search keeps the arrows and Escape while a word is being converted", () => {
+  let closed = 0;
+  render(<ChoiceMenu label="Start in" side="start" opener={{ current: null }} onClose={() => { closed += 1; }} find={{ label: "Search folders", value: "", onChange: () => undefined }} sections={[{ items: [{ id: "a", label: "web-app" }] }]} />);
+  const field = screen.getByRole("textbox", { name: "Search folders" });
+  expect(document.activeElement).toBe(field);
+  fireEvent.keyDown(field, { key: "ArrowDown", isComposing: true });
+  fireEvent.keyDown(field, { key: "Escape", isComposing: true });
+  expect([document.activeElement === field, closed]).toEqual([true, 0]);
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(closed).toBe(1);
+});
 
 const HOME = { home: true, folders: [{ token: "h1", name: "website" }, { token: "h2", name: "notes" }], recent: [{ token: "r1", name: "web-app", repository: true, branch: "main" }, { token: "r2", name: "docs-site" }], more: false };
 const OPENED: Record<string, unknown> = {
@@ -446,6 +459,16 @@ describe("the new session page", () => {
     expect(screen.queryByRole("menuitem", { name: "Open a folder" })).toBeNull();
   });
 
+  test("a partial folder list says what the search can reach", async () => {
+    const folders = Array.from({ length: 200 }, (_, i) => ({ token: `folder-${i}`, name: `Topic ${i}` }));
+    show(door({ "agent.folders": (p) => p.at ? OPENED[p.at] : { ...HOME, folders, more: true } }));
+    fireEvent.click(await pill(/^Folder: web-app/));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Folders/ }));
+    expect(await screen.findByText(/Only some folders were loaded/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search folders" }), { target: { value: "Topic 199" } });
+    expect(screen.getByRole("menuitem", { name: "Topic 199" })).toBeTruthy();
+  });
+
   test("folders open one inside the other, each chosen as it opens", async () => {
     show(door());
     fireEvent.click(await pill(/^Folder: web-app/));
@@ -471,6 +494,17 @@ describe("the new session page", () => {
     expect(screen.queryByRole("status")).toBeNull();
     expect(d.of("agent.clone")).toEqual([{ computer: "Studio", repo: "acme/shop" }]);
   }, 10_000);
+
+  test("a clone that couldn't be stopped says why", async () => {
+    const d = door({ "agent.cloneStatus": () => ({ state: "cloning" }), "agent.cloneStop": () => ({ refused: { about: "clone", why: "Studio didn't answer." } }) });
+    show(d);
+    fireEvent.click(await pill(/^Folder: web-app/));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search folders and repositories" }), { target: { value: "https://github.com/acme/shop.git" } });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Clone acme/shop" }));
+    fireEvent.click(within(await screen.findByRole("status")).getByRole("button", { name: "Stop" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Studio didn't answer.");
+    expect(d.of("agent.cloneStop")).toEqual([{ computer: "Studio", clone: "k1" }]);
+  });
 
   test("a refusal says why, marks what it is about and keeps the words; the next send uses the fresh token", async () => {
     let n = 0;

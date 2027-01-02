@@ -34,6 +34,8 @@ struct PageTabs<Choice: Hashable>: View {
     @Binding var picked: Choice
     /// In the strip beside a page.
     var small = false
+    /// Takes one away, from its menu.
+    var close: ((Choice) -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var letters
 
     private func tabs(_ at: ScrollViewProxy?) -> some View {
@@ -44,6 +46,7 @@ struct PageTabs<Choice: Hashable>: View {
                     .background(picked == choice ? Color(uiColor: .secondarySystemFill) : .clear, in: .capsule).contentShape(.capsule)
             }
             .buttonStyle(.plain).hoverEffect(.highlight).accessibilityAddTraits(picked == choice ? .isSelected : []).id(choice)
+            .modifier(ClosesTab(close: close.map { close in { close(choice) } }))
         }
     }
 
@@ -56,10 +59,21 @@ struct PageTabs<Choice: Hashable>: View {
                     HStack(spacing: small ? 0 : 4) { tabs(at) }
                 }
                 .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal).scrollClipDisabled(!small)
+                // (Right under the clock's row the system's soft edge would lie over the tabs themselves.)
+                .scrollEdgeEffectHidden(true, for: .vertical)
                 // Where they go on past the strip's edge they fade there instead of being cut.
                 .contentMargins(.trailing, small ? 28 : 0, for: .scrollContent)
                 .mask { if small { HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28) } } else { Rectangle().padding(-60) } }
             }
         }
+    }
+}
+
+private struct ClosesTab: ViewModifier {
+    let close: (() -> Void)?
+    func body(content: Content) -> some View {
+        if let close {
+            content.contextMenu { Button(phoneText("Close tab"), moss: .close, action: close) }.accessibilityAction(named: phoneText("Close tab"), close)
+        } else { content }
     }
 }

@@ -1,0 +1,9 @@
+diff --git a/crates/engine/src/io.rs b/crates/engine/src/io.rs
+--- a/crates/engine/src/io.rs
++++ b/crates/engine/src/io.rs
+@@ -1028,4 +1028,4 @@
+     let mut f = opts.open(&tmp).map_err(|e| {
+-        let _ = std::fs::remove_file(&tmp);
++        // An unsuccessful create owns no temporary file to clean up.
+         EngineError::Other(format!("{path}: {e}"))
+     })?;

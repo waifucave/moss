@@ -1,7 +1,7 @@
 name: iOS apps
 
 # Builds MOSS and MOSS Code for the simulator once, then side by side: the shared package's tests, the Release check, and every UI test of both apps
-# (the cards' drawn buttons, the accessibility audits, the screens' own tests) in six parts an app. A gate: any of these failing fails the run
+# (the cards' drawn buttons, the accessibility audits, the screens' own tests) in 22 parts. A gate: any of these failing fails the run
 # (`ios`, the last job, is its verdict). A failed UI test runs once more (-retry-tests-on-failure); a test that passed only on its second attempt is
 # named after its step (log, summary, warning).
 # With workflow_dispatch input `quick=true` only the release-door rows, the package tests, both apps' builds, the Release check, and the UI test classes
@@ -21,6 +21,10 @@ on:
         default: false
       only_tests:
         description: "With quick=true, space-separated Target/Class UI test names to run (for example 'MOSSUITests/ReplyWidthUITests MOSSCodeUITests/TabBarUITests'); empty runs no UI tests"
+        type: string
+        default: ""
+      repeat:
+        description: "With quick=true and only_tests: run each named test this many times (2-20) and report every result, to catch an intermittent failure; no second attempt"
         type: string
         default: ""
       pictures:
@@ -54,9 +58,15 @@ concurrency:
   group: ios-${{ github.head_ref || github.ref }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
+env:
+  # A fetch that brings nothing for a minute ends and is tried again (the checkout tries three times): one stood still for 17 minutes, until the job's limit
+  # (run 52518807772).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+
 jobs:
   # In parts since 2026-12-22 (one job took 147 minutes, 116 of them the two apps' UI tests one after the other): the apps and their UI tests are built
-  # once, `ui` runs them on twelve runners (Scripts/ui-parts.py deals out what the built bundles hold), and the package's tests and the Release check
+  # once, `ui` runs them on 22 runners (Scripts/ui-parts.py deals out what the built bundles hold), and the package's tests and the Release check
   # run beside the build. GitHub's "Re-run failed jobs" starts a failed part again alone, on the same build. The last job, `ios`, is the run's one verdict.
   build:
     name: build both apps and their UI tests
@@ -169,8 +179,12 @@ jobs:
           fi
       - name: The parts' own rows (every test in exactly one part)
         run: python3 -I -m unittest discover -v -s Scripts -p 'test_ui_parts.py'
+      - name: Every menu has a row on the smallest iPhone, or its reason
+        run: python3 -I -m unittest discover -v -s Scripts -p 'test_menus.py'
       - name: The rows of the script that writes down what keeps the Mac busy
         run: python3 -I -m unittest discover -v -s Scripts -p 'test_mac_busy.py'
+      - name: The rows of the script that says why an app went away
+        run: python3 -I -m unittest discover -v -s Scripts -p 'test_app_crashes.py'
       - name: Simulator boot and test progress checks
         run: python3 -I -m unittest discover -v -s Scripts -p 'test_simulator.py'
       - *xcode
@@ -239,25 +253,30 @@ jobs:
           [ "$FOUND" = 0 ] && echo "no launch argument, fake or sample data in either Release build"
           exit $FOUND
 
-  # Every UI test of both apps, a sixth of each app's on each runner: the cards' drawn buttons (a cut card's Allow waits; the provider is drawn), the
-  # accessibility audits of every screen at the default and the largest text size, and the screens' own tests. A gate: missing descriptions, wrong traits,
+  # Every UI test of both apps, a twelfth of MOSS's or a tenth of MOSS Code's on each runner: the cards' drawn buttons (a cut card's Allow waits; the
+  # provider is drawn), the accessibility audits of every screen at the default and the largest text size, and the screens' own tests. A gate: missing descriptions, wrong traits,
   # small hit regions and failed contrast fail it (AuditRunner.swift says which issues are only reported, and which failed contrasts are known and owed).
   # A failed test runs once more; one that passed only then is named.
   ui:
-    name: UI tests · ${{ matrix.app }} · ${{ matrix.part }} of 6
+    name: UI tests · ${{ matrix.app }} · ${{ matrix.part }} of ${{ matrix.app == 'MOSS' && 12 || 10 }}
     needs: build
     if: ${{ !inputs.quick && !inputs.tall_card_repeat }}
     runs-on: xcode-27
     # Room after the tests' own stop (38 minutes, below) to say what hung: in run 51341024241 every step after it took a minute, and at 50 the job was
     # ended before its log was kept.
     timeout-minutes: 60
-    # Six an app, measured on 2026-12-22: a part's own tests take 7 to 12 minutes and a new simulator's first start 5 to 6 before them, so more parts cost
-    # more Mac minutes each. All of this account's Macs are 50 at once: at a full hour the last parts waited 13 minutes for one (run 51192347919).
+    # Measured on seven whole runs of 2026-12-28: MOSS's 282 tests take 160 to 200 minutes together and MOSS Code's 232 take 140 to 175, and before its
+    # first test a part spends 5 to 9 on a new simulator's first start. In six parts an app they took 30 to 45 minutes each, and the fullest ran out of
+    # time. With these each takes about 25 and has room on a slow Mac. A part more costs its own first start: ten more, about 75 Mac minutes a run. All of
+    # this account's Macs are 50 at once, and a run has 24 at the same time. (When the parts grow: `ui-parts.py times` renews the times they are dealt by.)
     strategy:
       fail-fast: false
       matrix:
         app: [MOSS, MOSSCode]
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        exclude:
+          - { app: MOSSCode, part: 11 }
+          - { app: MOSSCode, part: 12 }
     defaults:
       run:
         working-directory: apps/ios
@@ -286,12 +305,13 @@ jobs:
         env:
           APP: ${{ matrix.app }}
           PART: ${{ matrix.part }}
+          OF: ${{ matrix.app == 'MOSS' && 12 || 10 }}
         run: |
           set -o pipefail
           RUN="$(ls "$RUNNER_TEMP"/built/"$APP"_*.xctestrun)"
           echo "XCTESTRUN=$RUN" >> "$GITHUB_ENV"
           xcodebuild test-without-building -xctestrun "$RUN" -destination "id=$SIM" -enumerate-tests -test-enumeration-style flat -test-enumeration-format json -test-enumeration-output-path "$RUNNER_TEMP/tests.json" | tail -3
-          python3 -I Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" 6 > "$RUNNER_TEMP/part.txt"
+          python3 -I Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" "$OF" > "$RUNNER_TEMP/part.txt"
           cat "$RUNNER_TEMP/part.txt"
       - name: Runner load
         run: Scripts/runner-load.sh
@@ -310,19 +330,26 @@ jobs:
           BUSY=$!
           trap 'kill "$BUSY" 2>/dev/null || true' EXIT
           set -o pipefail
-          python3 -I Scripts/simulator.py test -xctestrun "$XCTESTRUN" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "${ONLY[@]}" -resultBundlePath "$RUNNER_TEMP/ui.xcresult" | tee "$RUNNER_TEMP/ui.log" | awk '/AUDIT|VISUAL|IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }'
+          python3 -I Scripts/simulator.py test -xctestrun "$XCTESTRUN" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "${ONLY[@]}" -resultBundlePath "$RUNNER_TEMP/ui.xcresult" | tee "$RUNNER_TEMP/ui.log" | awk '/AUDIT|VISUAL|IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|notification not received|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }'
       # log show needs a live device. Bound it before cleanup, even when XCTest failed.
       - name: When iOS drew its wallpapers
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         continue-on-error: true
         timeout-minutes: 2
         run: python3 -I Scripts/simulator.py wallpapers
+      # The Mac's own reports of our apps' crashes: what ended the app, its last words, the crashed thread's frames. It fails nothing.
+      - &crashes
+        name: Why an app of ours went away
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python3 -I Scripts/app-crashes.py "$HOME/Library/Logs/DiagnosticReports" "$RUNNER_TEMP"/*.log
       # Stop what the failed step left running so the remaining steps can report.
       - name: End what the stopped tests left running
         if: ${{ !cancelled() && steps.ui.outcome == 'failure' }}
         timeout-minutes: 2
         run: |
-          tail -n 40 "$RUNNER_TEMP/ui.log" | cut -c1-300 || true
+          # The last test's own steps, without the lines of the pictures it printed.
+          grep -v "IW @@D" "$RUNNER_TEMP/ui.log" | tail -n 80 | cut -c1-300 || true
           ps -Ao pcpu,etime,comm -r | head -8 || true
           # Whether the simulator went down by itself, and what it says of it (run 51858563367).
           python3 -I Scripts/simulator.py state
@@ -333,10 +360,10 @@ jobs:
         run: python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui.log"
       - name: Every test of this part has a result
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
-        run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"
+        run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log" iPhone
       - name: Tests that passed only on their second attempt
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
-        run: Scripts/second-attempts.sh "$RUNNER_TEMP/ui.log" "${{ matrix.app }} ${{ matrix.part }} of 6"
+        run: Scripts/second-attempts.sh "$RUNNER_TEMP/ui.log" "${{ matrix.app }} ${{ matrix.part }}"
       # Each text the contrast audit had to scroll into its box's view before it could measure it: they are to stay few.
       - name: Texts the audit scrolled into view
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
@@ -352,6 +379,46 @@ jobs:
           path: ${{ runner.temp }}/ui.xcresult
           if-no-files-found: ignore
           retention-days: 7
+
+  # The menus of both apps on the smallest iPhone they run on, with the largest letters: every entry can be scrolled to and pressed (SmallestPhoneUITests).
+  # A quick run asks for them by that class's name in only_tests.
+  smallest:
+    name: the smallest iPhone · ${{ matrix.app }}
+    needs: build
+    if: ${{ !inputs.tall_card_repeat && (!inputs.quick || contains(inputs.only_tests, 'SmallestPhoneUITests')) }}
+    runs-on: xcode-27
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [MOSS, MOSSCode]
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the image's default Xcode (27.x) and pick the smallest iPhone
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          SIM="$(Scripts/pick-sim.sh smallest)"
+          echo "SIM=$SIM" >> "$GITHUB_ENV"
+      - *fetch
+      - *unpack
+      - *boot
+      - name: Every menu's entries can be reached
+        id: smallest_ui
+        timeout-minutes: 33
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          set -o pipefail
+          python3 -I Scripts/simulator.py test -xctestrun "$(ls "$RUNNER_TEMP"/built/"$APP"_*.xctestrun)" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "-only-testing:${APP}UITests/SmallestPhoneUITests" -resultBundlePath "$RUNNER_TEMP/smallest.xcresult" | tee "$RUNNER_TEMP/smallest.log" | awk '/IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }'
+          grep -qE "Executed [1-9][0-9]* test" "$RUNNER_TEMP/smallest.log" || { echo "::error::no test ran"; exit 1; }
+      - *crashes
+      - name: Tests that passed only on their second attempt
+        if: ${{ !cancelled() && steps.smallest_ui.conclusion != 'skipped' }}
+        run: Scripts/second-attempts.sh "$RUNNER_TEMP/smallest.log" "the smallest iPhone (${{ matrix.app }})"
 
   # By hand only: quick=true with only_tests, the named UI test classes and nothing else of the UI tests.
   quick-ui:
@@ -375,6 +442,7 @@ jobs:
         timeout-minutes: 33
         env:
           ONLY_TESTS: ${{ inputs.only_tests }}
+          REPEAT: ${{ inputs.repeat }}
         run: |
           set -euo pipefail
           set -f
@@ -382,6 +450,7 @@ jobs:
           code_args=()
           for spec in $ONLY_TESTS; do
             case "$spec" in
+              */SmallestPhoneUITests*) ;; # the job `smallest` runs them, on that phone
               MOSSUITests/*)
                 [[ "$spec" =~ ^MOSSUITests/[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)?$ ]] || { echo "::error::invalid UI test name: $spec"; exit 1; }
                 moss_args+=("-only-testing:$spec")
@@ -401,6 +470,10 @@ jobs:
             exit 0
           fi
           RETRY="-retry-tests-on-failure -test-iterations 2"
+          if [ -n "$REPEAT" ]; then
+            [[ "$REPEAT" =~ ^([2-9]|1[0-9]|20)$ ]] || { echo "::error::repeat must be 2 to 20"; exit 1; }
+            RETRY="-test-iterations $REPEAT -collect-test-diagnostics never"
+          fi
           # Each test gets xcodebuild's own execution-time allowance (300 s, 600 s at most), so a test that hangs fails by name at its
           # allowance instead of taking the job down unnamed. The filter prints as lines arrive (awk flushes every printed line; a
           # piped grep block-buffers and a run can print nothing for tens of minutes, 50507936025/50507938627).
@@ -435,6 +508,7 @@ jobs:
           for app in moss code; do
             [ -f "$RUNNER_TEMP/ui-quick-$app.log" ] && python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui-quick-$app.log" || true
           done
+      - *crashes
       - name: Selected UI tests that passed only on their second attempt
         if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
         run: |
@@ -472,7 +546,8 @@ jobs:
           TALL_CARD_REPEAT: ${{ inputs.tall_card_repeat }}
         run: |
           set -o pipefail
-          python3 -I Scripts/simulator.py test -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSS_*.xctestrun)" -only-testing:MOSSUITests/CardGateUITests/testATallCardOpenedAtItsBottomWaitsForItsHeading -test-iterations "$TALL_CARD_REPEAT" -run-tests-until-failure -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" | awk '/Test Case|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)|IW / { print substr($0, 1, 400); fflush() }'
+          python3 -I Scripts/simulator.py test -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSS_*.xctestrun)" -only-testing:MOSSUITests/CardGateUITests/testATallCardOpenedAtItsBottomWaitsForItsHeading -test-iterations "$TALL_CARD_REPEAT" -run-tests-until-failure -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" | tee "$RUNNER_TEMP/cardgate.log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)|IW / { print substr($0, 1, 400); fflush() }'
+      - *crashes
       - name: Keep its results (screenshot and view hierarchy at the failure)
         if: ${{ failure() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -484,7 +559,7 @@ jobs:
 
   # The run's one verdict: every job this run asked for passed.
   ios:
-    needs: [build, package, release, ui, quick-ui, tall-card]
+    needs: [build, package, release, ui, smallest, quick-ui, tall-card]
     # (Ended by a newer run: nobody reads this verdict, and asking for a machine to give it kept the newer one waiting behind this run. It then reads
     # "cancelled", never "skipped".)
     if: ${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}
@@ -496,7 +571,7 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
           # The parts this run asked for: a skipped one of them is a failure, never a pass.
           # (quick with no named tests asks for no UI job; 'build' again there, since an empty word would fall through to 'ui'.)
-          WANTED: build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || 'build') || (inputs.tall_card_repeat && 'tall-card' || 'ui') }}
+          WANTED: build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || 'build') || (inputs.tall_card_repeat && 'tall-card' || 'ui smallest') }} ${{ contains(inputs.only_tests, 'SmallestPhoneUITests') && !inputs.tall_card_repeat && 'smallest' || '' }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[]|"\(.key): \(.value.result)"'
           for job in $WANTED; do

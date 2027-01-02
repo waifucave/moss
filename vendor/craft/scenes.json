@@ -58,7 +58,8 @@
     {"name": "share", "steps": [{"press": "[data-quiet-main]"}]},
     {"name": "more", "steps": [{"ask": ["ui.click", {"label": "More"}]}]},
     {"name": "shapes", "sizes": ["wide"], "steps": [{"ask": ["engine.execute", {"command": "tool.select", "params": {"tool": "rectangle"}}]}, {"ask": ["ui.click", {"label": "Rectangle Tool"}]}]},
-    {"name": "menu", "sizes": ["wide"], "steps": [{"from": "middle", "x": 60, "y": -110, "button": "right"}]}
+    {"name": "menu", "sizes": ["wide"], "steps": [{"from": "middle", "x": 60, "y": -110, "button": "right"}]},
+    {"name": "scripts", "sizes": ["wide"], "themes": ["light"], "steps": [{"ask": ["engine.execute", {"command": "text.create", "params": {"text": "ไทย ქართული", "x": 60, "y": 210, "size": 28}}]}, {"ask": ["engine.execute", {"command": "text.create", "params": {"text": "한국어 हिन्दी", "x": 60, "y": 250, "size": 28}}]}, {"ask": ["engine.execute", {"command": "text.create", "params": {"text": "العربية", "x": 200, "y": 290, "size": 28}}]}, {"ask": ["engine.execute", {"command": "text.create", "params": {"text": "עברית", "x": 330, "y": 290, "size": 28}}]}, {"press": "[aria-label=Layers]"}]}
   ],
   "pdfcraft": [
     {"name": "signature-lock", "sizes": ["wide"], "themes": ["light"], "steps": [{"ask": ["ui.set", {"key": "dialog", "value": "signature"}]}, {"x": 790, "y": 485}, {"from": "middle", "x": 120, "y": 60}, {"save": {"wait": 20, "then": {"x": 809, "y": 424}, "again": true}}]},
@@ -132,7 +133,8 @@
     {"name": "whole-timeline", "steps": [{"run": ["window.panel.activate", {"panel": "Timeline"}]}]},
     {"name": "effects", "steps": [{"run": ["window.panel.activate", {"panel": "EffectControls"}]}]},
     {"name": "color", "steps": [{"from": "middle", "x": -120, "y": 275}, {"run": ["window.panel.activate", {"panel": "LumetriColor"}]}]},
-    {"name": "playback", "steps": [{"run": ["window.panel.activate", {"panel": "Program"}]}]}
+    {"name": "playback", "steps": [{"run": ["window.panel.activate", {"panel": "Program"}]}]},
+    {"name": "scripts", "sizes": ["wide"], "themes": ["light"], "steps": [{"run": ["graphics.newText", {"text": "한국어 हिन्दी العربية ไทย עברית", "size": 60, "position": [200, 400]}]}]}
   ],
   "deckcraft": [
     {"name": "mac", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"from": "middle", "x": 190, "y": 264}, {"from": "middle", "x": 226, "y": 204}]},
@@ -151,7 +153,10 @@
     {"name": "comments", "steps": [{"run": ["view.pane", {"pane": "comments"}]}]},
     {"name": "export", "steps": [{"press": "[data-quiet-file]"}, {"press": "[data-office-page='page:export']"}]},
     {"name": "sorter", "steps": [{"run": ["view.sorter", {}]}]},
-    {"name": "present", "steps": [{"press": "[data-quiet-main]"}], "sizes": ["wide"]}
+    {"name": "present", "steps": [{"press": "[data-quiet-main]"}], "sizes": ["wide"]},
+    {"name": "emoji", "sizes": ["wide"], "themes": ["light"], "steps": [{"run": ["insert.textBox", {"text": "見積書　春の予定　カタカナ　😀🎉🚀", "rect": [420, 130, 500, 50]}]}]},
+    {"name": "emoji-no-face", "sizes": ["wide"], "themes": ["light"], "steps": [{"run": ["insert.textBox", {"text": "あ\ud83e\udeffい", "rect": [420, 130, 500, 50]}]}]},
+    {"name": "scripts", "sizes": ["wide"], "themes": ["light"], "steps": [{"run": ["insert.textBox", {"text": "한국어 हिन्दी العربية ไทย עברית", "rect": [440, 60, 480, 40]}]}]}
   ],
   "effectcraft": [
     {"name": "chosen", "sizes": ["wide"], "steps": [{"from": "middle", "x": 153, "y": 114}, {"from": "middle", "x": 157, "y": -240}]},
@@ -169,7 +174,10 @@
     {"name": "keyframe", "sizes": ["wide"], "steps": [{"from": "middle", "x": 0, "y": 40}, {"ask": ["ui.click", {"id": "quiet.keyframe"}]}]},
     {"name": "whole-timeline", "steps": [{"ask": ["ui.click", {"id": "quiet.whole"}]}]},
     {"name": "effects", "steps": [{"ask": ["ui.click", {"id": "quiet.effects"}]}]},
-    {"name": "render-queue", "sizes": ["wide"], "steps": [{"run": ["window.panel", {"panel": "renderQueue"}]}]}
+    {"name": "render-queue", "sizes": ["wide"], "steps": [{"run": ["window.panel", {"panel": "renderQueue"}]}]},
+    {"name": "japanese", "sizes": ["wide"], "themes": ["light"], "steps": [{"run": ["layer.newText", {"text": "見積書 春の予定 カタカナ", "size": 40, "fill": "#ffffff"}]}]},
+    {"name": "scripts", "sizes": ["wide"], "themes": ["light"], "steps": [{"run": ["layer.newText", {"text": "한국어 हिन्दी العربية ไทย עברית", "size": 40, "fill": "#ffffff"}]}]},
+    {"name": "japanese-bold", "sizes": ["wide"], "themes": ["light", "dark"], "steps": [{"run": ["layer.newText", {"text": "太字の見積書 Bold", "size": 40, "fill": "#ffffff", "style": "Bold"}]}]}
   ],
   "wordcraft": [
     {"name": "words", "steps": [{"x": 420, "y": 262, "double": true}]},
@@ -186,7 +194,11 @@
     {"name": "own-card", "sizes": ["wide"], "steps": [{"from": "middle", "x": 206, "y": 264}, {"x": 867, "y": 355}, {"x": 336, "y": 511, "button": "right"}]},
     {"name": "more", "sizes": ["wide"], "steps": [{"from": "middle", "x": 206, "y": 264}]},
     {"name": "undo-steps", "steps": [{"x": 420, "y": 262, "double": true}, {"key": "Control+b"}, {"key": "Control+i"}, {"type": "Moss"}, {"press": "[aria-label=Undo]", "button": "right"}, {"key": "ArrowDown"}]},
-    {"name": "table", "sizes": ["wide"], "steps": [{"x": 420, "y": 640}]}
+    {"name": "table", "sizes": ["wide"], "steps": [{"x": 420, "y": 640}]},
+    {"name": "emoji", "sizes": ["wide"], "themes": ["light"], "steps": [{"x": 420, "y": 262, "double": true}, {"type": "見積書　春の予定　カタカナ　😀🎉🚀"}]},
+    {"name": "emoji-no-face", "sizes": ["wide"], "themes": ["light"], "steps": [{"x": 420, "y": 262, "double": true}, {"type": "あ\ud83e\udeffい"}]},
+    {"name": "count-over-page", "sizes": ["wide"], "steps": [{"x": 190, "y": 667}, {"x": 190, "y": 667}, {"x": 190, "y": 667}, {"x": 190, "y": 667}, {"x": 190, "y": 667}]},
+    {"name": "scripts", "sizes": ["wide"], "themes": ["light"], "steps": [{"x": 420, "y": 262, "double": true}, {"type": "한국어 हिन्दी العربية ไทย עברית"}]}
   ],
   "photocraft": [
     { "name": "layers", "steps": [{ "press": "[aria-label=Layers]" }] },
@@ -198,6 +210,9 @@
     { "name": "tool-options", "sizes": ["wide"], "steps": [{ "x": 542, "y": -85 }, { "x": 817, "y": -85 }] },
     { "name": "tool-options", "sizes": ["panel"], "steps": [{ "x": 150, "y": -85 }, { "x": 392, "y": -85 }] },
     { "name": "zoomed", "steps": [{ "run": ["view.actualPixels", {}] }, { "run": ["view.zoomIn", {}] }] },
-    { "name": "layers-menu", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{ "press": "[aria-label=Layers]" }, { "x": 231, "y": 86 }] }
+    { "name": "layers-menu", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{ "press": "[aria-label=Layers]" }, { "x": 231, "y": 86 }] },
+    { "name": "emoji", "sizes": ["wide"], "themes": ["light"], "steps": [{ "run": ["file.new", { "width": 1000, "height": 160, "background": "white" }] }, { "run": ["type.create", { "text": "見積書　春の予定　カタカナ　😀🎉🚀", "x": 30, "y": 96, "size": 48 }] }] },
+    { "name": "emoji-no-face", "sizes": ["wide"], "themes": ["light"], "steps": [{ "run": ["file.new", { "width": 1000, "height": 160, "background": "white" }] }, { "run": ["type.create", { "text": "あ\ud83e\udeffい", "x": 30, "y": 96, "size": 48 }] }] },
+    {"name": "scripts", "sizes": ["wide"], "themes": ["light"], "steps": [{"run": ["file.new", {"width": 1000, "height": 160, "background": "white"}]}, {"run": ["type.create", {"text": "한국어 हिन्दी العربية ไทย עברית", "x": 30, "y": 96, "size": 48}]}]}
   ]
 }

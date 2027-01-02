@@ -4,7 +4,7 @@
 // A refusal shows as a line saying why, and an empty list as "No changes" with the core's notice (not a repository, another
 // computer that can't be reached). Asked for from the transcript, it shows what those very steps changed instead, as each edit
 // was made (`session.turnChanges`), with the way over to the session's; where nothing of them is kept, the session's at once.
-import { useCore, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, saidWords, useCore, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DiffFiles, DiffLayoutSwitch, DiffPanel, DiffShows, DiffTitle } from "./DiffPanel";
@@ -56,6 +56,7 @@ function SessionDiff({ props }: { props: DiffEntryProps }) {
   const [moved, setMoved] = useState("");
   const [diff, setDiff] = useState<{ base: string; bases?: string[]; target: string; targets: string[]; files: DiffFile[]; notice?: string; asked?: number } | undefined>(undefined);
   const [refused, setRefused] = useState<string | undefined>(undefined);
+  const [unkept, setUnkept] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (!props.session) return;
@@ -108,12 +109,13 @@ function SessionDiff({ props }: { props: DiffEntryProps }) {
         (d) => {
           if (!live) return;
           setRefused(undefined);
+          setUnkept(undefined);
           setDiff({ ...d, files: d.files as DiffFile[], ...(ask !== undefined ? { asked: ask.n } : {}) });
         },
         (err: unknown) => {
           if (!live) return;
           const why = err instanceof Error ? err.message : String(err), late = / took longer than \d+ ms/.test(why);
-          if (late && again) read(false); else setRefused(late ? S.tooLong : why);
+          if (late && again) read(false); else setRefused(late ? S.tooLong : saidWords(why));
         },
       );
     };
@@ -164,7 +166,8 @@ function SessionDiff({ props }: { props: DiffEntryProps }) {
   const seen = (file: DiffFile, on: boolean) => {
     const draw = (v: boolean) => setDiff((d) => d && { ...d, files: d.files.map((f) => (f.path === file.path && f.mark === file.mark ? { ...f, seen: v } : f)) });
     draw(on);
-    core?.call("session.markSeen", { id: session, path: file.path, mark: file.mark, seen: on }).catch(() => draw(!on));
+    setUnkept(undefined);
+    core?.call("session.markSeen", { id: session, path: file.path, mark: file.mark, seen: on }).catch((err: unknown) => { draw(!on); setUnkept(errorWords(err)); });
   };
   // Drawn anew for each ask, once its read is here: the files asked for open, the others folded.
   const at = ask !== undefined && diff.asked === ask.n ? ask : undefined;
@@ -194,7 +197,7 @@ function SessionDiff({ props }: { props: DiffEntryProps }) {
         {...(without.length > 0 ? { without: S.without(without) } : {})}
         {...(core && session ? { onSeen: seen, readLines: (path: string, from: number, to: number) => core.call("session.diffLines", { id: session, path, from, to, ...asked }) } : {})}
         {...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {})}
-        {...(diff.notice ? { notice: diff.notice } : {})}
+        {...(refused !== undefined ? { notice: S.refused(refused) } : unkept !== undefined ? { notice: unkept } : diff.notice ? { notice: S.notice(diff.notice) } : {})}
       />
     </>
   );

@@ -17,8 +17,18 @@ fn other(kind: &str) -> ItemKind {
 #[test]
 fn a_connection_problem_is_one_kind_without_the_engines_words() {
     assert_eq!(item("continuity_warning", json!({ "warning": "connection_problem", "text": "The provider did not respond." })).kind, ItemKind::ConnectionProblem);
-    // The engine's other warnings stay as they were.
-    assert_eq!(item("continuity_warning", json!({ "warning": "switch_compaction", "text": "Too large." })).kind, other("continuity_warning"));
+    assert_eq!(item("continuity_warning", json!({ "warning": "switch_compaction", "text": "Too large." })).kind,
+        ItemKind::Note { label: None, text: "Too large.".into(), approval: None, told: None });
+}
+
+#[test]
+fn an_unfinished_project_save_and_future_warnings_keep_their_words() {
+    let words = "/work/Studio/.moss/settings.local.json could not be finished.";
+    for code in ["project_rules_unfinished", "newer_engine_warning"] {
+        assert_eq!(item("continuity_warning", json!({ "warning": code, "text": words })).kind,
+            ItemKind::Note { label: None, text: words.into(), approval: None, told: None });
+    }
+    assert_eq!(item("continuity_warning", json!({ "warning": "unknown", "text": "  " })).kind, other("continuity_warning"));
 }
 
 #[test]

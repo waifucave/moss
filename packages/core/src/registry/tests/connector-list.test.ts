@@ -20,7 +20,7 @@ describe("the connectors MOSS knows", () => {
   test("the makers' own are in it; one whose maker doesn't let MOSS in yet isn't offered", () => {
     expect(CONNECTORS).toHaveLength(47);
     const offered = connectorList([]).map((c) => c.id);
-    expect(CONNECTORS.filter((c) => !offered.includes(c.id)).map((c) => c.id)).toEqual(["calendly", "zapier", "dropbox", "paypal"]);
+    expect(CONNECTORS.filter((c) => !offered.includes(c.id)).map((c) => c.id)).toEqual(["calendly", "zapier", "dropbox", "paypal", "replicate"]);
     expect(JSON.stringify(connectorList([]))).not.toMatch(/heldBack|registers|finds/);
     expect(JSON.stringify(setUpList([{ id: "moss/meta", state: "off", enabled: false } as never]))).not.toContain("finds");
     for (const c of CONNECTORS) if (c.finds !== undefined) expect([c.id, /^[a-z0-9-]+( [a-z0-9-]+)*$/.test(c.finds), c.finds.split(" ").includes(c.name.toLowerCase())]).toEqual([c.id, true, false]);
@@ -67,11 +67,15 @@ describe("the connectors MOSS knows", () => {
 
   test("a service with no way in is named, for the person's own browser", () => {
     expect([byBrowser(["whatsapp", "gmail"]), byBrowser(["linear"]), byBrowser(["stock", "photos"]), byBrowser(["photos"])]).toEqual([["WhatsApp", "Gmail"], [], ["Unsplash"], []]);
+    // One held back is named too, so a bot asked for it offers the browser.
+    expect(byBrowser(["replicate"])).toEqual(["Replicate"]);
   });
 
   test("an address is known with or without its last slash, and another path of the same maker isn't", () => {
     expect([connectorAt("https://mcp.vercel.com/")?.id, connectorAt("https://huggingface.co/mcp?login")?.id]).toEqual(["vercel", "hugging-face"]);
     expect([connectorAt("https://gitlab.com/someone"), connectorAt("not an address")]).toEqual([undefined, undefined]);
+    // AWS greets anybody at its bare address; this one asks for the sign-in at once, so "Connect" opens it.
+    expect(connectorList([]).find((c) => c.id === "aws")?.address).toBe("https://aws-mcp.us-east-1.api.aws/mcp?oauth=initialize");
   });
 
   test("a maker's logo stands for its service, as the file the notices name with its page and day; every other has its letter", () => {

@@ -37,6 +37,10 @@ import com.waifucave.moss.phone.model.BotState
 import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.byteCount
+import com.waifucave.moss.phone.model.fits
+import com.waifucave.moss.phone.model.placeOf
+import com.waifucave.moss.phone.model.plainWords
+import com.waifucave.moss.phone.model.searchWords
 import com.waifucave.moss.phone.vm.BotsListModel
 
 /** What the search looks through. */
@@ -47,6 +51,8 @@ internal enum class SearchTab(val title: String, val prompt: String) {
 internal class Found(val bot: Bot, val message: ChatMessage) {
     val id = bot.id + "/" + message.id
     val words: String by lazy { MarkdownParser.plainText(MarkdownParser.parse(message.text).filterNot { it is MdBlock.Code && it.language in PARTS }).replace('\n', ' ').trim() }
+    /** The same as the search compares them. */
+    val plain: String by lazy { plainWords(words) }
     val links: List<String> by lazy { ADDRESS.findAll(message.text).map { it.value.trimEnd('.', ',', ')', ';', ':', '!', '?') }.distinct().toList() }
     private companion object {
         /** What a reply draws as a part of its own (a session, a card): no words. */
@@ -58,15 +64,14 @@ internal class FoundPiece(val id: String, val hit: Found, val name: String, val 
 
 /** What a tab shows of everything that was said, newest first; the typed words narrow it. */
 internal fun foundPieces(said: List<Found>, tab: SearchTab, typed: String): List<FoundPiece> {
-    val q = typed.trim()
-    fun fits(vararg words: String) = q.isEmpty() || words.any { it.contains(q, ignoreCase = true) }
+    val wanted = searchWords(typed)
     return when (tab) {
         SearchTab.All, SearchTab.Chats -> emptyList()
         SearchTab.Images, SearchTab.Files -> said.flatMap { hit ->
             hit.message.files.filter { it.picture == (tab == SearchTab.Images) }.map { f -> FoundPiece("${hit.id}/${f.n}", hit, f.name, f.size?.let(::byteCount), f.preview) } +
                 listOfNotNull(hit.message.file?.takeIf { tab == SearchTab.Files }?.let { FoundPiece(hit.id + "/file", hit, it.name, it.detail) })
-        }.filter { fits(it.name, it.hit.bot.name) }
-        SearchTab.Links -> said.flatMap { hit -> hit.links.mapIndexed { i, url -> FoundPiece("${hit.id}/$i", hit, runCatching { java.net.URI(url).host }.getOrNull() ?: url, url = url) } }.filter { fits(it.url.orEmpty(), it.hit.bot.name) }
+        }.filter { fits(it.name + " " + it.hit.bot.name, wanted) }
+        SearchTab.Links -> said.flatMap { hit -> hit.links.mapIndexed { i, url -> FoundPiece("${hit.id}/$i", hit, runCatching { java.net.URI(url).host }.getOrNull() ?: url, url = url) } }.filter { fits(it.url.orEmpty() + " " + it.hit.bot.name, wanted) }
     }
 }
 
@@ -82,6 +87,7 @@ internal fun BotSearch(model: BotsListModel, onOpen: (Bot) -> Unit, onMatch: (Bo
     var tab by remember { mutableStateOf(SearchTab.All) }
     var typed by remember { mutableStateOf("") }
     val words = typed.trim()
+    val wanted = remember(words) { searchWords(words) }
     var said by remember { mutableStateOf(emptyList<Found>()) }
     // The conversations are read once, when something first needs them.
     var reads by remember { mutableStateOf(false) }
@@ -97,8 +103,8 @@ internal fun BotSearch(model: BotsListModel, onOpen: (Bot) -> Unit, onMatch: (Bo
     val focus = remember { FocusRequester() }
     if (!still) LaunchedEffect(Unit) { withFrameNanos { }; runCatching { focus.requestFocus() } }
     BackHandler(onBack = dismiss)
-    val bots = if (tab == SearchTab.All) model.rows.filter { words.isEmpty() || it.bot.name.contains(words, true) } else emptyList()
-    val messages = remember(said, tab, words) { if (tab == SearchTab.Chats || tab == SearchTab.All && words.isNotEmpty()) said.filter { it.words.isNotEmpty() && (words.isEmpty() || it.words.contains(words, true)) } else emptyList() }
+    val bots = if (tab == SearchTab.All) model.rows.filter { fits(it.bot.name, wanted) } else emptyList()
+    val messages = remember(said, tab, words) { if (tab == SearchTab.Chats || tab == SearchTab.All && words.isNotEmpty()) said.filter { hit -> hit.words.isNotEmpty() && wanted.all { it in hit.plain } } else emptyList() }
     val pieces = remember(said, tab, words) { foundPieces(said, tab, words) }
     Column(Modifier.fillMaxSize().background(c.background).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp).testTag("search-tabs"), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -111,14 +117,14 @@ internal fun BotSearch(model: BotsListModel, onOpen: (Bot) -> Unit, onMatch: (Bo
             LazyColumn(Modifier.fillMaxSize().testTag("search-found"), contentPadding = PaddingValues(vertical = 6.dp)) {
                 items(bots, key = { "bot-" + it.id }) { row ->
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row.bot) }.heightIn(min = 56.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BotFace(row.bot.name, row.bot.face, (row.bot.state ?: BotState.idle).faceMood, 32.dp)
+                        BotPicture(row.bot, (row.bot.state ?: BotState.idle).faceMood, 32.dp)
                         Spacer(Modifier.width(14.dp))
                         NameText(row.bot.name, MossType.chat, c.text)
                     }
                 }
                 items(messages, key = { "said-" + it.id }) { hit ->
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onMatch(hit.bot, hit.message.id) }.heightIn(min = 56.dp).padding(start = 20.dp).testTag("match-" + hit.message.id)) {
-                        Box(Modifier.padding(top = 12.dp)) { BotFace(hit.bot.name, hit.bot.face, size = 32.dp) }
+                        Box(Modifier.padding(top = 12.dp)) { BotPicture(hit.bot, size = 32.dp) }
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Column(Modifier.padding(end = 20.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -126,8 +132,7 @@ internal fun BotSearch(model: BotsListModel, onOpen: (Bot) -> Unit, onMatch: (Bo
                                     NameText(if (hit.message.role == MessageRole.user) phoneText("You to {0}", hit.bot.name) else hit.bot.name, MossType.chat.copy(fontWeight = FontWeight.Medium), c.text, Modifier.weight(1f))
                                     Text(TimeText.stamp(hit.message.at, now), style = MossType.footnote, color = c.quiet)
                                 }
-                                var over by remember(hit.id, words) { mutableStateOf(false) }
-                                Text(marked(around(hit.words, words), words, c.text), Modifier.fadeEnd(over), style = MossType.line, color = c.quiet, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Clip, onTextLayout = { over = it.hasVisualOverflow })
+                                FadingText(marked(around(hit.words, words), words, c.text), style = MossType.line, color = c.quiet, maxLines = 2)
                             }
                             if (hit !== messages.last()) RowLine(0.dp)
                         }
@@ -152,18 +157,17 @@ internal fun BotSearch(model: BotsListModel, onOpen: (Bot) -> Unit, onMatch: (Bo
     }
 }
 
-/** The words from just before what was typed. */
+/** The words from just before what was typed; from it on where nothing near it parts them. */
 internal fun around(words: String, typed: String): String {
-    val at = if (typed.isEmpty()) -1 else words.indexOf(typed, ignoreCase = true)
+    val at = placeOf(searchWords(typed), words)?.first ?: return words
     if (at <= 40) return words
-    return words.substring(words.lastIndexOf(' ', at - 24).coerceAtLeast(0)).trim()
+    return words.substring(words.lastIndexOf(' ', at - 24).takeIf { it >= maxOf(0, at - 80) } ?: at).trim()
 }
 
 /** The found words stand out. */
 internal fun marked(words: String, typed: String, ink: Color) = androidx.compose.ui.text.buildAnnotatedString {
     append(words)
-    val at = if (typed.isEmpty()) -1 else words.indexOf(typed, ignoreCase = true)
-    if (at >= 0) addStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold, color = ink), at, at + typed.length)
+    placeOf(searchWords(typed), words)?.let { addStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold, color = ink), it.first, it.last + 1) }
 }
 
 @Composable

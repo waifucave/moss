@@ -5,12 +5,12 @@ import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // account and devices, appearance and notifications, plugins with their states, OKs and logs, and each
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
-import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/moss-plugin-sdk/ui";
+import { FadingText, HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/moss-plugin-sdk/ui";
 import { hasToolGroups, PermissionChoice, TOOL_WORDS, ToolGroups } from "@waifucave/moss-plugin-sdk/tool-groups";
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconCheck, IconChevron, IconMenuBar, IconPlugin, IconSearch, IconToolType, IconVoice, SECTION_ICONS } from "./icons";
-import { AppsPage, EntryRows, OwnRow, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
+import { AppsPage, EntryRows, OwnRow, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PluginRows, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
 import { placeOf } from "./places";
 import { SettingsFrame, type SettingsTab } from "./SettingsFrame";
 import { OpenSourceRow } from "./OpenSource";
@@ -42,7 +42,7 @@ export const INDEX: Record<SettingsSection, string[]> = {
   get models() { return ["Default model"]; },
   get devices() { return [S.devices, S.relayTitle, S.rename, S.pairTitle, S.screen, "attach", "environments"]; },
   get appearance() { return [S.shard, S.theme, S.themePlugin, S.textSize, S.language]; },
-  get telemetry() { return ["reporting", "startup", "failures"]; },
+  get telemetry() { return ["reporting", "startup", "failures", "speed"]; },
   get privacy() { return [S.privacyPlace, "read", "block"]; },
   get notifications() { return [S.notifyNeedsYou, S.notifyAgentDone, S.notifySounds]; },
   get coding() { return [S.codingProjects, S.codingNotes, S.takeOver, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"]; },
@@ -208,6 +208,21 @@ const clock = (ms: number): string => new Date(ms).toLocaleTimeString(windowLang
 
 /** Pairing a device without an account (§8.1): show a code here (and a picture of it for a phone), or enter the other device's. The
  *  joining screen shows the words to compare with the host's sealed card. */
+export function CopyPairingText({ text }: { text: string }) {
+  const [result, setResult] = useState<"copied" | "failed">();
+  useEffect(() => { setResult(undefined); }, [text]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setResult("copied");
+    } catch { setResult("failed"); }
+  };
+  return <>
+    <button type="button" className="cl-settings__button" data-pair-copy onClick={() => void copy()}>{S.copyPairingText}</button>
+    {result && <span role="status">{result === "copied" ? S.pairCopied : S.pairCopyFailed}</span>}
+  </>;
+}
+
 function Pairing({ props }: { props: SettingsModalProps }) {
   const [code, setCode] = useState("");
   // The QR is a link the phone's own Camera can open, in the app the person picks (the code itself doesn't say which).
@@ -275,6 +290,10 @@ function Pairing({ props }: { props: SettingsModalProps }) {
                 )}
                 {p.qr && (
                   <>
+                    <div className="cl-settings__pair-text">
+                      <div className="cl-settings__control"><span>{S.pairTextNote}</span><CopyPairingText text={p.qr} /></div>
+                      <p className="cl-settings__pair-qrtext">{p.qr}</p>
+                    </div>
                     <p className="cl-settings__note">{S.pairQrNote}</p>
                     <div className="cl-settings__segmented" role="radiogroup" aria-label={S.pairAppLabel} data-pairing-app={phoneApp}>
                       {PAIR_APPS.map((a) => (
@@ -285,10 +304,6 @@ function Pairing({ props }: { props: SettingsModalProps }) {
                     </div>
                     <QrPicture text={pairingQrText(phoneApp, p.qr)} label={S.pairQrNote} />
                     <p className="cl-settings__note">{S.pairPhoneNote}</p>
-                    <details className="cl-settings__pair-text">
-                      <summary>{S.pairTextNote}</summary>
-                      <p className="cl-settings__pair-qrtext">{p.qr}</p>
-                    </details>
                   </>
                 )}
                 {p.expiresAt !== undefined && p.expiresAt > 0 && <p className="cl-settings__note" data-pairing-expiry>{S.pairExpires(clock(p.expiresAt))}</p>}
@@ -347,7 +362,7 @@ export function RenameField({ name, onKeep, onCancel }: { name: string; onKeep: 
   const [draft, setDraft] = useState(name);
   const ready = draft.trim() !== "";
   return (
-    <form className="cl-settings__control" onSubmit={(e) => { e.preventDefault(); if (!ready) return; if (draft.trim() !== name) onKeep(draft.trim()); else onCancel(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+    <form className="cl-settings__control" onSubmit={(e) => { e.preventDefault(); if (!ready) return; if (draft.trim() !== name) onKeep(draft.trim()); else onCancel(); }} onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.stopPropagation(); onCancel(); } }}>
       <input className="cl-settings__input" autoFocus {...unsaved(draft !== name)} aria-label={S.renameFor(name)} maxLength={63} value={draft} spellCheck={false} autoComplete="off" onChange={(e) => setDraft(e.target.value)} />
       <button type="submit" className="cl-settings__button" disabled={!ready}>{S.save}</button>
       <button type="button" className="cl-settings__button" onClick={onCancel}>{S.cancel}</button>
@@ -513,6 +528,9 @@ export function KeyField({ name, onSave, onCancel }: { name: string; onSave: (ke
 function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalProps; item: string | undefined }) {
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState<string | undefined>(undefined);
+  /** The account's sign-in was asked for from this row: what it says stands here. */
+  const [asked, setAsked] = useState(false);
+  const accountNote = asked ? props.account?.note : undefined;
   const say = (p: Promise<string | undefined> | undefined) => void p?.then((n) => setNote(n), () => setNote(S.choiceFailed(row.name)));
   const askKey = row.method === "api-key" && editing;
   return (
@@ -526,7 +544,8 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
         {row.lines}
         {row.byAccount !== undefined ? <span className="cl-settings__detail" data-key-by-account>{S.keysByAccount}</span> : null}
         {row.byAccount?.waiting === true ? <span className="cl-settings__detail" role="status">{S.finishSigningIn}</span> : null}
-        {row.byAccount?.why !== undefined && note === undefined ? <span className="cl-settings__detail" role="status">{row.byAccount.why}</span> : null}
+        {row.byAccount?.why !== undefined && note === undefined && accountNote === undefined ? <span className="cl-settings__detail" role="status">{row.byAccount.why}</span> : null}
+        {accountNote !== undefined && row.byAccount !== undefined ? <span className="cl-settings__detail" role="status">{accountNote}</span> : null}
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>
       <div className="cl-settings__control">
@@ -539,7 +558,7 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
           <button type="button" className="cl-settings__button" data-key-use onClick={() => say(props.onKeySignIn?.(row.id))}>{S.keysUse(row.name)}</button>
         ) : row.byAccount !== undefined ? (
           (["discord", "google"] as const).map((by) => (
-            <button key={by} type="button" className="cl-settings__button" data-key-use={by} disabled={props.account === undefined || props.account.busy} onClick={() => { say(props.onKeySignIn?.(row.id).then(() => undefined)); props.account?.onSignIn(by); }}>
+            <button key={by} type="button" className="cl-settings__button" data-key-use={by} disabled={props.account === undefined || props.account.busy} onClick={() => { setNote(undefined); setAsked(true); props.account?.onSignIn(by, row.id); }}>
               {by === "discord" ? S.signInWithDiscord : S.signInWithGoogle}
             </button>
           ))
@@ -599,7 +618,10 @@ function PhoneAlerts({ rows, setUp, onChange }: { rows: NonNullable<SettingsModa
   if (rows.length === 0) return null;
   const each = (id: string): boolean => id.startsWith("push.session.") || id.startsWith("push.bot.");
   const row = (e: (typeof rows)[number]) => {
-    const label = e.title.replace(/^Phone alerts for /, "").replace(/ on your phone$/, "");
+    // The heading says it is the phone's: a bot's row is its name, in either language.
+    const [before, after] = windowText("moss.settings.said.phoneAlertsForName", { name: "\n" }).split("\n") as [string, string];
+    const whole = e.title.startsWith(before) && e.title.endsWith(after) ? e.title.slice(before.length, e.title.length - after.length) : e.title;
+    const label = whole.replace(/ on your phone$/, "");
     const help = e.id === "push.enabled" && setUp !== undefined ? `${setUp.title}. ${String(setUp.value ?? "")}`.trim() : e.help;
     return (
       <Row key={e.id} label={label} {...(help ? { help } : {})} mark={marks(undefined, e.id)}>
@@ -718,7 +740,7 @@ function LevelRow({ level: l, options, asked, item, onPick, children }: { level:
   const close = (): void => { setOpen(false); button.current?.focus(); };
   return (
     <>
-      <Row label={l.computer} mark={marks(item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
+      <Row label={l.computer} mark={marks(item, l.computer)} detail={[l.here ? S.thisDevice : "", l.legacy ? S.previousLevel : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
         {children}
         <button type="button" ref={button} className="cl-settings__button cl-settings__button--menu" data-pick-open data-level={l.level} aria-label={`${S.levelFor(l.computer)}: ${name(l.level)}`} aria-expanded={open} onClick={() => setOpen(!open)}>
           {name(l.level)}<IconChevron />
@@ -744,6 +766,9 @@ function Page({ props }: { props: SettingsModalProps }) {
   const { section, values, onChange } = props;
   const extra = props.extraSections?.find((x) => x.id === section);
   if (extra) return <>{extra.render()}</>;
+  if (props.app === "moss" && props.waiting && (section === "levels" || section === "devices")) {
+    return <p className="cl-settings__note" role="status">{S.loading}</p>;
+  }
   if ((section === "models" || section === "telemetry" || section === "coding") && !ownEnvironment(props.door)) {
     return <p className="cl-settings__note" role={props.waiting ? "status" : "alert"}>{props.waiting ? S.loading : S.pageFailed}</p>;
   }
@@ -843,6 +868,8 @@ function Page({ props }: { props: SettingsModalProps }) {
               <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />
             </Row>
           )}
+          <OwnRow door={props.door} id="ui.timeZone" item={props.item} />
+          <OwnRow door={props.door} id="ui.deviceTimeZone" item={props.item} />
           <OwnRow door={props.door} id="ui.newSessionKey" item={props.item} waiting={props.waiting} />
           <OwnRow door={props.door} id="ui.newSessionKeyTaken" item={props.item} />
           <OwnRow door={props.door} id="ui.codeTheme" item={props.item} waiting={props.waiting} />
@@ -855,6 +882,7 @@ function Page({ props }: { props: SettingsModalProps }) {
               </button>
             </Row>
           ) : null}
+          <PluginRows door={props.door} app={props.app ?? "code"} page="appearance" item={props.item} />
         </>
       );
     case "notifications":
@@ -871,6 +899,7 @@ function Page({ props }: { props: SettingsModalProps }) {
             <Toggle label={S.notifySounds} on={values.notifications.sounds} onChange={(v) => onChange("notifications.sounds", v)} path="notifications.sounds" />
           </Row>
           {/* These arrive with settings.list. They come after, so a switch already under the pointer stays there. */}
+          <PluginRows door={props.door} app={props.app ?? "code"} page="notifications" item={props.item} />
           <PhoneAlerts rows={values.phoneAlerts ?? []} setUp={ownEntry(props.door, "push.setup")} onChange={onChange} />
         </>
       );
@@ -909,18 +938,19 @@ function Page({ props }: { props: SettingsModalProps }) {
             const { onRequestLevel } = props;
             if (props.app !== "moss" && onRequestLevel && !l.fixed) return <LevelRow key={l.computer} level={l} options={values.levelOptions} asked={asked} item={props.item} onPick={(v) => onRequestLevel(l.computer, v)}>{watch}</LevelRow>;
             return (
-              <Row stacked={props.onRequestLevel !== undefined && !l.fixed} key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
+              <Row stacked={props.onRequestLevel !== undefined && !l.fixed} key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", l.legacy ? S.previousLevel : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
                 {/* A pick only asks: the level that holds stays marked until the engine has it (in MOSS, once its card is answered).
                     Where a level can't be changed (an environment that is off), it is said, not drawn as a choice. */}
                 {props.onRequestLevel && !l.fixed ? (
-                  <Choice list label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, o.label]))} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
+                  <Choice list label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, <FadingText key={o.id} className="cl-settings__level-label" text={o.label} />]))} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
                 ) : (
-                  <span className="cl-settings__level" data-level={l.level}>{name(l.level)}</span>
+                  <span className="cl-settings__level" data-level={l.level}>{l.oldTitle ?? name(l.level)}</span>
                 )}
                 {watch}
               </Row>
             );
           })}
+          {props.app !== "moss" ? <OwnRow door={props.door} id="coding.startLevel" item={props.item} /> : null}
           {/* How many agents work at once, for a bot and for a coding session with many of them. */}
           <OwnRow door={props.door} id="bots.agentsPerBot" item={props.item} />
           <OwnRow door={props.door} id="bots.helperLimit" item={props.item} />
@@ -1006,7 +1036,7 @@ export function SettingsModal(input: SettingsModalProps) {
   if (!props.hideRows?.includes("appIcon")) listed.set("appearance", [S.appIcon, ...Object.values(S.appIcons)]);
   listed.set("plugins", props.values.plugins.map(p => p.name));
   for (const e of ownEnvironment(props.door)?.entries ?? []) {
-    const p = placeOf(e.id, props.app ?? "code");
+    const p = placeOf(e.id, props.app ?? "code", e.section);
     if (p !== undefined && "page" in p) listed.set(p.page, [...(listed.get(p.page) ?? []), e.title, ...(e.choices ?? []).map((c) => c.title)]);
   }
   const all: SettingsTab[] = [];
@@ -1075,7 +1105,7 @@ export function SettingsModal(input: SettingsModalProps) {
         <PageBoundary key={section}>
           {shard !== undefined ? (
             <div ref={editor} role="group" aria-label={S.shard} onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
+              if (e.key !== "Escape" || e.nativeEvent.isComposing || e.keyCode === 229) return;
               e.stopPropagation();
               if (!e.currentTarget.querySelector("fieldset:disabled")) setEditing(false);
             }}>
@@ -1085,6 +1115,7 @@ export function SettingsModal(input: SettingsModalProps) {
             <>
               {/* MOSS Code's pages have no title of their own: one that is a single list begins with its name and question mark, as any group of rows does. */}
               {code && help !== undefined ? <Subhead title={title} help={help} /> : null}
+              {ownEntry(props.door, "settings.partial") && <p role="status" className="cl-settings__note">{S.listLimited}</p>}
               <Page props={{ ...props, section, onEditShard: () => setEditing(true) }} />
             </>
           )}

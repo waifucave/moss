@@ -102,3 +102,27 @@ test("a drive-absolute Windows path is a program only when validating on Windows
     for (const p of ["", "a b", "../x", "/usr/../bin/sh", "/", "./run", "-x", "/opt/bin/"]) expect([p, os, outsideProgramOk(p, os)]).toEqual([p, os, false]);
   }
 });
+
+test("folders it writes: named one by one, on the host half and on a stdio server, in one warning line; a child, a shared folder or a server on the web names none", () => {
+  const box = { type: "stdio", command: "bun", args: ["${plugin}/server.js"], outside: { write: ["~/.letters"] } };
+  const m = (host: Record<string, unknown> | undefined, server?: Record<string, unknown>) => ({ manifest: 1, id: "letters", name: "Letters", engines: { moss: "^1.0.0" }, ...(host === undefined ? {} : { host: { entry: "host/index.ts", process: "own", ...host } }), ...(server === undefined ? {} : { contributes: { mcpServers: { box: server } } }) });
+  const good = validateManifest(m({ outside: { write: ["~/.letters", "~/.mail"] } }, box), { folderName: "letters" });
+  expect(good.issues.filter((i) => i.severity === "error")).toEqual([]);
+  const lines = describeOk(good).filter((l) => l.includes("reads, changes and deletes"));
+  expect(lines).toEqual(["Careful: it reads, changes and deletes what is in these folders of yours, outside its own: ~/.letters, ~/.mail."]);
+  const refused = (raw: unknown, opts: Parameters<typeof validateManifest>[1] = { folderName: "letters" }) => validateManifest(raw, opts).issues.filter((i) => i.severity === "error").map((i) => i.code);
+  for (const folder of ["~", "~/", "/", "~/Documents", "~/.ssh", "relative"]) expect([folder, refused(m({ outside: { write: [folder] } }))]).toEqual([folder, ["outside_write_invalid"]]);
+  expect(refused(m(undefined, { ...box, outside: { write: ["~/Library"] } }))).toEqual(["outside_write_invalid"]);
+  expect(refused({ ...m(undefined, box), id: undefined }, { parent: { id: "acme", namespace: "acme" }, folderName: "letters" })).toContain("outside_top_only");
+  expect(refused(m(undefined, { type: "http", url: "https://example.com/mcp", outside: { write: ["~/.letters"] } })).length).toBeGreaterThan(0);
+});
+
+test("where it runs and one process for each session: on the plugin, on a server; `process` is a stdio server's alone; neither adds a line to the OK", () => {
+  const m = (server: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ manifest: 1, id: "letters", name: "Letters", engines: { moss: "^1.0.0" }, ...more, contributes: { mcpServers: { box: server } } });
+  const read = (raw: unknown) => validateManifest(raw, { folderName: "letters" }), errors = (raw: unknown) => read(raw).issues.filter((i) => i.severity === "error").map((i) => i.code);
+  const plain = { type: "stdio", command: "bun" };
+  expect(errors(m({ ...plain, place: "home", process: "session" }, { place: "attached" }))).toEqual([]);
+  expect(describeOk(read(m({ ...plain, place: "home", process: "session" }, { place: "home" })))).toEqual(describeOk(read(m(plain))));
+  expect(errors(m({ ...plain, place: "here" })).length).toBeGreaterThan(0);
+  expect(errors(m({ type: "http", url: "https://example.com/mcp", process: "session" })).length).toBeGreaterThan(0);
+});

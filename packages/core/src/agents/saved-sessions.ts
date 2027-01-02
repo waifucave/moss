@@ -18,6 +18,7 @@ import { createZstdDecompress } from "node:zlib";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { resolveProgram, runCapture } from "./backend";
+import { firstOpen } from "../platform/first-open";
 import { runBounded } from "./model-list";
 import type { MemoryFile } from "./agent-memory";
 import { ExportCommands, ExportedSessions } from "./session-export";
@@ -154,8 +155,10 @@ class FileSessions {
     const s = this.o.decl.signedIn;
     if (s === undefined) return undefined;
     const env = this.o.env() as Record<string, string>;
-    const path = resolveProgram(s.program, env["PATH"] ?? env["Path"]);
+    const path = await resolveProgram(s.program, env["PATH"] ?? env["Path"]);
     if (path === undefined) return false;
+    // Only a look before a move: one macOS would ask the person about isn't started for it, so it can't be asked here.
+    if (await firstOpen.asks(path)) return undefined;
     const said = await runCapture(path, [...s.identity.versionArgs], env, 10_000).catch(() => undefined);
     if (said === undefined || !new RegExp(s.identity.versionPattern, "m").test(said.trim())) return false;
     return (await runBounded(path, s.args, env, 15_000, 64 * 1024)) !== undefined;
@@ -209,7 +212,7 @@ class FileSessions {
       if (seen.size >= BEGUN_MAX) throw refuse(`This session goes back through too many others of ${this.name}.`);
       seen.add(id);
       const before = (await this.#find(home, named(decl.begunFrom!.file, id))).filter((p) => !files.some((f) => f.path === p));
-      if (before.length === 0 && !files.some((f) => named(decl.begunFrom!.file, id).test(basename(f.path)))) throw refuse(`This session began from another one of ${this.name}, whose record isn't on this computer any more.`);
+      if (before.length === 0 && !files.some((f) => named(decl.begunFrom!.file, id).test(basename(f.path)))) throw refuse(`This session began from another one of ${this.name}, whose record isn't on this environment any more.`);
       for (const p of before) { await add(p, home); left.push(p); }
     }
     return files;

@@ -101,7 +101,7 @@ export function jpegSize(jpeg: Uint8Array): { width: number; height: number } | 
 
 function capped(message: string): string {
   const chars = Array.from(message);
-  return chars.length <= ENDED_MESSAGE_MAX ? message : `${chars.slice(0, ENDED_MESSAGE_MAX - 1).join("")}…`;
+  return chars.length <= ENDED_MESSAGE_MAX ? message : chars.slice(0, ENDED_MESSAGE_MAX).join("");
 }
 
 export interface TabStreamViewOptions {
@@ -147,6 +147,11 @@ export class TabStreamView {
   /** The computer ended it (an `ended` frame), as opposed to this side giving up. */
   get ended(): boolean {
     return this.#ended;
+  }
+
+  /** The page's own size, in its pixels, once the stream said it. */
+  get size(): { width: number; height: number } | undefined {
+    return this.#config === undefined ? undefined : { width: this.#config.width, height: this.#config.height };
   }
 
   /** Takes the next bytes of the link stream. Returns the timestamps of the frames (kind 2) it took, decoded or

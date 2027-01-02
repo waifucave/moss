@@ -19,6 +19,10 @@ import { generateEd25519 } from "../../identity/keys";
 import { HandshakeClient } from "../../links/handshake";
 import { startFakeHandshake } from "../../links/handshake-fake";
 import { MemoryNetwork } from "../../links/memory-wire";
+import { decode, encode } from "../../links/codec";
+import { frame, FrameReader } from "../../links/frames";
+import { phoneBinding, phoneGrant, phoneIntroduction } from "../../links/phone-app";
+import { ALPN_PHONE_APP } from "../../links/wire";
 import { slowDrive } from "../../links/testing";
 import { type DeviceLinks, startDeviceLinks } from "../../links/node";
 import { rewritingHello } from "../../links/tests/rewriting-hello";
@@ -456,6 +460,7 @@ describe("the methods of the devices' one group", () => {
     await Promise.all([d.links.pairing.confirm(view.pairingId, joined.words!, { terminal: true }), p.pairing.confirm(view.pairingId, joined.words!, { terminal: true })]);
     return Object.assign(p, { answer, store });
   };
+  type Phone = DeviceLinks & { answer: ReturnType<typeof generateEd25519> };
   const as = (p: DeviceLinks): Caller => ({ kind: "user", client: "ios", device: p.key.id });
   const iphones = async (d: D) => (await listed(d)).devices.filter((x) => x.name === "iPhone");
   /** What a phone says to `d` once it is paired anew as `now`: that `old` was its key before. */
@@ -520,6 +525,179 @@ describe("the methods of the devices' one group", () => {
     const r = (await a.call("device.revoke", { id: await both(a) }, app)) as { card?: string };
     await press(a, r.card!);
     for (const d of [a, b, back]) await until("the phone off every list", async () => (await iphones(d)).length === 0);
+  }, 90_000);
+
+  /** The phone's other app, introduced by `first`, which is paired with `d`, as the phone's core does it; `replaces`: in place of the key that app had. */
+  const otherApp = async (net: MemoryNetwork, d: D, first: Phone, o: { app?: "moss" | "code"; replaces?: string } = {}) => {
+    const store = new MemorySecretStore(), name = "code";
+    let wire!: ReturnType<MemoryNetwork["endpoint"]>;
+    const p = await startDeviceLinks({
+      home: mkdtempSync(join(tmpdir(), "moss-h-phone-")), store, clock, self: { name: "iPhone", kind: "phone", app: o.app ?? name },
+      wire: (k) => (wire = net.endpoint(k.publicKey)), mainComputer: false, driver: false, memory: false, oneGroup: false,
+    });
+    stops.push(() => p.close());
+    const answer = generateEd25519(), enrollment = generateEd25519(), pub = toBase64(answer.publicKey);
+    answers.set(store, answer);
+    await p.registry.setOwnAnswerKey(pub, "none", answer.sign(answerKeyStatement(p.key.id, pub, "none")));
+    const grant = phoneGrant(idOf(d), first.key.id, o.app ?? name, enrollment.publicKey, o.replaces);
+    const request = [first.key.id, o.app ?? name, enrollment.publicKey, first.key.sign(grant), first.answer.sign(grant), answer.publicKey, enrollment.sign(phoneBinding(grant, p.key.publicKey, answer.publicKey)),
+      ...(o.replaces === undefined ? [] : [o.replaces])];
+    /** Asks to come in, and joins with the offer it is given. What came of it. */
+    const join_ = async (): Promise<string> => {
+      const conn = await wire.dial({ key: d.links.key.publicKey }, { alpn: ALPN_PHONE_APP }), stream = conn.openStream(3), reader = new FrameReader();
+      const offered = new Promise<string | undefined>((resolve) => {
+        stream.onData((chunk) => { for (const body of reader.push(chunk)) resolve(decode(body) as string); });
+        void conn.closed.then(() => resolve(undefined));
+      });
+      await stream.write(frame(encode(request)));
+      const offer = await offered;
+      if (offer === undefined) return "turned away";
+      const view = await p.pairing.join(offer);
+      await p.pairing.confirm(view.pairingId, view.words!, { terminal: true }).catch(() => undefined);
+      await waitFor(() => ["paired", "failed"].includes(p.pairing.get(view.pairingId)?.status ?? "failed"));
+      return p.pairing.get(view.pairingId)?.status ?? "failed";
+    };
+    /** Whether the engine would take the same introduction now. */
+    const taken = async () => (await phoneIntroduction(d.links.registry, p.key.publicKey, request)) !== undefined;
+    return Object.assign(p, { answer, store, join: join_, taken });
+  };
+  /** One phone with both apps on this environment's list: its row. */
+  const bothApps = async (d: D) => { const l = await iphones(d); return l.length === 1 && [...((l[0] as { apps?: string[] }).apps ?? [])].sort().join() === "code,moss" ? l[0]!.id : undefined; };
+  const told = async (d: D, p: DeviceLinks) => DEVICES_METHODS.deviceEnvironments.result.parse(await d.call("device.environments", {}, as(p))).otherApp;
+  /** What may not change for the app that introduces the other one: its entry, its pairing and its link's key. */
+  const entry = (d: D, p: DeviceLinks) => { const r = d.links.registry, x = r.get(p.key.id); return JSON.stringify([x?.addedAt, x?.publicKey, x?.answerKey, x?.revokedAt, r.pairWith(p.key.id)?.pairId]); };
+  const isIn = (d: D, p: DeviceLinks) => { const x = d.links.registry.get(p.key.id); return x !== undefined && x.revokedAt === undefined; };
+
+  test("a phone's app whose entry is broken is paired again by the other app's introduction: one phone on every member, the earlier key out, MOSS's pairing as it was", async () => {
+    const { a, b, c, net } = await three();
+    const moss = await phoneOn(net, a, "iPhone");
+    await until("the phone's pairing written down", async () => a.links.registry.pairWith(moss.key.id) !== undefined);
+    expect(await told(a, moss)).toBeUndefined();
+    const code = await otherApp(net, a, moss);
+    expect(await code.join()).toBe("paired");
+    for (const d of [a, b, c]) await until("one phone with both apps on every list", async () => (await bothApps(d)) !== undefined);
+    expect([await told(a, moss), await told(a, code)]).toEqual([code.key.id, moss.key.id]);
+    const was = entry(a, moss);
+    const gone: string[] = [];
+    stops.push(a.links.registry.watch((x) => { if (x.type === "revoked") gone.push(x.id); }));
+
+    // Without the name of the key it replaces there is no second one.
+    const plain = await otherApp(net, a, moss);
+    expect(await plain.join()).toBe("turned away");
+    const again = await otherApp(net, a, moss, { replaces: code.key.id });
+    expect(await again.join()).toBe("paired");
+    for (const d of [a, b, c]) {
+      await until("the earlier key out, the new one in", async () => !isIn(d, code) && isIn(d, again) && (await bothApps(d)) !== undefined);
+      expect([isIn(d, moss), (await listed(d)).removedHere]).toEqual([true, undefined]);
+    }
+    expect(gone).toEqual([code.key.id]);
+    expect(entry(a, moss)).toBe(was);
+    expect([await told(a, moss), await told(a, again)]).toEqual([again.key.id, moss.key.id]);
+    const said = new TextEncoder().encode("yes to this card");
+    for (const d of [a, b, c]) expect(await Promise.all([moss, code, again].map((p) => d.links.registry.verifyAnswer(p.key.id, said, p.answer.sign(said))))).toEqual([true, false, true]);
+    // Nobody was asked.
+    expect(a.broker.cards()).toEqual([]);
+
+    // And once more: whatever became of the phone's side of the last one.
+    const third = await otherApp(net, a, moss, { replaces: again.key.id });
+    expect(await third.join()).toBe("paired");
+    for (const d of [a, b, c]) await until("the third in the second one's place", async () => !isIn(d, again) && isIn(d, third) && isIn(d, moss) && (await bothApps(d)) !== undefined);
+    expect(entry(a, moss)).toBe(was);
+
+    // The phone is removed: both apps go, and an introduction made before is worth nothing.
+    const ready = await otherApp(net, a, moss, { replaces: third.key.id });
+    expect(await ready.taken()).toBe(true);
+    const r = (await a.call("device.revoke", { id: await bothApps(a) }, app)) as { card?: string };
+    await press(a, r.card!);
+    for (const d of [a, b, c]) await until("the phone off every list", async () => (await iphones(d)).length === 0);
+    expect([await ready.taken(), await ready.join()]).toEqual([false, "turned away"]);
+  }, 90_000);
+
+  test("an introduction in place of an earlier key is refused once used, and for any key that isn't the other app's", async () => {
+    const { a, net } = await three();
+    const moss = await phoneOn(net, a, "iPhone"), other = await phoneOn(net, a, "Other phone");
+    await until("both pairings written down", async () => [moss, other].every((p) => a.links.registry.pairWith(p.key.id) !== undefined));
+    const code = await otherApp(net, a, moss), ofOther = await otherApp(net, a, other);
+    // The phone has no other app yet: there is nothing to replace.
+    expect(await (await otherApp(net, a, moss, { replaces: code.key.id })).taken()).toBe(false);
+    expect([await code.join(), await ofOther.join()]).toEqual(["paired", "paired"]);
+    for (const replaces of [moss.key.id, other.key.id, ofOther.key.id, idOf(a)]) expect(await (await otherApp(net, a, moss, { replaces })).join()).toBe("turned away");
+    const again = await otherApp(net, a, moss, { replaces: code.key.id }), late = await otherApp(net, a, moss, { replaces: code.key.id });
+    expect([await again.taken(), await late.taken()]).toEqual([true, true]);
+    expect(await again.join()).toBe("paired");
+    await until("the earlier key out", async () => !isIn(a, code));
+    expect([await again.taken(), await late.taken(), await late.join()]).toEqual([false, false, "turned away"]);
+    expect([moss, other, ofOther, again].map((p) => isIn(a, p))).toEqual([true, true, true, true]);
+  }, 90_000);
+
+  test("an exchange that fails midway leaves the earlier key and MOSS's pairing as they were, also when the engine ended in the middle", async () => {
+    const { a, net, hs } = await three();
+    const moss = await phoneOn(net, a, "iPhone");
+    await until("the phone's pairing written down", async () => a.links.registry.pairWith(moss.key.id) !== undefined);
+    const code = await otherApp(net, a, moss);
+    expect(await code.join()).toBe("paired");
+    await until("one phone with both apps", async () => (await bothApps(a)) !== undefined && a.links.registry.pairWith(code.key.id) !== undefined);
+    const was = [moss, code].map((p) => entry(a, p));
+    const store = a.kept.store, set = store.set.bind(store);
+    store.set = async (ref, ...rest) => { if (ref.name.startsWith("pair")) throw new Error("the keychain didn't take it"); return set(ref, ...rest); };
+    const again = await otherApp(net, a, moss, { replaces: code.key.id });
+    await again.join();
+    await until("nothing of the new key", async () => a.links.registry.get(again.key.id) === undefined);
+    expect([moss, code].map((p) => entry(a, p))).toEqual(was);
+    store.set = set;
+    // The same once more, and the engine ends before the new one's pairing is written down.
+    const halfIn = (d: D) => d.links.registry.add({ id: again.key.id, name: "iPhone", kind: "phone", runsCore: false, app: "code", publicKey: again.key.publicKeyBase64, answerKey: { publicKey: toBase64(again.answer.publicKey), held: "none" } }, { via: "code", phoneParent: moss.key.id, replaces: code.key.id });
+    const restarted = async (d: D) => { await d.links.close(); await d.links.registry.kept(); return daemon(net, hs, "Studio", { kept: d.kept }); };
+    await halfIn(a);
+    const back = await restarted(a);
+    expect([isIn(back, moss), isIn(back, code), isIn(back, again)]).toEqual([true, true, false]);
+    expect([moss, code].map((p) => entry(back, p))).toEqual(was);
+    expect(await told(back, moss)).toBe(code.key.id);
+    // It ended after that, and only the earlier key was still to go out: it goes as the engine starts.
+    await halfIn(back);
+    const { ownKey, peerKey } = back.links.registry.pairWith(code.key.id)!;
+    back.links.registry.addPair({ pairId: "whole-by-then", peer: again.key.id, ownKey, peerKey });
+    const last = await restarted(back);
+    await until("the earlier key out", async () => !isIn(last, code));
+    expect([isIn(last, moss), isIn(last, again), await told(last, moss), entry(last, moss)]).toEqual([true, true, again.key.id, was[0]]);
+  }, 90_000);
+
+  test("a member that starts again while another one's exchange runs keeps the new key it has by the group, and the earlier one goes out", async () => {
+    const { a, b, net, hs } = await three();
+    const moss = await phoneOn(net, a, "iPhone");
+    await until("the phone's pairing written down", async () => a.links.registry.pairWith(moss.key.id) !== undefined);
+    const code = await otherApp(net, a, moss);
+    expect(await code.join()).toBe("paired");
+    for (const d of [a, b]) await until("one phone with both apps", async () => (await bothApps(d)) !== undefined);
+    const again = await otherApp(net, a, moss, { replaces: code.key.id });
+    // The moment in which the group has said that the new key is in, and not yet that the earlier one is out.
+    const group = a.links.oneGroup!, replaces = group.replacesPhone.bind(group), goesOn = Promise.withResolvers<void>();
+    group.replacesPhone = async (old, now) => { await goesOn.promise; return replaces(old, now); };
+    const joining = again.join();
+    await until("the new key in by the group", async () => isIn(b, again) && isIn(b, code));
+    await b.links.close();
+    await b.links.registry.kept();
+    const back = await daemon(net, hs, "Laptop", { kept: b.kept });
+    expect([back.links.registry.get(again.key.id)?.addedBy, isIn(back, code), isIn(back, moss)]).toEqual(["group", true, true]);
+    expect(back.links.registry.cutExchange()).toBeUndefined();
+    goesOn.resolve();
+    expect(await joining).toBe("paired");
+    for (const d of [a, back]) await until("the new key in and the earlier one out", async () => !isIn(d, code) && isIn(d, again) && isIn(d, moss) && (await bothApps(d)) !== undefined);
+  }, 90_000);
+
+  test("the other way round: MOSS's entry is made again by MOSS Code's introduction, and the phone stays one", async () => {
+    const { a, b, c, net } = await three();
+    const moss = await phoneOn(net, a, "iPhone");
+    await until("the phone's pairing written down", async () => a.links.registry.pairWith(moss.key.id) !== undefined);
+    const code = await otherApp(net, a, moss);
+    expect(await code.join()).toBe("paired");
+    for (const d of [a, b, c]) await until("one phone with both apps on every list", async () => (await bothApps(d)) !== undefined);
+    const was = entry(a, code);
+    const anew_ = await otherApp(net, a, code, { app: "moss", replaces: moss.key.id });
+    expect(await anew_.join()).toBe("paired");
+    for (const d of [a, b, c]) await until("the new key in the earlier one's place", async () => !isIn(d, moss) && isIn(d, anew_) && isIn(d, code) && (await bothApps(d)) !== undefined);
+    expect(entry(a, code)).toBe(was);
+    expect([await told(a, code), await told(a, anew_)]).toEqual([anew_.key.id, code.key.id]);
   }, 90_000);
 
   test("a device removed while the drive takes its time: its link is cut here at once, and the press and the other environments hear it once it is kept", async () => {

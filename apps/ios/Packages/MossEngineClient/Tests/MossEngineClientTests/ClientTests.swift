@@ -224,7 +224,8 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         guard late else { return }
         await withTaskExecutorPreference(OwnQueue.link) { await withCheckedContinuation { k in Thread.detachNewThread { Thread.sleep(forTimeInterval: 0.02); k.resume() } } }
     }
-    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 { await answersLate(); sent.append((session, text, images)); if wait { waits.append(text) }; return 1 }
+    var sendFailure: LinkError?
+    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 { if let sendFailure { throw sendFailure }; await answersLate(); sent.append((session, text, images)); if wait { waits.append(text) }; return 1 }
     var waits: [String] = []
     var replies: [(text: String, to: String, on: HeldBubble?)] = []
     var reactions: [String] = []
@@ -240,7 +241,8 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     /// What is done with a piece before it is handed on, when a test says so: the unpacking of a large one.
     var unpacks: (() -> Void)?
     func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { unpacks?(); return FilePiece(size: 5, bytes: Data("bytes".utf8), next: nil) }
-    func bots() async throws -> [Bot] { botList }
+    var botsTake: Duration?
+    func bots() async throws -> [Bot] { if let botsTake { try await Task.sleep(for: botsTake) }; return botList }
     func botSummaries() async throws -> [BotSummary] { [] }
     /// When set, the conversation's pages by where they start (nil: the newest): an answer in the newest, its question
     /// in an older one.
@@ -274,13 +276,14 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         if createTimesOut { throw LinkError.timeout("no answer") }
         throw notOffered()
     }
-    func sessions() async throws -> [SessionRow] { lock.withLock { sessionRows } }
+    var sessionsTake: Duration?
+    func sessions() async throws -> [SessionRow] { if let sessionsTake { try await Task.sleep(for: sessionsTake) }; return lock.withLock { sessionRows } }
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
         // Its own page where a row gives one for this session; a bot's pages are read by `conversation`.
         if let p = pages?[beforeSeq], p.session == session { return p }
         return LinkPage(session: session, items: [], hasMore: false)
     }
-    func stop(session: String) async throws {}
+    func stop(session: String) async throws { if let hostRefusal { throw hostRefusal } }
     func setMode(session: String, option: String, mode: String) async throws {}
     func setModel(session: String, model: String, effort: String?) async throws {}
     /// The sessions the engine lists; an icon set on one shows on its row, `nil` clears it.
@@ -288,8 +291,10 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     /// What `setSessionLevel` was asked: (session, level); and whether the engine refuses it from a remote role (an older engine).
     var levelAsked: [(String, String, Bool)] = []
     var refusesLevel = false
+    var levelRefusal: LinkError?
     var levelAtTurnEnd = false
     func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool {
+        if let levelRefusal { throw levelRefusal }
         if refusesLevel { throw LinkError.rpc(code: -32601, words: "method not found", dataJSON: nil) }
         lock.withLock { levelAsked.append((session, level, confirmed)) }
         return levelAtTurnEnd
@@ -307,7 +312,14 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func backends(computer: String?) async throws -> [AgentBackend] { [] }
     func startOptions(backend: String, computer: String?) async throws -> BackendOptions { BackendOptions(backend: backend, models: []) }
     func recentStart() async throws -> RecentStart { RecentStart() }
-    func startSession(_ request: StartRequest) async throws -> String { "c1" }
+    var startTimesOut = false, starts = 0
+    var startRefusal: LinkError?
+    func startSession(_ request: StartRequest) async throws -> String {
+        lock.withLock { starts += 1 }
+        if let startRefusal { throw startRefusal }
+        if startTimesOut { throw LinkError.timeout("no answer") }
+        return "c1"
+    }
     func models(session: String?) async throws -> NewBotOptions { NewBotOptions(models: []) }
     func runCommand(name: String) async throws {}
     /// What the computer asks of the phone's browser, when a test has it ask; without that there is no such stream.
@@ -352,6 +364,11 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         return SettingsEntry(id: id, section: "keys", title: "Token", kind: "secret", set: value != nil)
     }
     func secretPending() async throws -> [PrivatePrompt] { privateRequests }
+    func secretRefuse(request: String) async throws -> Bool {
+        guard privateRequests.contains(where: { $0.id == request }) else { return false }
+        privateRequests.removeAll { $0.id == request }
+        return true
+    }
     func secretSubmit(request: String, value: String) async throws -> Bool {
         privateWrites += 1
         return privateRequests.contains { $0.id == request } && !value.isEmpty
@@ -361,8 +378,16 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var settingsSetError: LinkError?
     var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
     func features() -> [String] { helloFeatures }
-    func settingsList(computer: String?) async throws -> [SettingsComputerList] { settingsEnvironments }
-    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { settingsChoicesList }
+    private(set) var settingsListed: [String?] = []
+    private(set) var settingsLooks = 0
+    func settingsLook() async throws -> [SettingsComputerList] { settingsLooks += 1; return settingsEnvironments }
+    func settingsList(computer: String?) async throws -> [SettingsComputerList] {
+        settingsListed.append(computer)
+        guard let computer else { return settingsEnvironments }
+        guard settingsEnvironments.contains(where: { $0.computer == computer }) else { throw LinkError.rpc(code: -32000, words: "There is no environment named \(computer)", dataJSON: nil) }
+        return settingsEnvironments.filter { $0.computer == computer }
+    }
+    func settingsChoices(computer: String, list: String) async throws -> SettingChoices { SettingChoices(settingsChoicesList, more: true) }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
         if let e = settingsSetError { throw e }
         settingsSetCalls.append((computer, id, value, confirmed))
@@ -380,6 +405,9 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var disconnected = 0
     var linkState: LinkState = .up
     func state() -> LinkState { linkState }
+    /// What its tries came to, when a test sets it.
+    var reached: LinkReach?
+    func reach() -> LinkReach { reached ?? (linkState == .up ? .up : .trying) }
     func networkChanged() {}
     /// Its events end when it is let go, as the core's do.
     var ends = false
@@ -401,7 +429,14 @@ final class FakePairing: PairingLink, @unchecked Sendable {
         self.words = words
         self.onConfirm = onConfirm
     }
-    func confirm() async throws -> LinkComputer { onConfirm() }
+    /// The environment is asked until it answers: this phone's cancel ends that with an error, as the core does, unless `yes` came first.
+    var asks = false
+    var yes = false
+    func confirm() async throws -> LinkComputer {
+        while asks && !yes && !rejected { try? await Task.sleep(for: .milliseconds(10)) }
+        if rejected && !yes { throw LinkError.closed("the pairing was cancelled on this phone") }
+        return onConfirm()
+    }
     func reject() async { rejected = true }
 }
 
@@ -409,6 +444,8 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     let conn: FakeConnection
     var computers: [LinkComputer]
     var nextPairingComputer: LinkComputer?
+    var asks = false
+    var pairing: FakePairing?
     var shutdowns = 0
     init(_ conn: FakeConnection, computers: [LinkComputer], nextPairingComputer: LinkComputer? = nil) {
         self.conn = conn
@@ -421,14 +458,17 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     func replacedBy(computerId: String, new: String) throws -> LinkSamePhone { LinkSamePhone(publicKey: deviceID, sig: "\(computerId) \(new) for \(deviceID)") }
     var kept: [String: [LinkSamePhone]] = [:]
     func keepReplaced(computerId: String, _ said: LinkSamePhone) throws { kept[computerId, default: []].append(said) }
-    func pairedComputers() throws -> [LinkComputer] { computers }
+    func pairedComputers() throws -> [LinkComputer] { if let unreadable { throw unreadable }; return computers }
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink {
         if let refuses { throw refuses }
         guard let next = nextPairingComputer else { throw LinkError.invalid("not a code") }
-        return FakePairing(computerName: next.name) { [weak self] in
+        let p = FakePairing(computerName: next.name) { [weak self] in
             self?.computers.append(next)
             return next
         }
+        p.asks = asks
+        pairing = p
+        return p
     }
     func pairAgain(qr: String, app: LinkApp) async throws -> PairingLink {
         again += 1
@@ -441,6 +481,8 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     var opensIn: Duration = .zero
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink {
         connects += 1
+        self.areas = areas
+        if let undialled { throw undialled }
         connectedTo.append(computerId)
         if opensIn > .zero { try? await Task.sleep(for: opensIn) }
         return conn
@@ -450,7 +492,28 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     var refuses: LinkError?
     func pairedByCode(_ qr: String) throws -> LinkComputer? { codes.append(qr); return computers.first }
     func forgetComputer(_ id: String) throws { computers.removeAll { $0.id == id } }
-    func shutdown() async { shutdowns += 1 }
+    /// What the other app's introduction lets this store pair with; an error when it is refused or nothing answers.
+    var introduced: Result<LinkComputer, LinkError> = .failure(.refused("no matching phone app invitation on this device"))
+    var joins = 0
+    func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer {
+        joins += 1
+        let c = try introduced.get()
+        computers.append(c)
+        return c
+    }
+    /// The keys it left an introduction in place of.
+    var leftFor: [String] = []
+    func sharePhonePairingAgain(_ id: String, replaces: String) throws { leftFor.append("\(id) \(replaces)") }
+    /// The store can't be read.
+    var unreadable: LinkError?
+    var undialled: LinkError?
+    var areas: [String] = []
+    /// How long it takes to close: some seconds where its environment doesn't answer.
+    var closesIn: Duration = .zero
+    func shutdown() async {
+        shutdowns += 1
+        if closesIn > .zero { try? await Task.sleep(for: closesIn) }
+    }
 }
 
 final class ClientTests: XCTestCase {
@@ -704,6 +767,28 @@ final class ClientTests: XCTestCase {
         XCTAssertTrue(conn.answered.first?.0 === back)
     }
 
+    func testCodeForwardsSessionActivityAndKeepsTheLatestStateForNewTabs() async throws {
+        let conn = FakeConnection()
+        let core = FakeCore(conn, computers: [LinkComputer(id: "c1", name: "Studio", app: .code, pairedAt: 1)])
+        let client = CoreEngineClient(factory: CoreFactory(make: { core }, wipeStore: {}, visible: { $0 }), app: .code)
+        let stream = await client.events()
+        _ = await client.pairedComputer
+        conn.push(.up)
+        for (index, state) in ["done", "idle"].enumerated() {
+            let json = #"{"subject":{"kind":"sessions","id":"one"},"state":"\#(state)","since":\#(index)}"#
+            conn.push(.activity(try JSONDecoder().decode(PhoneActivity.self, from: Data(json.utf8))))
+        }
+        conn.push(.sessionRemoved(id: "other"))
+        var states: [String] = []
+        for await event in stream {
+            if case .activity(let item) = event { states.append(item.state) }
+            if case .sessionRemoved = event { break }
+        }
+        XCTAssertEqual(states, ["done", "idle"])
+        let latest = await client.sessionActivity()
+        XCTAssertEqual(latest.map(\.state), ["idle"])
+    }
+
     func testOnlyOneCompletionPerLiveTurnEvenWithDuplicateActivityAndLogEvents() async throws {
         let conn = FakeConnection()
         conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
@@ -771,6 +856,37 @@ final class ClientTests: XCTestCase {
         XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#5", mark: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy))))
         XCTAssertEqual(Delivery.notDelivered(why: DeliveryWords.stoppedBeforeRunWhy).label, "Not run: you pressed Stop before it ran")
         XCTAssertEqual(message("s1#7")?.text, "Interrupted", "an aborted turn is noted")
+    }
+
+    /// An environment that says when a request went out: live, and read again from its page, a message is seen by that and not by its turn's start.
+    func testAMessageIsSeenWhenItsRequestWentOutLiveAndInItsPage() async throws {
+        func user(_ seq: UInt64, queued: Bool) -> LinkItem {
+            .message(ChatMessage(id: "s1#\(seq)", role: .user, text: "m\(seq)", at: 1, delivery: queued ? .queued : nil))
+        }
+        let items: [(UInt64, LinkItem)] = [(3, user(3, queued: true)), (4, .turnStarted(messages: [3], tellsSent: true)), (5, .delivery(messages: [3], change: .taken, why: nil)),
+                                           (6, .turnEnded), (7, user(7, queued: false)), (8, .turnStarted(messages: [7], tellsSent: true)), (9, .turnEnded)]
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        conn.push(.up)
+        for (seq, item) in items { conn.push(.sessionItem(session: "s1", seq: seq, item: item)) }
+        conn.push(.sessionItem(session: "s1", seq: 10, item: .turnAborted(ChatMessage(id: "s1#10", role: .note, text: DeliveryWords.interrupted, at: 2))))
+        var marks: [EngineEvent] = []
+        for await e in stream {
+            if case .delivered = e { marks.append(e) }
+            if case .message(_, let m) = e, m.id == "s1#10" { break }
+        }
+        XCTAssertEqual(marks, [.delivered(subject: "s1", id: "s1#3", mark: nil), .delivered(subject: "s1", id: "s1#3", mark: .taken)])
+
+        let again = FakeConnection()
+        again.botList = conn.botList
+        again.pages = [nil: LinkPage(session: "s1", items: items.map { (seq: $0.0, item: $0.1) }, hasMore: false)]
+        let (d, _) = client(again)
+        _ = try await d.bots()
+        let page = try await d.conversation(bot: "alpha", before: nil, limit: 50)
+        XCTAssertEqual(page.messages.filter { $0.role == .user }.map(\.delivery), [.taken, nil])
     }
 
     /// A bot's message corrected and taken back while its conversation is open: the screens hear both at once.
@@ -873,6 +989,65 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(page.next, "next")
     }
 
+    /// A file saved as it was opened, over whatever is there by choice, and what the environment says when it changed.
+    func testAFileIsSavedAsItWasOpenedAndWhatChangedIsSaid() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        func sent() throws -> NSDictionary { try XCTUnwrap(JSONSerialization.jsonObject(with: Data(XCTUnwrap(conn.calls.last).1.utf8)) as? NSDictionary) }
+        conn.answers["session.saveFile"] = #"{"saved":true,"size":3,"modified":9}"#
+        let saved = try await c.saveFile(session: "c1", path: "a.txt", data: Data("abc".utf8), was: FileStamp(size: 2, modified: 5))
+        XCTAssertEqual(saved, .saved(FileStamp(size: 3, modified: 9)))
+        XCTAssertEqual(try sent(), ["id": "c1", "path": "a.txt", "data": "YWJj", "was": ["size": 2, "modified": 5]])
+        conn.answers["session.saveFile"] = #"{"saved":false,"why":"changed"}"#
+        let changed = try await c.saveFile(session: "c1", path: "a.txt", data: Data(), was: nil)
+        XCTAssertEqual(changed, .changed)
+        XCTAssertNil(try sent()["was"])
+        conn.answers["session.saveFile"] = #"{"saved":false,"why":"gone"}"#
+        let gone = try await c.saveFile(session: "c1", path: "a.txt", data: Data(), was: FileStamp(size: 2, modified: 5))
+        XCTAssertEqual(gone, .gone)
+        conn.hostRefusal = .timeout("no answer")
+        let unanswered = try await c.saveFile(session: "c1", path: "a.txt", data: Data(), was: nil)
+        XCTAssertEqual(unanswered, .unanswered)
+        conn.hostRefusal = .rpc(code: -32001, words: "Laptop doesn't let another environment do this at its level", dataJSON: nil)
+        do {
+            _ = try await c.saveFile(session: "c1", path: "a.txt", data: Data(), was: nil)
+            XCTFail("it was refused")
+        } catch let refused as EnvironmentRefused { XCTAssertEqual(refused.words, "Laptop doesn't let another environment do this at its level") }
+    }
+
+    /// A page pointed at, and shown as a phone's, on the environment it is on.
+    func testAPageIsPointedAtAndShownAsAPhones() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        func sent() throws -> NSDictionary { try XCTUnwrap(JSONSerialization.jsonObject(with: Data(XCTUnwrap(conn.calls.last).1.utf8)) as? NSDictionary) }
+        conn.answers["browser.point"] = #"{"title":"Shop","url":"https://example.com","width":400,"height":300,"parts":[{"x":1,"y":2,"width":3.5,"height":4,"kind":"button","name":"Pay"}],"picture":{"format":"jpeg","data":"AQID"}}"#
+        let page = try await c.pointAt(tab: "t1", on: "Studio")
+        XCTAssertEqual(page, PageReading(title: "Shop", url: "https://example.com", size: CGSize(width: 400, height: 300), parts: [PagePart(at: CGRect(x: 1, y: 2, width: 3.5, height: 4), kind: "button", name: "Pay")], picture: Data([1, 2, 3])))
+        XCTAssertEqual(try sent(), ["id": "t1", "computer": "Studio"])
+        conn.answers["browser.point"] = #"{"words":"Pay now","place":"main"}"#
+        let part = try await c.pointed(tab: "t1", at: .part(0), on: nil)
+        XCTAssertEqual(part, PartWords(words: "Pay now", place: "main"))
+        XCTAssertEqual(try sent(), ["id": "t1", "of": 0])
+        _ = try await c.pointed(tab: "t1", at: .area(CGRect(x: 1, y: 2, width: 30, height: 40)), on: "Studio")
+        XCTAssertEqual(try sent(), ["id": "t1", "computer": "Studio", "of": ["x": 1, "y": 2, "width": 30, "height": 40]])
+        conn.answers["browser.device"] = #"{"ok":true}"#
+        try await c.showPage(tab: "t1", stream: "st", as: PageDevice(kind: .tablet, width: 820, height: 1180), on: nil)
+        XCTAssertEqual(try sent(), ["id": "t1", "stream": "st", "device": ["kind": "tablet", "width": 820, "height": 1180]])
+        try await c.showPage(tab: "t1", stream: "st", as: nil, on: "Studio")
+        XCTAssertEqual(try sent(), ["id": "t1", "stream": "st", "computer": "Studio"])
+    }
+
+    /// The cross on an agent's closing card names the card, so a newer one is left standing.
+    func testAClosingCardIsPutAwayByItsOwnId() async throws {
+        let conn = FakeConnection()
+        conn.answers["session.putAway"] = "{}"
+        let (c, _) = client(conn)
+        try await c.putAway("c1", card: "card_k")
+        XCTAssertEqual(conn.calls.map(\.0), ["session.putAway"])
+        let sent = try XCTUnwrap(conn.calls.last?.1.data(using: .utf8))
+        XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: sent), ["id": "c1", "card": "card_k"])
+    }
+
     /// The message box of a coding session: read, its acts, a message told to wait, one taken back, and an older engine.
     func testTheMessageBoxIsReadAndPressed() async throws {
         let conn = FakeConnection()
@@ -921,9 +1096,41 @@ final class ClientTests: XCTestCase {
         conn.hostRefusal = LinkError.rpc(code: -32001, words: "There is no answer to go on from yet.", dataJSON: nil)
         do { try await c.act(session: "c1", .branch(nil, .folder)); XCTFail("refused") } catch { XCTAssertEqual(error as? EnvironmentRefused, EnvironmentRefused(words: "There is no answer to go on from yet.")) }
         XCTAssertEqual(try sent(), ["id": "c1", "place": "folder"])
+        // A waiting message: that it isn't waiting any more is the environment's word alone.
+        conn.hostRefusal = LinkError.rpc(code: -32004, words: "that message isn't waiting any more", dataJSON: nil)
+        do { try await c.act(session: "c1", .takeBack(3)); XCTFail("refused") } catch { XCTAssertTrue(error is MessageNotWaiting) }
+        conn.hostRefusal = .offline("not connected")
+        do { try await c.act(session: "c1", .sendNow(3)); XCTFail("not reached") } catch { XCTAssertFalse(error is MessageNotWaiting) }
         conn.onHostCall = nil
         conn.hostRefusal = LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil)
         do { _ = try await c.messageBox(session: "c1"); XCTFail("an older engine has none") } catch { XCTAssertTrue(error is MessageBoxNotOffered) }
+    }
+
+    /// What a person presses in a session and the environment refuses: why is its own sentence, never one of ours in its place.
+    func testRefusalsOfWhatIsPressedInASessionKeepTheEnvironmentsWords() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        conn.hostRefusal = LinkError.rpc(code: -32001, words: "This session is working. Stop it first.", dataJSON: nil)
+        func refused(_ what: String, _ act: () async throws -> Void) async {
+            do { try await act(); XCTFail(what + " was done") } catch { XCTAssertEqual((error as? EnvironmentRefused)?.words, "This session is working. Stop it first.", what) }
+        }
+        await refused("the folder") { try await c.changeWork("c1", .folder("/Users/sam/notes")) }
+        await refused("the style") { try await c.changeWork("c1", .style("Brief")) }
+        await refused("stop") { _ = try await c.stopTask("c1", task: "tests") }
+        await refused("clear") { try await c.clearTasks("c1") }
+        await refused("pin") { try await c.pin("c1", seq: 3, on: true) }
+        await refused("the proposal") { _ = try await c.answerProposal("c1", proposal: "p", start: true) }
+        await refused("the terminal") { _ = try await c.openTerminal("c1", on: "Studio", cols: 80, rows: 24) }
+        await refused("the clone") { _ = try await c.clone(on: "Studio", repo: "waifucave/moss") }
+        await refused("the clone's end") { try await c.stopClone(on: "Studio", id: "clone") }
+        await refused("the turn's end") { try await c.stop(session: "c1") }
+        await refused("the summary") { _ = try await c.act(session: "c1", .compact) }
+        await refused("the page") { _ = try await c.openPage("c1", url: "http://localhost:3000") }
+        await refused("a change seen") { try await c.repositoryAction("c1", .seen(path: "a.swift", mark: "m", seen: true)) }
+        await refused("the link to a pull request") { try await c.repositoryAction("c1", .unlinkPR("https://github.com/waifucave/moss/pull/1")) }
+        await refused("the terminal's end") { try await c.terminalAction("c1", tab: "t", .close) }
+        await refused("a private chat") { _ = try await c.beginPrivate(computer: "Studio", model: nil, effort: nil) }
+        await refused("the private chat's end") { try await c.endPrivate("private-1") }
     }
 
     /// The engine's notices: the list is read through the link, a `notice_changed` arrives as an event, and seen and dismiss go through.
@@ -1257,6 +1464,12 @@ final class ClientTests: XCTestCase {
         let later = try await c.setSessionLevel(session: "s9", level: "automatic", confirmed: true)
         XCTAssertTrue(later.appliesWhenTurnEnds)
         XCTAssertEqual(conn.levelAsked.map(\.2), [false, true], "fully automatic is asked with the person's confirmation, the other level without")
+        conn.levelRefusal = .rpc(code: -32001, words: "This session is archived.", dataJSON: nil)
+        do {
+            _ = try await c.setSessionLevel(session: "s9", level: "ask", confirmed: false)
+            XCTFail("the change was refused")
+        } catch let refusal as EnvironmentRefused { XCTAssertEqual(refusal.words, "This session is archived.") }
+        conn.levelRefusal = nil
         conn.refusesLevel = true
         do { _ = try await c.setSessionLevel(session: "s9", level: "ask", confirmed: false); XCTFail("an older engine refuses it") } catch is LevelNotOffered {}
     }
@@ -1297,6 +1510,51 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(conn.creates, 1, "one make only")
     }
 
+    func testASecondMakeWhileTheFirstStillLooksEndsWellToo() async throws {
+        let conn = FakeConnection()
+        conn.createTimesOut = true
+        let (c, _) = client(conn)
+        do { _ = try await c.createBot(name: "Gamma", model: nil); XCTFail("no answer, nothing listed") } catch is MayHaveReached {}
+        conn.botList = [Bot(id: "gamma", name: "Gamma", mainSession: "b_gamma")]
+        conn.createTimesOut = false
+        // The list is slow: the second tap arrives while the first still waits for it.
+        conn.botsTake = .milliseconds(300)
+        async let first = c.createBot(name: "Gamma", model: nil)
+        async let second = c.createBot(name: "Gamma", model: nil)
+        let made = try await [first.id, second.id]
+        XCTAssertEqual(made, ["gamma", "gamma"])
+        XCTAssertEqual(conn.creates, 1, "one make only")
+    }
+
+    func testARefusedChatStartSaysWhichChoiceWasRefused() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        let request = StartRequest(backend: "moss-code", computer: "Studio", root: "", chat: true)
+        for code: Int64 in [-32602, -32001] {
+            conn.startRefusal = .rpc(code: code, words: "Choose an available model.", dataJSON: nil)
+            do { _ = try await c.startSession(request); XCTFail("the choice was refused") }
+            catch let refusal as EnvironmentRefused { XCTAssertEqual(refusal.words, "Choose an available model.") }
+        }
+    }
+
+    func testASecondStartWhileTheFirstStillLooksEndsWellToo() async throws {
+        let conn = FakeConnection()
+        conn.startTimesOut = true
+        let (c, _) = client(conn)
+        let request = StartRequest(backend: "moss-code", computer: "Studio", root: "home/Studio/shop")
+        do { _ = try await c.startSession(request); XCTFail("no answer, nothing listed") } catch is MayHaveReached {}
+        var made = SessionRow(id: "c20", computer: "Studio", status: .idle, startedAt: Int64(Date().timeIntervalSince1970 * 1000), updatedAt: 1)
+        made.root = request.root; made.backend = request.backend
+        conn.sessionRows = [made]
+        conn.startTimesOut = false
+        conn.sessionsTake = .milliseconds(300)
+        async let first = c.startSession(request)
+        async let second = c.startSession(request)
+        let both = try await [first, second]
+        XCTAssertEqual(both, ["c20", "c20"])
+        XCTAssertEqual(conn.starts, 1, "one start only")
+    }
+
     func testWhatANewBotShouldDoGoesWithItsMake() async throws {
         let conn = FakeConnection()
         conn.makes = true
@@ -1317,6 +1575,19 @@ final class ClientTests: XCTestCase {
         let set = conn.calls.last { $0.0 == "bot.instructions.set" }
         XCTAssertEqual(set?.1, #"{"id":"gamma","text":"Two"}"#)
         XCTAssertEqual(conn.creates, 1)
+    }
+
+    @MainActor
+    func testArchivedSessionKeepsTheDraftAndAsksForRestore() async {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        conn.sendFailure = .rpc(code: -32600, words: "This session is archived. Restore it first.", dataJSON: nil)
+        let model = ConversationModel(source: .session(SessionRow(id: "c1", computer: "Studio", status: .idle, startedAt: 1, updatedAt: 1)), client: c)
+        model.draft = "Continue"
+        let sent = await model.send()
+        XCTAssertFalse(sent)
+        XCTAssertEqual(model.errorText, "This session is archived. Restore it first.")
+        XCTAssertEqual(model.draft, "Continue")
     }
 
     func testASendNamesItsAttachmentsInTheText() async throws {
@@ -1353,6 +1624,33 @@ final class ClientTests: XCTestCase {
         let first = await w.nextPiece()
         XCTAssertEqual(first, .config(codec: .jpeg, width: 10, height: 10, codecString: "jpeg"))
         w.stop()
+    }
+
+    func testATabsPictureIsAskedForByWhatIsHereAndEachRefusalIsToldApart() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        conn.answers["browser.picture"] = #"{"image":{"number":4,"width":2,"height":1,"data":"/9j/2Q=="}}"#
+        let first = try await c.tabPicture(id: "t1", after: nil, on: nil)
+        XCTAssertEqual(first, TabPicture(number: 4, jpeg: Data([0xff, 0xd8, 0xff, 0xd9])))
+        conn.answers["browser.picture"] = "{}"
+        let same = try await c.tabPicture(id: "t1", after: 4, on: "Laptop")
+        XCTAssertNil(same)
+        let asked = try conn.calls.filter { $0.0 == "browser.picture" }.map { try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0.1.utf8)) as? NSDictionary) }
+        XCTAssertEqual(asked, [["id": "t1"], ["id": "t1", "after": 4, "computer": "Laptop"]])
+        conn.hostRefusal = .rpc(code: -32004, words: "there's no tab t1", dataJSON: nil)
+        do { _ = try await c.tabPicture(id: "t1", after: nil, on: nil); XCTFail("the tab is gone") } catch is TabGone {}
+        // (-32600: another environment, whose MOSS is older.)
+        for code: Int64 in [-32601, -32600] {
+            conn.hostRefusal = .rpc(code: code, words: "no", dataJSON: nil)
+            do { _ = try await c.tabPicture(id: "t1", after: nil, on: "Laptop"); XCTFail("no such call there") } catch is TabPicturesNotOffered {}
+        }
+        conn.hostRefusal = .offline("not connected")
+        do { _ = try await c.tabPicture(id: "t1", after: nil, on: nil); XCTFail("out of reach") } catch let e as LinkError { XCTAssertEqual(e, .offline("not connected")) }
+        conn.hostRefusal = nil
+        conn.answers["browser.picture"] = #"{"loading":true}"#
+        do { _ = try await c.tabPicture(id: "t1", after: 4, on: nil); XCTFail("the page has no picture yet") } catch is TabPageLoading {}
+        conn.hostRefusal = .rpc(code: -32600, words: "The page has changed.", dataJSON: nil)
+        do { _ = try await c.pointed(tab: "t1", at: .part(0), on: nil); XCTFail("the page went on") } catch is PageChanged {}
     }
 
     func testAnEngineWithoutThePhoneDoorsSaysSo() async throws {
@@ -1407,6 +1705,22 @@ final class ClientTests: XCTestCase {
         XCTAssertFalse(conn.calls.contains { $0.1.contains(value) })
     }
 
+    func testNotNowConsumesOnlyTheRequestShownOnThisLink() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        let prompt = PrivatePrompt(request: UUID().uuidString, bot: "alpha", name: "Forecast", purpose: "Weather", replacing: false)
+        // Before there is a link nobody says that nothing waits.
+        do { _ = try await c.secretPending(); XCTFail("nobody answered") } catch is PrivateEntryUnavailable {}
+        _ = await c.pairedComputer
+        conn.privateRequests = [prompt]
+        do { _ = try await c.secretRefuse(prompt); XCTFail("unseen request") } catch is PrivateEntryUnavailable {}
+        _ = try await c.secretPending()
+        let refused = try await c.secretRefuse(prompt)
+        XCTAssertTrue(refused && conn.privateRequests.isEmpty)
+        do { _ = try await c.secretRefuse(prompt); XCTFail("repeated request") } catch is PrivateEntryUnavailable {}
+        XCTAssertEqual(conn.privateWrites, 0)
+    }
+
     func testPrivateEntryRequiresTheShownRequestOnTheLiveLink() async throws {
         let conn = FakeConnection()
         let (c, _) = client(conn)
@@ -1435,6 +1749,25 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(conn.privateWrites, 1)
     }
 
+    func testWhatIsNoPageOfSettingsAsksForItsOwnEnvironmentAlone() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        conn.helloFeatures = ["settings.list"]
+        func environment(_ name: String, own: Bool) -> SettingsComputerList { SettingsComputerList(computer: name, device: "\(name.lowercased())0000000001", isSelf: own, online: true, asOf: 10, entries: []) }
+        conn.settingsEnvironments = [environment("Studio", own: true), environment("Beta", own: false)]
+        for _ in 0..<3 { let own = try await c.ownSettings(); XCTAssertEqual(own?.computer, "Studio") }
+        XCTAssertEqual(conn.settingsListed, [nil, "Studio", "Studio"])
+        // A page of settings that is open reads every environment's, and says that it does.
+        let shown = try await c.settingsLook()
+        XCTAssertEqual(shown.map(\.computer), ["Studio", "Beta"])
+        XCTAssertEqual(conn.settingsLooks, 1)
+        // Given another name meanwhile.
+        conn.settingsEnvironments = [environment("Desk", own: true), environment("Beta", own: false)]
+        let renamed = try await c.ownSettings()
+        XCTAssertEqual(renamed?.computer, "Desk")
+        XCTAssertEqual(conn.settingsListed.suffix(2), ["Studio", nil])
+    }
+
     func testSettingsChecksHelloFeatureMapsRefusalsAndForwardsEvents() async throws {
         let conn = FakeConnection()
         let (c, _) = client(conn)
@@ -1450,7 +1783,8 @@ final class ClientTests: XCTestCase {
         let list = try await c.settingsList(computer: nil)
         XCTAssertEqual(list.map(\.computer), ["Studio"])
         let choices = try await c.settingsChoices(computer: "Studio", list: "models")
-        XCTAssertEqual(choices.map(\.title), ["M1"])
+        XCTAssertEqual(choices.choices.map(\.title), ["M1"])
+        XCTAssertTrue(choices.more)
         let updated = try await c.settingsSet(computer: "Studio", id: "ui.appearance", value: .text("light"), confirmed: false)
         XCTAssertEqual(updated.value, .text("light"))
         XCTAssertEqual(conn.settingsSetCalls.count, 1)
@@ -1663,6 +1997,9 @@ final class ClientTests: XCTestCase {
         var wiped: [String] = []
         /// What a core made for a new prefix can pair with.
         var next: LinkComputer?
+        /// The environments the other app left an introduction for, and what a new store gets by it.
+        var invited: [String] = []
+        var introduced: Result<LinkComputer, LinkError> = .failure(.refused("no matching phone app invitation on this device"))
         var refuses: LinkError?
         func factory(codeOf id: String?) -> CoreFactory {
             var f = CoreFactory(
@@ -1671,6 +2008,7 @@ final class ClientTests: XCTestCase {
                         if let c = self.cores[p] { return c }
                         let c = FakeCore(FakeConnection(), computers: [], nextPairingComputer: self.next)
                         c.refuses = self.refuses
+                        c.introduced = self.introduced
                         self.cores[p] = c
                         return c
                     }
@@ -1681,6 +2019,9 @@ final class ClientTests: XCTestCase {
                 saveIndex: { d in self.lock.withLock { self.index = d } },
                 deleteIndex: { self.lock.withLock { self.index = nil } })
             f.environmentOfCode = { _ in id }
+            f.invitations = { self.lock.withLock { self.invited } }
+            f.holdsPairing = { p in self.lock.withLock { self.cores[p]?.computers.isEmpty == false } }
+            f.answerWait = .milliseconds(200); f.againAfter = .milliseconds(300); f.lookAfter = .zero
             return f
         }
     }
@@ -1808,6 +2149,293 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(core.conn.disconnected, 0)
     }
 
+    /// Two environments in stores of their own, as MOSS Code has them from the MOSS app's invitations; the first is the one in use.
+    private func twoPaired(_ app: MossPhoneKit.PhoneApp = .moss) -> (CoreEngineClient, FakeCore, FakeCore, Shelf) {
+        let shelf = Shelf(), mine: LinkApp = app == .moss ? .moss : .code
+        let off = FakeCore(FakeConnection(), computers: [LinkComputer(id: "c_off", name: "Delta", app: mine, pairedAt: 1)])
+        let on = FakeCore(FakeConnection(), computers: [LinkComputer(id: "c_on", name: "Delta", app: mine, pairedAt: 2)])
+        shelf.cores["host:a:"] = off; shelf.cores["host:b:"] = on
+        shelf.index = Data(#"{"slots":[{"id":"a","prefix":"host:a:","name":"Delta","deviceName":"iPhone","environmentID":"c_off"},{"id":"b","prefix":"host:b:","name":"Delta","deviceName":"iPhone","environmentID":"c_on"}],"activeId":"a"}"#.utf8)
+        return (CoreEngineClient(factory: shelf.factory(codeOf: nil), app: app), off, on, shelf)
+    }
+    private func code(_ id: String, _ name: String = "Delta") -> LinkComputer { LinkComputer(id: id, name: name, app: .code, pairedAt: 9) }
+
+    // MARK: An entry that is no use
+
+    func testAnEntryThatCannotBeOpenedIsToldApartFromAnEnvironmentThatDoesNotAnswer() async throws {
+        let (c, off, _, _) = twoPaired()
+        off.conn.linkState = .down
+        off.conn.reached = .cantReach
+        var reach = await c.linkReach()
+        XCTAssertEqual(reach, .cantReach)
+        for (makes, says) in [(LinkError.storageNotAvailable("locked"), EntryTrouble.locked), (.storage("broken"), .gone)] {
+            let (c, off, _, _) = twoPaired()
+            off.unreadable = makes
+            reach = await c.linkReach()
+            XCTAssertEqual(reach, .cantOpen(says))
+        }
+        let (d, gone, _, _) = twoPaired()
+        gone.computers = []
+        reach = await d.linkReach()
+        XCTAssertEqual(reach, .cantOpen(.gone))
+    }
+
+    func testABrokenEntryIsTakenOverAgainAndTheOthersStay() async throws {
+        let (c, off, _, shelf) = twoPaired(.code)
+        off.computers = []
+        shelf.invited = ["c_off"]
+        shelf.introduced = .success(code("c_off"))
+        let first = await c.linkReach()
+        XCTAssertEqual(first, .trying, "it is being put right")
+        try await eventually { await c.linkReach() == .up }
+        let hosts = await c.hosts()
+        XCTAssertEqual(hosts.map(\.id), ["a", "b"], "the same entry, with what the person set for it")
+        XCTAssertEqual(hosts.map(\.isActive), [true, false])
+        XCTAssertEqual(shelf.wiped.last, "host:a:", "what was left of the broken one goes")
+        XCTAssertNotNil(shelf.cores["host:b:"])
+        let made = try XCTUnwrap(shelf.cores["host:shared-c_off:"])
+        XCTAssertEqual(made.connectedTo, ["c_off"])
+        // The next start has it so.
+        let next = CoreEngineClient(factory: shelf.factory(codeOf: nil), app: .code)
+        let reach = await next.linkReach()
+        XCTAssertEqual(reach, .up)
+    }
+
+    func testAnEntryStaysAsItWasWhenItCannotBeTakenOver() async throws {
+        let (c, off, _, shelf) = twoPaired(.code)
+        off.conn.linkState = .unpaired; off.conn.reached = .notPaired
+        shelf.invited = ["c_off"]
+        for fails in [LinkError.refused("no"), .offline("nothing answered")] {
+            shelf.introduced = .failure(fails)
+            _ = await c.linkReach()
+            try await eventually { await c.linkReach() == .notPaired }
+            let hosts = await c.hosts()
+            XCTAssertEqual(hosts.map(\.id), ["a", "b"])
+            XCTAssertEqual(off.computers.map(\.id), ["c_off"])
+            XCTAssertFalse(shelf.wiped.contains("host:a:"))
+            try await Task.sleep(for: .milliseconds(350))
+        }
+    }
+
+    /// MOSS Code asks anew also where its entry only gets no answer; MOSS never does: its entry is the person's way in.
+    func testMossNeverMakesItsEntryAnewForSilence() async throws {
+        for (app, asked) in [(MossPhoneKit.PhoneApp.moss, false), (.code, true)] {
+            let (c, off, _, shelf) = twoPaired(app)
+            off.conn.linkState = .down; off.conn.reached = .cantReach
+            shelf.invited = ["c_off"]
+            for _ in 0..<5 {
+                let reach = await c.linkReach()
+                XCTAssertEqual(reach, .cantReach)
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(shelf.wiped.contains("host:shared-c_off:"), asked)
+            XCTAssertEqual(off.computers.map(\.id), ["c_off"])
+        }
+    }
+
+    /// Looking for one that answers, or choosing it: an entry that is sound stays, whatever keeps it from being opened now. One that is gone is paired anew.
+    func testAnEntryIsPairedAnewOnlyWhenItIsGone() async throws {
+        for fails in [LinkError.offline("no network"), .storageNotAvailable("locked"), .timeout("slow")] {
+            for dialled in [false, true] {
+                let (c, off, on, shelf) = twoPaired()
+                off.conn.linkState = .down; off.conn.reached = .cantReach
+                if dialled { on.undialled = fails } else { on.unreadable = fails }
+                shelf.invited = ["c_off", "c_on"]
+                _ = await c.pairedComputer
+                let next = await c.goToOneThatAnswers()
+                XCTAssertNil(next, "it doesn't answer")
+                if !dialled {
+                    do { _ = try await c.selectHost(id: "b"); XCTFail("it can't be opened") } catch {}
+                }
+                XCTAssertFalse(shelf.wiped.contains { $0.hasPrefix("host:shared-") || $0.hasPrefix("host:again-") }, "nothing was asked for anew")
+                XCTAssertFalse(shelf.wiped.contains("host:b:"))
+                XCTAssertEqual(on.computers.map(\.id), ["c_on"])
+            }
+        }
+        let (c, off, on, shelf) = twoPaired()
+        off.conn.linkState = .down; off.conn.reached = .cantReach
+        on.computers = []
+        shelf.invited = ["c_on"]
+        shelf.introduced = .success(LinkComputer(id: "c_on", name: "Delta", app: .moss, pairedAt: 9))
+        _ = await c.pairedComputer
+        let next = await c.goToOneThatAnswers()
+        XCTAssertEqual(next?.id, "b")
+        XCTAssertEqual(shelf.cores["host:shared-c_on:"]?.joins, 1)
+    }
+
+    /// An error that says nothing of the entry in use leaves it as it is too.
+    func testMossKeepsItsEntryWhenItOnlyDoesNotOpen() async throws {
+        for (fails, says) in [(LinkError.offline("no network"), LinkReach.cantOpen(.network)), (.storageNotAvailable("locked"), .cantOpen(.locked)), (.timeout("slow"), .cantReach)] {
+            let (c, off, _, shelf) = twoPaired()
+            off.undialled = fails
+            shelf.invited = ["c_off"]
+            for _ in 0..<3 {
+                let reach = await c.linkReach()
+                XCTAssertEqual(reach, says)
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(shelf.wiped, [])
+            XCTAssertEqual(off.computers.map(\.id), ["c_off"])
+        }
+    }
+
+    /// The pairing was made and the app ended before its list said so: the environment says the earlier key is out, and the entry has the new one.
+    func testAPairingMadeJustBeforeTheAppEndedIsFoundAgain() async throws {
+        let (c, off, _, shelf) = twoPaired(.code)
+        let made = FakeCore(FakeConnection(), computers: [code("c_off")])
+        shelf.cores["host:shared-c_off:"] = made
+        _ = await c.pairedComputer
+        off.conn.push(.up)
+        off.conn.push(.revoked)
+        try await eventually { made.connectedTo == ["c_off"] }
+        let hosts = await c.hosts()
+        XCTAssertEqual(hosts.map(\.id), ["a", "b"])
+        XCTAssertEqual(made.joins, 0)
+    }
+
+    /// One that is out again right after it came in anew goes as ever, whatever introduction is there: nothing is taken over in turns.
+    func testAPairingThatIsOutAgainAtOnceIsNotTakenOverInTurns() async throws {
+        let (_, off, _, shelf) = twoPaired(.code)
+        var factory = shelf.factory(codeOf: nil)
+        factory.againAfter = .seconds(60)
+        let c = CoreEngineClient(factory: factory, app: .code)
+        let made = FakeCore(FakeConnection(), computers: [code("c_off")])
+        shelf.cores["host:shared-c_off:"] = made
+        _ = await c.pairedComputer
+        off.conn.push(.up)
+        off.conn.push(.revoked)
+        try await eventually { made.connectedTo == ["c_off"] }
+        shelf.invited = ["c_off"]
+        shelf.introduced = .success(code("c_off"))
+        made.conn.push(.revoked)
+        try await eventually { await c.hosts().map(\.id) == ["b"] }
+        XCTAssertNil(shelf.cores["host:again-c_off:"])
+    }
+
+    func testAnEnvironmentThatRemovedThePhoneGoesAsEver() async throws {
+        let (c, off, _, shelf) = twoPaired(.code)
+        shelf.invited = ["c_off"]
+        _ = await c.pairedComputer
+        off.conn.push(.up)
+        off.conn.push(.revoked)
+        try await eventually { await c.hosts().map(\.id) == ["b"] }
+    }
+
+    func testChoosingAnEntryThatCannotBeOpenedKeepsTheOneInUse() async throws {
+        let (c, off, on, _) = twoPaired()
+        on.computers = []
+        _ = await c.pairedComputer
+        do { _ = try await c.selectHost(id: "b"); XCTFail("it can't be opened") }
+        catch let e as EntryNotOpened { XCTAssertEqual(e.trouble, .gone) }
+        let hosts = await c.hosts(), reach = await c.linkReach()
+        XCTAssertEqual(hosts.map(\.isActive), [true, false])
+        XCTAssertEqual(reach, .up)
+        XCTAssertEqual(off.conn.disconnected, 0)
+    }
+
+    func testAnIntroductionForTheOtherAppIsLeftForTheKeyItHasThere() async throws {
+        let (c, off, _, _) = twoPaired()
+        off.conn.group = LinkGroup(environments: off.computers, otherApp: "code-key")
+        _ = await c.pairedComputer
+        off.conn.push(.up)
+        try await eventually { off.leftFor == ["c_off code-key"] }
+        // The other app was paired again: the environment tells of it at once, and the next one names its new key.
+        XCTAssertTrue(off.areas.contains("devices"))
+        off.conn.group = LinkGroup(environments: off.computers, otherApp: "code-key-2")
+        off.conn.push(.notification(method: "device_changed", paramsJSON: "{}"))
+        try await eventually { off.leftFor == ["c_off code-key", "c_off code-key-2"] }
+    }
+
+    // MARK: Another environment that answers
+
+    func testTheAppGoesToTheEnvironmentThatAnswers() async throws {
+        let (c, off, on, _) = twoPaired()
+        off.conn.linkState = .down; off.conn.reached = .trying
+        _ = await c.pairedComputer
+        var next = await c.goToOneThatAnswers()
+        XCTAssertNil(next, "it is still being tried")
+        off.conn.reached = .cantReach
+        on.conn.linkState = .down
+        next = await c.goToOneThatAnswers()
+        XCTAssertNil(next, "no other one answers")
+        on.conn.linkState = .up
+        next = await c.goToOneThatAnswers()
+        XCTAssertEqual(next?.id, "b")
+        let hosts = await c.hosts()
+        XCTAssertEqual(hosts.map(\.isActive), [false, true])
+        next = await c.goToOneThatAnswers()
+        XCTAssertNil(next, "the one in use answers")
+    }
+
+    func testTwoEnvironmentsOfOneNameAreToldApart() async throws {
+        let (c, _, on, shelf) = twoPaired()
+        var hosts = await c.hosts()
+        XCTAssertEqual(hosts.map(\.shown), ["Delta", "Delta 2"], "until the development copy has said what it is")
+        on.conn.helloFeatures = ["settings.list", "profile.dev"]
+        _ = try await c.selectHost(id: "b")
+        on.conn.push(.up)
+        try await eventually { await c.hosts().map(\.shown) == ["Delta", "Delta (MOSS Dev)"] }
+        // It keeps that name while it is off.
+        let next = CoreEngineClient(factory: shelf.factory(codeOf: nil), app: .moss)
+        hosts = await next.hosts()
+        XCTAssertEqual(hosts.map(\.shown), ["Delta", "Delta (MOSS Dev)"])
+        XCTAssertEqual(hosts.map(\.name), ["Delta", "Delta"], "what is asked of an engine goes by the name it has there")
+        // Alone, it is its name.
+        _ = await next.removeHost(id: "a")
+        hosts = await next.hosts()
+        XCTAssertEqual(hosts.map(\.shown), ["Delta"])
+    }
+
+    /// The one in use doesn't answer, so its link takes seconds to close, and the page asks all the while how its link does: the link that opens
+    /// is the chosen one's, never one to the environment that was left.
+    func testTheEnvironmentThatIsChosenIsTheOneThatIsDialled() async throws {
+        let (c, off, on, _) = twoPaired()
+        off.conn.linkState = .down
+        off.closesIn = .milliseconds(600)
+        on.conn.botList = [Bot(id: "cedar", name: "Cedar", mainSession: "s_cedar")]
+        _ = await c.pairedComputer
+        XCTAssertEqual(off.connects, 1)
+        let page = Task { while !Task.isCancelled { _ = await c.linkReach(); _ = await c.pairedComputer; try? await Task.sleep(for: .milliseconds(20)) } }
+        let chosen = try await c.selectHost(id: "b")
+        page.cancel(); await page.value
+        XCTAssertEqual(chosen.id, "b")
+        XCTAssertEqual(off.connects, 1, "the environment that was left isn't dialled again")
+        XCTAssertEqual(on.connectedTo, ["c_on"])
+        let reach = await c.linkReach()
+        XCTAssertEqual(reach, .up)
+        let bots = try await c.bots()
+        XCTAssertEqual(bots.map(\.id), ["cedar"])
+    }
+
+    /// The same over and over, with several that ask at once: between any two of its steps the switch may be asked something.
+    func testTheChosenOneIsDialledHoweverOftenThePageAsks() async throws {
+        for round in 0..<40 {
+            let (c, off, on, _) = twoPaired()
+            off.conn.linkState = .down
+            off.closesIn = .milliseconds(round % 5)
+            _ = await c.pairedComputer
+            let pages = (0..<4).map { n in Task { while !Task.isCancelled { if n % 2 == 0 { _ = await c.linkReach() } else { _ = await c.pairedComputer }; await Task.yield() } } }
+            _ = try await c.selectHost(id: "b")
+            for page in pages { page.cancel(); await page.value }
+            XCTAssertEqual(off.connects, 1, "round \(round): the environment that was left isn't dialled again")
+            XCTAssertEqual(on.connectedTo, ["c_on"], "round \(round)")
+            let reach = await c.linkReach()
+            XCTAssertEqual(reach, .up, "round \(round)")
+        }
+    }
+
+    /// A link that was still being opened when the person chose another environment is let go.
+    func testALinkThatOpensLateToTheEnvironmentThatWasLeftIsLetGo() async throws {
+        let (c, off, on, _) = twoPaired()
+        off.opensIn = .milliseconds(200); off.closesIn = .milliseconds(600)
+        let first = Task { await c.start() }
+        try await eventually { off.connects == 1 }
+        _ = try await c.selectHost(id: "b")
+        await first.value
+        XCTAssertEqual(off.conn.disconnected, 1)
+        XCTAssertEqual(on.connectedTo, ["c_on"])
+    }
+
     func testTheCodeOfAnEnvironmentAlreadyPairedReachesItAndPairsNothing() async throws {
         let shelf = Shelf()
         let studio = FakeCore(FakeConnection(), computers: [LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 1)])
@@ -1859,6 +2487,27 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(Array(shelf.cores.keys), [""])
         XCTAssertEqual(studio.kept, [:], "it is the same key: nothing to say")
         XCTAssertEqual(studio.again, 2, "both times as the key it knows")
+    }
+
+    /// The person stops it while the environment is asked: it is told, and nothing of the pairing stays on the phone.
+    func testStoppedWhileTheEnvironmentIsAskedLeavesNothingUnlessItsYesCameFirst() async throws {
+        for yesFirst in [false, true] {
+            let new = FakeCore(FakeConnection(), computers: [], nextPairingComputer: LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 1))
+            new.asks = true
+            nonisolated(unsafe) var wiped = 0
+            let c = CoreEngineClient(factory: CoreFactory(make: { new }, wipeStore: { wiped += 1 }, visible: { $0 }), app: .moss)
+            let proposal = try await c.beginPairing(code: Self.code)
+            let asked = Task { try await c.confirmPairing(proposal) }
+            try await Task.sleep(for: .milliseconds(100))
+            if yesFirst { new.pairing?.yes = true }
+            await c.cancelPairing(proposal)
+            let ended = await asked.result
+            XCTAssertEqual(new.pairing?.rejected, true)
+            let hosts = await c.hosts()
+            XCTAssertEqual(hosts.map(\.name), yesFirst ? ["Studio"] : [])
+            XCTAssertEqual((try? ended.get()) != nil, yesFirst)
+            XCTAssertEqual(wiped, yesFirst ? 0 : 1)
+        }
     }
 
     /// The environment doesn't take the key the phone has: a new one is made, and takes the earlier one's place.
@@ -1930,9 +2579,9 @@ final class ClientTests: XCTestCase {
         let c = CoreEngineClient(factory: shelf.factory(codeOf: "c_b"), app: .moss)
         _ = await c.hosts()
         let added = try await c.confirmPairing(try await c.beginPairing(code: Self.code))
-        XCTAssertEqual(added.name, "Studio 2")
+        XCTAssertEqual(added.shown, "Studio 2")
         let hosts = await c.hosts()
-        XCTAssertEqual(hosts.map(\.name), ["Studio", "Studio 2"])
+        XCTAssertEqual(hosts.map(\.shown), ["Studio", "Studio 2"])
         XCTAssertEqual(shelf.wiped, [], "another environment, whatever its name: nothing of the first goes")
         let first = try await c.selectHost(id: "default")
         XCTAssertEqual(first.name, "Studio")
@@ -2023,7 +2672,7 @@ private actor PushKeys: PhonePushBridge {
     let removed: Count
     init(removed: Count) { self.removed = removed }
     func register(_ link: ConnectionLink, host: String) async {}
-    func presence(_ link: ConnectionLink, front: Bool, off: Bool) async {}
+    func presence(_ link: ConnectionLink, host: String, front: Bool, off: Bool) async {}
     func remove(host: String, last: Bool) async { removed.add() }
 }
 

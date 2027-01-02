@@ -82,6 +82,14 @@
 //     (`ScreenControlClip`); the person's own engine puts it on the clipboard there. A device that only watches is never sent any.
 //   * At most `SCREEN_CLIP_MAX` bytes; through a relay text alone, at most `SCREEN_CLIP_RELAY_MAX`. Its content is never written to a log.
 //
+// ## Whose sound
+//
+// A viewer hears everything the computer plays (the note `sound`), or only one app of it, or whichever app is in front there (the note `hear`). A computer that
+// can do the latter says so once a second with the apps that play something now (`soundFrom` in `ScreenControlStats`), and only to one that says so is `hear`
+// sent: an older computer, or an older engine between the two, skips that line, and then nothing is heard, never everything. The choice is the session's own:
+// two viewers of one screen each hear what they chose, and it ends with the session. An app's helper programs are the app. An app that has ended is silent
+// (`gone`), and is heard again when it is opened again.
+//
 // ## The person's own app watching ANOTHER computer (`screen.remote.*`)
 //
 // The desktop app talks only to its own engine (A). The person at A watches and drives computer B's screen through it:
@@ -104,7 +112,7 @@
 // A downlink that backs up has its deltas dropped until the next keyframe, with B asked for one (an ack with bit 0); the
 // dropped frames are acknowledged to B by the engine so its window moves.
 import { z } from "zod";
-import { AnyPluginId, BotId, ComputerName, Ok, ViewerRelayed, Whose } from "./common";
+import { AnyPluginId, BotId, ComputerName, Ok, SCREEN_BOT_PICTURE_MAX, SessionId, ViewerRelayed, Whose } from "./common";
 import { LinkPath } from "./devices";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
@@ -119,7 +127,7 @@ export const SCREEN_FRAME_EVENT = 5;
 /** A frame of the screen link's frame format that carries one JSON `ScreenInput` (app view to engine). */
 export const SCREEN_FRAME_INPUT = 6;
 /** A frame of the screen link's frame format that carries one Opus packet of what the computer plays: 48 kHz, stereo, 20 ms, stamped by the pictures' clock.
- *  It goes on `screen.stream` between the pictures, is never acknowledged, and comes only to a viewer that asked (`sound` in `ScreenViewerNote`). */
+ *  It goes on `screen.stream` between the pictures, is never acknowledged, and comes only to a viewer that asked (`sound` or `hear` in `ScreenViewerNote`). */
 export const SCREEN_FRAME_SOUND = 7;
 /** The most a `screen.remote.watch` session may wait for its app view's attach. */
 export const SCREEN_REMOTE_ATTACH_MS = 15_000;
@@ -184,7 +192,7 @@ export type ScreenInput = z.infer<typeof ScreenInput>;
 
 export const ScreenClipType = z.enum(["text", "png"]);
 export type ScreenClipType = z.infer<typeof ScreenClipType>;
-const clipPart = { id: z.number().int().min(0).max(2 ** 31), type: ScreenClipType, data: z.string().max(SCREEN_CLIP_PART).regex(/^[A-Za-z0-9+/]*={0,2}$/), last: z.literal(true).optional() };
+const clipPart = { id: z.number().int().min(0).max(2 ** 31), type: ScreenClipType, data: utf16(SCREEN_CLIP_PART).regex(/^[A-Za-z0-9+/]*={0,2}$/), last: z.literal(true).optional() };
 /** One piece of something copied: the pieces of one `id` come in order, the last says so. */
 export type ScreenClipPart = { id: number; type: ScreenClipType; data: string; last?: true | undefined };
 /** What the person pastes, viewer to computer, before the paste keys. */
@@ -197,14 +205,14 @@ export type ScreenControlClip = z.infer<typeof ScreenControlClip>;
 /** One event, computer to viewer, a line of the control stream. */
 export const ScreenControlEvent = z.discriminatedUnion("ev", [
   z.object({ ev: z.literal("cursor"), x: z.number().finite(), y: z.number().finite(), shapeId: utf16(128) }),
-  z.object({ ev: z.literal("cursorShape"), shapeId: utf16(128), /** The picture at the pointer's own size, base64 PNG: one pixel is one point of the display, and the hot spot is in points. */ png: z.string().max(2 * 1024 * 1024), hotspot: z.object({ x: z.number().finite(), y: z.number().finite() }), /** The same picture with `scale` pixels a point, for a sharp display. */ sharp: z.object({ png: z.string().max(2 * 1024 * 1024), scale: z.number().finite().gt(1).max(8) }).optional() }),
+  z.object({ ev: z.literal("cursorShape"), shapeId: utf16(128), /** The picture at the pointer's own size, base64 PNG: one pixel is one point of the display, and the hot spot is in points. */ png: utf16(2 * 1024 * 1024), hotspot: z.object({ x: z.number().finite(), y: z.number().finite() }), /** The same picture with `scale` pixels a point, for a sharp display. */ sharp: z.object({ png: utf16(2 * 1024 * 1024), scale: z.number().finite().gt(1).max(8) }).optional() }),
 ]);
 export type ScreenControlEvent = z.infer<typeof ScreenControlEvent>;
 
 /** One plain line for the person at the viewer, written to the control stream once, when input arrives that the computer can't act on (control needs
  *  Accessibility for MOSS Screen, which that computer hasn't allowed; viewing works without it). Not a `ScreenControlEvent`: no viewer is made to
  *  know it. A viewer that doesn't read it skips the line (the phones' core and the engine's relay both skip a line they don't know). */
-export const ScreenControlNotice = z.object({ ev: z.literal("notice"), text: utf16(256), /** About what he just did (a copy that couldn't be taken): shown for a moment. */ brief: z.literal(true).optional() });
+export const ScreenControlNotice = z.object({ ev: z.literal("notice"), text: utf16(256), /** About what he just did (a copy that couldn't be taken), or that something is over: shown for a moment. A line without it stands until one with `over`, or another that stands, comes. */ brief: z.literal(true).optional(), /** The line that stands is no longer so. */ over: z.literal(true).optional() });
 export type ScreenControlNotice = z.infer<typeof ScreenControlNotice>;
 
 /** Why a viewer gets fewer pictures than the computer would send: `relay` (its link is relayed), `shared` (another viewer's relay made the one
@@ -212,6 +220,12 @@ export type ScreenControlNotice = z.infer<typeof ScreenControlNotice>;
  *  viewer falls behind), `busy` (the encoder can't keep up), `quiet` (the screen itself changes no more often). */
 export const ScreenLimit = z.enum(["relay", "shared", "preview", "encoder", "link", "busy", "quiet"]);
 export type ScreenLimit = z.infer<typeof ScreenLimit>;
+
+/** An app there, as a viewer lists and asks for it: what it is known by on that computer (a Mac: its bundle identifier), and its name for the person. */
+export const ScreenSoundApp = z.object({ app: utf16(256, 1), name: utf16(80, 1) });
+export type ScreenSoundApp = z.infer<typeof ScreenSoundApp>;
+/** The most apps a viewer is told of. */
+export const SCREEN_SOUND_APPS_MAX = 12;
 
 /** How a session runs, computer to viewer, a line of the control stream once a second while pictures are sent. Like the notice it is not a
  *  `ScreenControlEvent`: a viewer or a relaying engine that doesn't know it skips the line. A viewer that gets one may send `ScreenViewerNote`s. */
@@ -231,6 +245,9 @@ export const ScreenControlStats = z.object({
   otherUser: z.literal(true).optional(),
   /** This computer can send what it plays (`SCREEN_FRAME_SOUND`). */
   sound: z.literal(true).optional(),
+  /** This computer can send the sound of one app, or of the one in front (`hear` in `ScreenViewerNote`): the apps that play something now, and `gone` while the
+   *  app this viewer chose isn't open there. */
+  soundFrom: z.object({ apps: z.array(ScreenSoundApp).max(SCREEN_SOUND_APPS_MAX), gone: z.literal(true).optional() }).optional(),
   /** This computer takes a paste and sends what is copied (`ScreenViewerClip`, `ScreenControlClip`). */
   clip: z.literal(true).optional(),
   /** Where the time goes there, the last second's means: from the screen's change to the encoded picture, and from sending a picture to its ack. */
@@ -252,6 +269,9 @@ export const ScreenViewerNote = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("clips") }),
   /** This viewer wants to hear the computer, or no longer. */
   z.object({ kind: z.literal("sound"), on: z.boolean() }),
+  /** This viewer wants to hear that app alone, or without `app` the one in front, whichever it is: in place of what it heard. `sound` ends it, or brings
+   *  everything again. Sent only to a computer that said `soundFrom`. */
+  z.object({ kind: z.literal("hear"), app: utf16(256, 1).optional() }),
   z.object({
     kind: z.literal("report"),
     /** Pictures drawn in a second. */
@@ -307,10 +327,6 @@ export const SCREEN_LINK_METHODS = {
   }),
 } as const;
 
-/** The longest side and the most bytes of a picture `screen.bot` answers with: in base64 it stays well under what a phone's link takes in one frame. */
-export const SCREEN_BOT_PICTURE_SIDE = 1600;
-export const SCREEN_BOT_PICTURE_MAX = 480 * 1024;
-
 /** What a bot does on an environment's screen now, as another of the person's devices shows it before it takes over. */
 export const ScreenBot = z.object({
   bot: BotId,
@@ -329,6 +345,68 @@ export const ScreenBot = z.object({
 });
 export type ScreenBot = z.infer<typeof ScreenBot>;
 
+/** Whose work it is: a bot, or a coding session. Exactly one of the two is named. */
+const Worker = { bot: BotId.optional(), session: SessionId.optional() };
+const oneWorker = (w: { bot?: string; session?: string }): boolean => (w.bot === undefined) !== (w.session === undefined);
+const ONE_WORKER = { message: "name a bot or a session, one of them" };
+
+/** Of the person's devices: how one is named where it has taken a screen over. */
+export const SCREEN_TAKEN_NAME_MAX = 200;
+
+/**
+ * A computer in use: what a bot or a coding session does there now. It is there from the first act until the turn is over, the person stops it, or nothing was
+ * done there for a minute; while one of the person's devices has it, until it is given back. The card in the chat is drawn from it alone.
+ *
+ * The words of the card are the client's: "<who> is using <computer>"; "your computer" for `computer` only in a window of the environment itself (`here`, and
+ * never on a phone); "<who> is using a browser" for `on: "browser"`; with `taken`, "You have control of <computer>" (`mine`) or "Your <by> has control of <computer>".
+ */
+export const ScreenWork = z.object({
+  ...Worker,
+  /** The environment it is on, by its name: often another one than the bot's or the session's own. It is what `screen.work`, `screen.watch`, `screen.take` and
+   *  `screen.giveBack` take as `computer`. */
+  computer: ComputerName,
+  /** That environment is the one asked, or the one that told of it. */
+  here: z.literal(true).optional(),
+  /** `app`: one app's window. `screen`: the whole screen, or a part of it. `browser`: MOSS's built-in browser, a page of its own that isn't on that screen. */
+  on: z.enum(["app", "screen", "browser"]),
+  /** The app, by its name; left out where none is known. */
+  app: utf16(80, 1).optional(),
+  /** What it does, in the words the agent gave its step. */
+  doing: utf16(80, 1).optional(),
+  /** The newest picture's number, which only grows; left out while there is none: the card is its bar alone. */
+  picture: z.number().int().min(1).optional(),
+  /** The agent's own pointer in that picture, as parts of its width and height. */
+  pointer: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional(),
+  /** `browser` alone: the tab, as `browser.stream` and `browser.take` name it with `computer`. A browser is taken over through those, not through `screen.take`. */
+  tab: utf16(128, 1).optional(),
+  /** One of the person's devices has it, and the agent waits. `mine`: the device this is said to. `by`: how that device is called: its kind
+   *  ("iPad", "iPhone", "Android phone", "Mac", "PC"), or its own name where the person has two of a kind; left out where it isn't known. */
+  taken: z.object({ mine: z.literal(true).optional(), by: utf16(SCREEN_TAKEN_NAME_MAX, 1).optional() }).optional(),
+});
+export type ScreenWork = z.infer<typeof ScreenWork>;
+
+const ScreenPicture = z.object({ number: z.number().int().min(1), width: z.number().int().positive(), height: z.number().int().positive(), /** A JPEG, base64. */ data: utf16(Math.ceil(SCREEN_BOT_PICTURE_MAX / 3) * 4) });
+
+export const SCREEN_WORK_METHODS = {
+  screenWorks: defineMethod({
+    name: "screen.works", owner: "L", roles: ["app", "remote"], noSessions: true, userOnly: true,
+    chat: NOT_A_SETTING.looking,
+    params: z.object({}),
+    /** Everything the environment asked knows of, its own and what the person's other environments told it. The newest use first. One bot or session may be at work on
+     *  two environments at once: show the one that is shown until it ends, then the next. An environment whose MOSS is older tells of nothing. */
+    result: z.object({ list: z.array(ScreenWork).max(256) }),
+    doc: "Every bot and coding session that uses a computer now, on any of the person's environments. Without the pictures.",
+  }),
+  screenWork: defineMethod({
+    name: "screen.work", owner: "L", roles: ["app", "remote", "peer"], noSessions: true, userOnly: true,
+    chat: NOT_A_SETTING.looking,
+    params: z.object({ ...Worker, /** The number of the picture the caller has: the same one isn't sent again. */ after: z.number().int().min(0).optional(), ...Whose }).refine(oneWorker, ONE_WORKER),
+    /** `now` null: it uses nothing on that environment now. */
+    result: z.object({ now: ScreenWork.nullable(), image: ScreenPicture.optional() }),
+    doc: "What a bot or a coding session does on this environment, or on another one (`computer`), with the newest picture it took itself. Nothing is captured for this call.",
+  }),
+} as const;
+
 export const SCREEN_BOT_METHODS = {
   screenBot: defineMethod({
     name: "screen.bot", owner: "L", roles: ["app", "remote", "peer"], noSessions: true, userOnly: true,
@@ -337,21 +415,21 @@ export const SCREEN_BOT_METHODS = {
     result: z.object({
       /** Null: the bot uses nothing on that environment's screen now. */
       now: ScreenBot.nullable(),
-      image: z.object({ number: z.number().int().min(1), width: z.number().int().positive(), height: z.number().int().positive(), /** A JPEG, base64. */ data: z.string().max(Math.ceil(SCREEN_BOT_PICTURE_MAX / 3) * 4) }).optional(),
+      image: ScreenPicture.optional(),
     }),
     doc: "What a bot does on the screen of this environment, or of another one (`computer`), with the newest picture it took itself. Nothing is captured for this call.",
   }),
   screenTake: defineMethod({
     /** `stream` is the caller's own `screen.watch`. While it holds the screen the bot's acts there are refused; the hold ends with `screen.giveBack` or a moment
      *  after the watch ended, unless the same device took over again by then (another display). */
-    name: "screen.take", owner: "L", roles: ["remote", "peer"], noSessions: true,
-    params: z.object({ bot: BotId, stream: utf16(128, 1), ...Whose }), result: Ok,
-    doc: "The person takes the screen over from a bot, through the screen they are watching: the bot stops there and is told.",
+    name: "screen.take", owner: "L", roles: ["app", "remote", "peer"], noSessions: true,
+    params: z.object({ ...Worker, stream: utf16(128, 1), ...Whose }).refine(oneWorker, ONE_WORKER), result: Ok,
+    doc: "The person takes the screen over from a bot or a coding session, through the screen they are watching: it stops there and is told.",
   }),
   screenGiveBack: defineMethod({
-    name: "screen.giveBack", owner: "L", roles: ["remote", "peer"], noSessions: true,
-    params: z.object({ bot: BotId, ...Whose }), result: Ok,
-    doc: "Gives the screen back to the bot it was taken from, which goes on.",
+    name: "screen.giveBack", owner: "L", roles: ["app", "remote", "peer"], noSessions: true,
+    params: z.object({ ...Worker, ...Whose }).refine(oneWorker, ONE_WORKER), result: Ok,
+    doc: "Gives the screen back to the bot or the coding session it was taken from, which goes on.",
   }),
 } as const;
 
@@ -405,6 +483,8 @@ export const SCREEN_REMOTE_METHODS = {
       /** Left out: the only one. A computer with none or several is not watched then, and the answer is what it said of them, so the
        *  person's one press on a computer is enough for one display and costs nothing for several. */
       display: ScreenDisplayId.optional(),
+      /** With none named: of several the main one is watched, for a screen that is taken over by one press. */
+      main: z.literal(true).optional(),
       preview: z.literal(true).optional(),
       maxKbps: z.number().int().min(50).max(50_000).optional(),
       window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
@@ -418,6 +498,8 @@ export const SCREEN_REMOTE_METHODS = {
       viewer: utf16(128, 1),
       /** This engine's own id for the session: what the app's view attaches its streams to, and stops. */
       session: RemoteSession,
+      /** The other computer's own id for it, which `screen.take` takes (with `computer`) for the bot or the session whose screen it is. */
+      stream: utf16(128, 1).optional(),
       computer: RemoteComputer,
       display: ScreenDisplayId,
       window: z.number().int().min(1).max(SCREEN_WINDOW_MAX),
@@ -465,7 +547,7 @@ export const STREAM_DOOR_METHODS = {
   streamWrite: defineMethod({
     name: "stream.write", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.programs,
-    params: z.object({ stream: StreamId, data: z.string().max(STREAM_WRITE_B64_MAX) }), result: Ok,
+    params: z.object({ stream: StreamId, data: utf16(STREAM_WRITE_B64_MAX) }), result: Ok,
     doc: "One piece of a stream the window writes (base64, at most 32 KiB); answered when the engine has room.",
   }),
   streamAck: defineMethod({
@@ -493,7 +575,16 @@ export const ScreenEndedEvent = coreEvent("screen_ended", { stream: utf16(128, 1
 /** What a bot does on this environment's screen changed; `now` null: it is done there. The picture itself is asked for (`screen.bot`). */
 export const ScreenBotChangedEvent = coreEvent("screen_bot_changed", { bot: BotId, now: ScreenBot.nullable() });
 
+/** A computer in use changed (`ScreenWork`), on the environment that says so or on another one it is linked to; `now` null: it is over there. */
+export const ScreenWorkChangedEvent = coreEvent("screen_work_changed", { ...Worker, computer: ComputerName, now: ScreenWork.nullable() });
+
 export const SCREEN_EVENTS = {
+  screenWorkChanged: defineEvent({
+    /** `taken.mine` is said to each connection for itself. `screen_bot_changed` goes on beside it, for clients that know only that one. */
+    type: "screen_work_changed", owner: "L", roles: ["app", "remote", "layer"], capability: "screen.remote", schema: ScreenWorkChangedEvent, transient: true,
+    fixture: { type: "screen_work_changed", ts: 1781270000000, session: "s_alpha", computer: "Studio", now: { session: "s_alpha", computer: "Studio", on: "app", app: "Notes", doing: "Write the packing list", picture: 3, taken: { by: "iPad" } } },
+    doc: "What a bot or a coding session does on one of the person's environments changed, it has a new picture, or it is over.",
+  }),
   screenBotChanged: defineEvent({
     type: "screen_bot_changed", owner: "L", roles: ["app", "remote"], schema: ScreenBotChangedEvent, transient: true,
     fixture: { type: "screen_bot_changed", ts: 1781270000000, bot: "alpha", now: { bot: "alpha", on: "app", app: "Notes", doing: "Write the packing list", picture: 3, pointer: { x: 0.4, y: 0.25 } } },
@@ -508,5 +599,5 @@ export const SCREEN_EVENTS = {
   }),
 } as const;
 
-/** The area's methods: the three another device calls on this computer, the three about a bot at work there, the three the app calls on its own engine to watch another computer, the two it calls for the grants, and the stream doors. */
-export const SCREEN_METHODS = { ...SCREEN_LINK_METHODS, ...SCREEN_BOT_METHODS, ...SCREEN_REMOTE_METHODS, ...SCREEN_PERMISSION_METHODS, ...STREAM_DOOR_METHODS } as const;
+/** The area's methods: the three another device calls on this computer, the five about a bot or a session at work there, the three the app calls on its own engine to watch another computer, the two it calls for the grants, and the stream doors. */
+export const SCREEN_METHODS = { ...SCREEN_LINK_METHODS, ...SCREEN_BOT_METHODS, ...SCREEN_WORK_METHODS, ...SCREEN_REMOTE_METHODS, ...SCREEN_PERMISSION_METHODS, ...STREAM_DOOR_METHODS } as const;

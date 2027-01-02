@@ -69,8 +69,8 @@ describe("the banner's words: who and what happened, never what was said", () =>
     const long = "word ".repeat(200);
     const words = noticeWords(update("notification", { unseen: 1, notification: { title: "  Build\n  finished ", body: long }, sender: plugin("ci", "CI") }), undefined);
     expect(words.title).toBe("Plugin “CI”: Build finished");
-    expect(words.body!.length).toBe(400);
-    expect(words.body!.endsWith("…")).toBe(true);
+    expect(words.body!.length).toBe(399);
+    expect(words.body).toBe(long.slice(0, 400).trimEnd());
   });
 
   test("one banner per bot and kind; each plugin notification its own", () => {
@@ -134,6 +134,21 @@ describe("DesktopNotifier", () => {
     await n.clear();
     await n.clear();
     expect(closed).toHaveLength(3);
+  });
+
+  test("the user caught up with one bot: its banners go, the other bots' and a plugin's stay", async () => {
+    const { desktop, closed } = fakeDesktop();
+    const n = new DesktopNotifier({ desktop });
+    await n.notify(update("message", { bot: "alpha" }));
+    await n.notify(update("card", { bot: "alpha" }));
+    await n.notify(update("card", { bot: "luna" }));
+    await n.notify(update("notification", { notification: { title: "Rain" }, sender: plugin("weather", "Weather") }));
+    await n.clear({ session: "s_1" });
+    expect(closed).toEqual([]);
+    await n.clear({ bot: "alpha" });
+    expect(closed.sort()).toEqual(["card:alpha", "message:alpha"]);
+    await n.clear({ bot: "luna" });
+    expect(closed.at(-1)).toBe("card:luna");
   });
 
   test("an update older than one already shown is dropped", async () => {

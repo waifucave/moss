@@ -37,6 +37,17 @@ test("sent documents and photos carry their own Library ids, even without thumbn
   ]);
 });
 
+test("long reports and notes keep their bounds and say what is shown", () => {
+  const text = "🌱".repeat(50_000);
+  for (const [type, bound] of [["agent_finished", 20_000], ["plugin_message", 20_000], ["note", 2_200], ["agent_error", 500]] as const) {
+    const shown = messageOf(ev(type, 50_000, { text, message: text }))!.text;
+    expect(shown.length).toBeLessThanOrEqual(bound);
+    expect(shown.endsWith("Only the beginning is shown.")).toBe(true);
+    expect(shown).toBe(shown.toWellFormed());
+  }
+  expect(messageOf(ev("agent_message", 1, { text: text.slice(0, 20_000) }))!.text).toBe(text.slice(0, 20_000));
+});
+
 describe("the mark on each message event", () => {
   for (const k of KINDS) {
     test(`${k.type}: queued reads queued, with its seq; other dispositions and none read nothing`, () => {
@@ -99,6 +110,15 @@ describe("what later events say", () => {
       expect(taken[0]).not.toHaveProperty("delivery");
     });
   }
+
+  test("a start that says its request is told apart clears the mark all the same, and the word that it went out changes nothing here", () => {
+    const log = new DeliveryLog();
+    shown(log, KINDS[0]!, 2);
+    const started = log.change(ev("turn_started", 3, { messages: [2], tellsSent: true }));
+    expect(started).toHaveLength(1);
+    expect(started[0]).not.toHaveProperty("delivery");
+    expect(log.change(ev("message_delivery", 4, { messages: [2], state: "taken" }))).toEqual([]);
+  });
 
   test("not delivered carries the reason; waiting puts the mark back; a turn naming others changes nothing", () => {
     const log = new DeliveryLog();

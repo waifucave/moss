@@ -1,6 +1,6 @@
 ---
 title: What MOSS is
-description: Two apps on one engine. MOSS is where you talk to your bots; MOSS Code is where you run coding agents. This page says how they fit together, and what the first release holds.
+description: Two apps on one engine. MOSS is where you talk to your bots; MOSS Code is where you run coding agents. This page says how they fit together, and what they run on.
 ---
 
 MOSS is a desktop app where you talk to AI bots that do things for you on your computer. Its second app, MOSS Code, runs the coding agents you already use. Both run on macOS, Windows and Linux, on your own model accounts.
@@ -51,20 +51,18 @@ MOSS keeps your conversations, memory, settings and logs in `~/.moss`, on your e
 - **Your model provider** gets what you write and what a bot reads to answer you: files, pages, command output, pictures you attach. It goes with your own key or sign-in. A few background jobs use the same provider, such as titles and a safety check before commands.
 - **Your voice provider**, once you set a voice up with your own key, gets the replies to speak and what you say while you hold the talk button.
 - **Web searches go to Exa**, a search company, and this is on from the start, with no account or key. Exa gets the words searched for and your IP address. To stop it, switch off the *Web search and fetch* plugin in **Settings**, **Plugins**, or with `moss plugin disable moss/web` in a terminal. Pages a bot reads are fetched straight from your environment.
-- **Updates** come from MOSS releases on GitHub. Both apps check when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. This can't be turned off. GitHub sees your IP address and the version you have.
+- **Updates** come from MOSS releases on GitHub. Both apps check when they start and every 4 hours and download a new version on their own. It installs when MOSS has nothing running; MOSS Code also waits until you press **Relaunch to update** or leave the environment idle for 30 minutes. This can't be turned off. GitHub sees your IP address and the version you have. Apps installed from a `.deb` or `.rpm` don't check: they update [with your package manager](/docs/install/#updates).
 - **Paired devices** find each other through a small WaifuCave service, learn their own network address from Cloudflare's and Google's public STUN servers, use n0's address lookup, and, when they can't connect directly, talk through a relay: n0's public relays, unless you choose your own. What passes between your devices is encrypted end to end; a relay still sees their IP addresses, which are online, and how much they send. While devices are linked they also ask Cloudflare's and Google's public time servers for the time.
-- **Webhook routines**, a routine that starts when a service calls its webhook, get that call through a WaifuCave forwarder, which seals it for your environments on arrival and holds it at most 7 days.
+- **Webhook routines**, a routine that starts when a service calls its webhook, get that call through a WaifuCave forwarder, which seals it for your environments on arrival and holds it at most 7 days. The forwarder isn't running yet.
 - **Downloads you OK on a card** come from where the card says: Claude Code's and Codex's adapters from npm, a plugin from the address you gave it. A plugin can then reach what its card said it may.
 
-MOSS sends no telemetry unless you enable tool counts, failure reports or startup times in Settings. Each is off by default. You don't need an account: your devices pair with a code. [What leaves your environment](/docs/privacy/) has each of these in full.
+MOSS sends no telemetry unless you enable tool counts, failure reports, startup times or model speeds in Settings. Each is off by default. You don't need an account: your devices pair with a code. [What leaves your environment](/docs/privacy/) has each of these in full.
 
 ## Plugins
 
 Almost everything outside the engine is a plugin: model providers, tools, voices, coding agents, routine triggers, and the parts of MOSS Code's window. A plugin is a folder of files. Nothing new runs until you say OK on a card that says what it may do. [Write your first plugin](/docs/first-plugin/) shows one from the inside.
 
-## What the first release holds
-
-The first release brings both apps to macOS, Windows and Linux at the same time:
+## What they run on
 
 | System | Version | Chips |
 | :- | :- | :- |
@@ -72,11 +70,8 @@ The first release brings both apps to macOS, Windows and Linux at the same time:
 | Windows | 11 | x64 |
 | Linux | Ubuntu 26.04 LTS, current Fedora | x64 and arm64 |
 
-It includes pairing your environments so a bot can work on any of them.
+You can pair your environments, so a bot can work on any of them. The [phone apps](/docs/phones/), for iPhone, iPad and Android, are still being built.
+
+Each conversation is you and one bot. Several bots can't be in one conversation; they work together by messaging each other.
 
 MOSS is for people 13 and older.
-
-**Not in the first release:**
-
-- **Bots together in one conversation.** Each conversation is you and one bot; bots work together by messaging each other.
-- **The [phone apps](/docs/phones/).** MOSS and MOSS Code for iPhone and Android are still being built. Their pages here describe them as they are today.

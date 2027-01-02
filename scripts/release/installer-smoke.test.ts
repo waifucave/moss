@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hostedRunnerRefusal, isInside, keptOnPurpose, ours, parseStatus, processSummary, taskCommand } from "./installer-smoke-win";
+import { hostedRunnerRefusal, isInside, keptOnPurpose, ours, parseStatus, processSummary, taskCommand, UPDATER_FOLDERS } from "./installer-smoke-win";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (f: string): string => readFileSync(join(root, f), "utf8");
@@ -86,7 +86,8 @@ describe("the installer smoke scripts (scripts/release/installer-smoke-*.{ts,sh}
     const env = { profile: "C:\\Users\\r", appData: "C:\\Users\\r\\AppData\\Roaming", local: "C:\\Users\\r\\AppData\\Local" };
     expect(keptOnPurpose("C:\\Users\\r\\.moss", env)).toBe(true);
     expect(keptOnPurpose("C:\\Users\\r\\AppData\\Roaming\\MOSS", env)).toBe(true);
-    expect(keptOnPurpose("C:\\Users\\r\\AppData\\Local\\@waifucavemoss-desktop-updater", env)).toBe(true);
+    expect(keptOnPurpose("C:\\Users\\r\\AppData\\Local\\MOSS", env)).toBe(true);
+    for (const f of UPDATER_FOLDERS) expect(keptOnPurpose(`C:\\Users\\r\\AppData\\Local\\${f}`, env)).toBe(false);
     expect(keptOnPurpose("C:\\Users\\r\\AppData\\Local\\Programs\\@waifucavemoss-moss", env)).toBe(false);
     expect(keptOnPurpose("C:\\Users\\r\\Desktop\\MOSS.lnk", env)).toBe(false);
   });
@@ -118,11 +119,18 @@ describe("the installer smoke workflow (.github/workflows/installer-smoke.yml)",
   test("a Windows, an Ubuntu deb and a Fedora rpm job, each after the build, each still run when only the other OS's build failed", () => {
     for (const j of ["windows", "deb", "rpm"]) {
       expect(wf.jobs[j].needs).toBe("build");
-      expect(wf.jobs[j].if).toBe("${{ !cancelled() }}");
+      expect(wf.jobs[j].if).toBe("${{ !cancelled() && inputs.only != 'sandbox' }}");
     }
     expect(wf.jobs.windows["runs-on"]).toBe("windows-latest");
     expect(wf.jobs.deb["runs-on"]).toBe("ubuntu-24.04");
     expect(text).toContain("fedora:42");
+  });
+
+  test("the sandbox's setup and the last app's uninstall have a job of their own, which runs in every run, alone too", () => {
+    expect(wf.on.workflow_dispatch.inputs.only.default).toBe("all");
+    const job = wf.jobs["windows-sandbox"];
+    expect([job.needs, job.if, job["runs-on"]]).toEqual(["build", "${{ !cancelled() }}", "windows-latest"]);
+    expect(job.steps.at(-1).run).toContain("scripts/ci/windows-fence/last-app.ps1");
   });
 
   test("the Fedora container is handed the two variables the script's hosted-runner check reads", () => {

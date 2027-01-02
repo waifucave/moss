@@ -11,6 +11,7 @@
 //   waits for the person however long, as in a turn they started (`codingRoutineRun`, approvals' rule 6); no other run starts meanwhile, and
 //   the times that pass are counted on it. It is written down as it begins, so one that MOSS's own restart cut off still ends in the list. Its agent rests afterwards; a message goes on from there.
 // * **Which session a run works in** is `#sessionFor`'s alone: a new one each time, told how the last run went.
+import { missing } from "../sessions/missing";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -39,7 +40,7 @@ export interface CodeRoutinesOptions {
   home: string;
   self(): string;
   clock: Clock;
-  host: Pick<DurableSessionHost, "get" | "history" | "length" | "subscribe" | "watch" | "stop">;
+  host: Pick<DurableSessionHost, "get" | "history" | "length" | "subscribe" | "watch" | "stop"> & Partial<Pick<DurableSessionHost, "unsure" | "onReturned">>;
   manager: Pick<AgentManager, "start" | "startRoot">;
   /** Whether a person starts sessions with this agent here. */
   startable?(backend: string): boolean;
@@ -91,7 +92,7 @@ export class CodeRoutines {
       else this.#other.set(id, raw);
     }
     this.#engine = new RoutineEngine({
-      home: o.home, computer: o.self(), clock: o.clock, computerLevel: () => o.level(), places: { files: this.#folder, state: this.#kept }, refuse,
+      home: o.home, computer: o.self(), clock: o.clock, computerLevel: () => o.level(), coding: true, places: { files: this.#folder, state: this.#kept }, refuse,
       bots: { has: (id) => id === OWNER, runSideThread: (_owner, run) => this.#run(run.routine, run.name, run.onSession) },
       webhooksAvailable: () => false, passed: () => this.#changed(),
       ...(o.userTimeZone === undefined ? {} : { userTimeZone: () => o.userTimeZone!() }),
@@ -115,6 +116,8 @@ export class CodeRoutines {
     await this.#engine.start();
   }
 
+  async zoneChanged(): Promise<void> { await this.#engine.rescan(); }
+
   close(): void {
     this.#closed = true;
     if (this.#due !== undefined) clearTimeout(this.#due);
@@ -137,7 +140,7 @@ export class CodeRoutines {
   async stop(computer: string, id: string): Promise<void> { this.#here(computer); await this.#stop(id); }
 
   async openRun(computer: string, session: string): Promise<void> {
-    if (this.o.host.get(session) === undefined && (this.#isHere(computer) || this.o.open === undefined)) throw new ContractError("not_found", "That session isn't there any more.");
+    if (this.o.host.get(session) === undefined && (this.#isHere(computer) || this.o.open === undefined)) throw missing(this.o.host, session, "That session isn't there any more.");
     await this.o.open?.(computer, session);
   }
 
@@ -270,7 +273,8 @@ export class CodeRoutines {
     const { host } = this.o;
     const over = (): TurnEnd | undefined => {
       const v = host.get(session);
-      if (v === undefined) return { reason: "stopped" };
+      // (One that can't be read now goes on being this run's: its end is read once it can be.)
+      if (v === undefined) return host.unsure?.(session) === true ? undefined : { reason: "stopped" };
       const motion = sessionMotion(v);
       if (motion === "running" || motion === "waiting" || (motion !== "ended" && (v.needsYou?.cards ?? 0) + (v.needsYou?.questions ?? 0) > 0)) return undefined;
       const end = host.history(session, { afterSeq: Math.max(after, host.length(session) - 200) }).findLast((r) => r.type === "turn_ended")?.end;
@@ -283,6 +287,7 @@ export class CodeRoutines {
       const look = () => { const e = over(); if (e === undefined) return; for (const off of offs.splice(0)) off(); resolve(e); };
       offs.push(host.watch((v) => { if (v.id === session) queueMicrotask(look); }));
       if (host.get(session) !== undefined) offs.push(host.subscribe(session, (r) => { if (r.type === "turn_ended") queueMicrotask(look); }));
+      if (host.onReturned !== undefined) offs.push(host.onReturned(() => queueMicrotask(look)));
       look();
     });
     const passed = this.#engine.passedOver(id), { [id]: _over, ...rest } = this.#going;

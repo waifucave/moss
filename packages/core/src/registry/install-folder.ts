@@ -12,13 +12,14 @@
 // * The id is the manifest's `id`, else the source folder's name, and the folder is named by it. An id that's already
 //   installed here is refused (removing it first is the user's own act), and so is one from MOSS's bundled plugins.
 import { homesOf } from "./outside-homes";
-import { chmodSync, closeSync, constants, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { randomBytes } from "node:crypto";
 import { MANIFEST_FILE, parseJsonc } from "@waifucave/moss-plugin-sdk";
 import { manifestPathIn } from "../old-names";
 import { TopPluginId, type PluginProvenance } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
+import { writeFileInPiecesSync } from "../file-pieces";
 import { markExecutable } from "./exec-mark";
 import { treeEntries, TreeProblem } from "./tree";
 import { validatePluginFolder } from "./validate";
@@ -141,7 +142,10 @@ export function copyTreeInto(root: string, dest: string, budget = INSTALL_MAX_BY
   try {
     entries = treeEntries(root, { allowHardLinks: true, maxFiles: INSTALL_MAX_FILES, maxBytes: budget });
   } catch (e) {
-    throw new ContractError("invalid", e instanceof TreeProblem ? e.message : `the folder can't be read: ${(e as Error).message}`);
+    if (e instanceof TreeProblem) throw new ContractError("invalid", e.message);
+    const { code, message } = e as Error & { code?: unknown };
+    // The person reads what the file system said; a tool says the sentence without it.
+    throw new ContractError("invalid", `the folder can't be read: ${message}`, { said: `the folder can't be read${typeof code === "string" ? ` (${code})` : ""}` });
   }
   let bytes = 0;
   for (const e of entries) {
@@ -153,7 +157,7 @@ export function copyTreeInto(root: string, dest: string, budget = INSTALL_MAX_BY
     bytes += data.length;
     const to = join(dest, ...e.path.split("/"));
     mkdirSync(dirname(to), { recursive: true });
-    writeFileSync(to, data, { flag: "wx" });
+    writeFileInPiecesSync(to, data, { flag: "wx" });
     chmodSync(to, e.executable ? 0o755 : 0o644);
     if (e.executable) markExecutable(to);
   }

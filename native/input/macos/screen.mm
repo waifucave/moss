@@ -1,5 +1,5 @@
 // MOSS's screen add-on for macOS (native/input, lane E): what Electron's `screen` doesn't say about each display,
-// for the island's place beside the camera housing (spec §5.5, lane G's ask): the safe area's top inset and the two
+// for a surface's place beside the camera housing (spec §5.5, lane G's ask): the safe area's top inset and the two
 // auxiliary areas either side of the housing (NSScreen, macOS 12 and later). And (lane RT, R12) the on-screen windows
 // above one of ours, from the OS's own window list, for the overlap check of a sealed press: each one's bounds, layer,
 // alpha, window number and owning process id, never a title or an owner's name (those are what the Screen Recording permission guards;
@@ -89,17 +89,11 @@ static double numberOf(CFDictionaryRef d, CFStringRef key, double otherwise) {
 // windowsAbove(windowId): the on-screen windows above the window with that CGWindowID (front first), desktop elements left
 // out, each { x, y, width, height, layer, alpha, pid, id } in global points (`id` its CGWindowID) (origin at the top left of the main display, as
 // Electron's screen coordinates). Nothing else of a window is read. An unknown id, or a list the OS won't give, is [].
-static napi_value WindowsAbove(napi_env env, napi_callback_info info) {
+static napi_value ListWindows(napi_env env, CGWindowListOption which, CGWindowID of) {
   @autoreleasepool {
-    size_t argc = 1;
-    napi_value argv[1] = {nullptr};
-    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
-    double idv = 0;
-    if (argc < 1 || napi_get_value_double(env, argv[0], &idv) != 0 || !(idv > 0)) idv = 0;
     napi_value list = nullptr;
     napi_create_array_with_length(env, 0, &list);
-    if (idv <= 0) return list;
-    CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenAboveWindow | kCGWindowListExcludeDesktopElements, (CGWindowID)idv);
+    CFArrayRef windows = CGWindowListCopyWindowInfo(which | kCGWindowListExcludeDesktopElements, of);
     if (windows == nullptr) return list;
     uint32_t i = 0;
     for (CFIndex k = 0; k < CFArrayGetCount(windows); k++) {
@@ -122,6 +116,25 @@ static napi_value WindowsAbove(napi_env env, napi_callback_info info) {
     CFRelease(windows);
     return list;
   }
+}
+
+static napi_value WindowsAbove(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1] = {nullptr};
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  double idv = 0;
+  if (argc < 1 || napi_get_value_double(env, argv[0], &idv) != 0 || !(idv > 0)) {
+    napi_value none = nullptr;
+    napi_create_array_with_length(env, 0, &none);
+    return none;
+  }
+  return ListWindows(env, kCGWindowListOptionOnScreenAboveWindow, (CGWindowID)idv);
+}
+
+// windowsOnScreen(): every window on the screen now, front first, as windowsAbove gives them: whether an app fills a display,
+// for a surface that stays off another app's full screen.
+static napi_value WindowsOnScreen(napi_env env, napi_callback_info) {
+  return ListWindows(env, kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
 }
 
 // bundleOf(pid): the bundle identifier of the running app with that pid, or undefined (no such app, or no bundle).
@@ -151,6 +164,9 @@ extern "C" __attribute__((visibility("default"))) napi_value napi_register_modul
   napi_value above = nullptr;
   napi_create_function(env, "windowsAbove", 12, WindowsAbove, nullptr, &above);
   napi_set_named_property(env, exports, "windowsAbove", above);
+  napi_value all = nullptr;
+  napi_create_function(env, "windowsOnScreen", 15, WindowsOnScreen, nullptr, &all);
+  napi_set_named_property(env, exports, "windowsOnScreen", all);
   napi_value bundle = nullptr;
   napi_create_function(env, "bundleOf", 8, BundleOf, nullptr, &bundle);
   napi_set_named_property(env, exports, "bundleOf", bundle);

@@ -1,6 +1,6 @@
 // When a document says that it has drawn all it shows first (`useDrawing`): once, and only when no spot, no plugin's frame and no part of it waits any more.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, jest, test } from "bun:test";
 import type { LayerBridge, LayerMessage, SpotView } from "@waifucave/moss-plugin-sdk/ui/bridge";
 
 GlobalRegistrator.register({ settings: { navigation: { disableChildFrameNavigation: true } } });
@@ -12,6 +12,11 @@ afterAll(async () => {
   cleanup();
   await GlobalRegistrator.unregister();
 });
+
+// The rows run on a clock of their own, so none waits for real time: a row that outlives its limit leaves React's `act` open, and then nothing is drawn any
+// more in any row after it, in this file and in those that follow in the process.
+beforeEach(() => { jest.useFakeTimers(); });
+afterEach(() => { jest.useRealTimers(); });
 
 test("a document says it has drawn once its spots are answered, a plugin's frame has its size and its parts have read what they show, and says it once", async () => {
   const context = { os: "macos" as const, material: "vibrancy" as const, safeMode: false, window: { narrow: false } };
@@ -29,7 +34,7 @@ test("a document says it has drawn once its spots are answered, a plugin's frame
   ui.configureLayer({ bridge, modules: { p: { Page } }, sleepAfterMs: 60_000 });
   render(h(ui.LayerRoot, { info: { mount: "m1", pluginId: "p", entryId: "page", component: "Page", spot: "app.root", props: {}, tokens: {}, context, css: [] } }));
   /** Twice: what the first changes is drawn as it ends, and the word comes a moment after. */
-  const pass = async (fn: () => void = () => undefined) => { for (const f of [fn, () => undefined]) await act(async () => { f(); await new Promise((r) => setTimeout(r, 400)); }); };
+  const pass = async (fn: () => void = () => undefined) => { for (const f of [fn, () => undefined]) await act(async () => { f(); jest.advanceTimersByTime(400); }); };
   await pass();
   expect(drawn).toBe(0);
   await pass(() => read(true));
@@ -53,7 +58,7 @@ async function unseen(run: (after: (ms: number, waits?: boolean) => Promise<void
     const Page = () => { const [on, set] = useState(false); waits = set; ui.useDrawing(on); return h("p", null, "page"); };
     ui.configureLayer({ bridge, modules: { p: { Page } }, sleepAfterMs: 60_000 });
     render(h(ui.LayerRoot, { info: { mount: "between", pluginId: "p", entryId: "page", component: "Page", spot: "app.root", props: {}, tokens: {}, context: { os: "macos", material: "vibrancy", safeMode: false, window: { narrow: false } }, css: [] } }));
-    await run(async (ms, on) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); if (on !== undefined) waits(on); }); }, () => drawn);
+    await run(async (ms, on) => { await act(async () => { jest.advanceTimersByTime(ms); if (on !== undefined) waits(on); }); }, () => drawn);
   } finally { Object.assign(globalThis, { requestAnimationFrame: frames }); }
 }
 
@@ -94,7 +99,7 @@ test("a layer set up after another in the same process says its own word: what t
     ui.configureLayer({ bridge, modules: { p: { Page } }, sleepAfterMs: 60_000 });
     render(h(ui.LayerRoot, { info: { mount: name, pluginId: "p", entryId: "page", component: "Page", spot: "app.root", props: {}, tokens: {}, context: { os: "macos", material: "vibrancy", safeMode: false, window: { narrow: false } }, css: [] } }));
   };
-  const said = async (n: number) => { for (const end = Date.now() + 10_000; words.length < n && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20)); };
+  const said = async (n: number) => { for (const end = Date.now() + 10_000; words.length < n && Date.now() < end; ) await act(async () => { jest.advanceTimersByTime(20); }); };
   layer("first");
   await said(1);
   layer("waits");

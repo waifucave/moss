@@ -224,8 +224,8 @@ describe("the panel's states", () => {
     const f = fakes({ tool: { kind: "mac-only" }, devices: [] }, STREAMING);
     mount(f);
     await flush();
-    expect(status()?.textContent).toBe("Device preview works on a Mac with Xcode's iOS Simulator; it is not available on this computer.");
-    expect(status()?.textContent).not.toMatch(/RpcCallError|not for this computer|baguette/);
+    expect(status()?.textContent).toBe("Device preview works on a Mac with Xcode's iOS Simulator; it is not available on this environment.");
+    expect(status()?.textContent).not.toMatch(/RpcCallError|not for this (?:computer|environment)|baguette/);
     expect(document.querySelector("button")).toBeNull();
   });
 

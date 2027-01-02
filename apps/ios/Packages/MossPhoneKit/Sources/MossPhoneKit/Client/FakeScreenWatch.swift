@@ -51,8 +51,11 @@ public enum FakeScreenSamples {
 
     public static var cursorEvents: [ScreenCursorEvent] { cursorEvents(relayed: false) }
     public static func cursorEvents(relayed: Bool) -> [ScreenCursorEvent] {
-        [.shape(id: "arrow", png: arrowPNG, hotspot: .zero), .cursor(x: 720, y: 450, shapeId: "arrow"), .session(ScreenSession(sound: true, clip: true, path: relayed ? .relay : .direct))]
+        [.shape(id: "arrow", png: arrowPNG, hotspot: .zero), .cursor(x: 720, y: 450, shapeId: "arrow"), .session(ScreenSession(sound: true, clip: true, path: relayed ? .relay : .direct, soundFrom: ScreenSoundOffer(apps: playing)))]
     }
+
+    /// What plays something there.
+    public static let playing = [SoundingApp(id: "com.example.browser", name: "Browser"), SoundingApp(id: "com.example.music", name: "Music"), SoundingApp(id: "com.example.calls", name: "Video calls with a long name")]
 
     public static let away = ["After a restart someone has to sign in there first.", "It sleeps when its lid is closed, and can't be reached then.",
                               "About once a month macOS asks there whether to keep allowing this. Viewing stops until someone clicks Allow."]
@@ -70,10 +73,11 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
     private var _inputs: [ScreenInput] = []
     private var _stopped = false
     private var _keyframeRequests = 0
-    private var _takenFrom: [String] = []
+    private var _takenFrom: [ScreenWorker] = []
     /// The environment refuses the take in these words.
     public var takeRefusal: String?
     private var _sound: [Bool] = []
+    private var _heard: [String] = []
     private var _takesCopies = 0
     private var _pasted: [ScreenClip] = []
     private var _marks: [UInt32] = []
@@ -164,6 +168,8 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
     }
     /// The sound turned on and off, the times copies were asked for, and what was pasted, marked and reported, in order.
     public var sound: [Bool] { lock.withLock { _sound } }
+    /// Each app that was asked for, and "front".
+    public var heard: [String] { lock.withLock { _heard } }
     public var takesCopies: Int { lock.withLock { _takesCopies } }
     public var pasted: [ScreenClip] { lock.withLock { _pasted } }
     public var marks: [UInt32] { lock.withLock { _marks } }
@@ -174,6 +180,7 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
     public func play(_ packet: Data) { soundContinuation.yield(packet) }
     public func nextSound() async -> Data? { await soundIterator.next() }
     public func setSound(_ on: Bool) { lock.withLock { _sound.append(on) } }
+    public func hear(_ app: String?) { lock.withLock { _heard.append(app ?? "front") } }
     public func takeCopies() { lock.withLock { _takesCopies += 1 } }
     public func paste(_ clip: ScreenClip) throws {
         try lock.withLock {
@@ -188,10 +195,10 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
     public func say(_ e: ScreenCursorEvent) { cursorContinuation.yield(e) }
     /// The computer ends the watch: the next piece is the end.
     public func end(_ reason: TabEndReason, message: String? = nil) { continuation.yield(.ended(reason: reason, message: message)) }
-    public var takenFrom: [String] { lock.withLock { _takenFrom } }
-    public func takeFrom(bot: String) async throws {
+    public var takenFrom: [ScreenWorker] { lock.withLock { _takenFrom } }
+    public func takeFrom(_ worker: ScreenWorker) async throws {
         if let takeRefusal { throw ScreenRefused(words: takeRefusal) }
-        lock.withLock { _takenFrom.append(bot) }
+        lock.withLock { _takenFrom.append(worker) }
     }
     public func stop() {
         lock.withLock { _stopped = true }

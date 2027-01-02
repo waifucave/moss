@@ -5,27 +5,27 @@
       "sourceBranch": "cowork/output-integration",
       "sourceCommit": "2e8c5a73ec0fbe4217d099a3ba624ee0a2380377",
       "sourcePath": "packages/core/test/cowork/native/vectors/bootstrap-order.json",
-      "sourceRepository": "yanlingLabs/winter"
+      "sourceRepository": "waifucave/moss"
     },
     "mux-frames.json": {
       "sha256": "851365e6db956810bfe33d2f006a953693a2c6b0f7568fca7d0bb926103dced3",
       "sourceBranch": "cowork/output-integration",
       "sourceCommit": "2e8c5a73ec0fbe4217d099a3ba624ee0a2380377",
       "sourcePath": "packages/core/test/cowork/native/vectors/mux-frames.json",
-      "sourceRepository": "yanlingLabs/winter"
+      "sourceRepository": "waifucave/moss"
     },
     "runtime-flow.json": {
       "sha256": "06c79a37d3f34ac6a5ec8045101267e12a57a1b54b698e3cf8718248801fc4b6",
       "sourceBranch": "cowork/output-integration",
       "sourceCommit": "2e8c5a73ec0fbe4217d099a3ba624ee0a2380377",
       "sourcePath": "packages/core/test/cowork/native/vectors/runtime-flow.json",
-      "sourceRepository": "yanlingLabs/winter"
+      "sourceRepository": "waifucave/moss"
     },
     "sdk-guided-config.json": {
       "derivedBy": "apple/Cowork/WinterCoworkGuest/tests/derive_guided_config_fixture.py",
       "note": "Derived from the agent SDK supervisor at the pinned commit, not copied from the contract; regenerate with the script and update this hash in the same change.",
       "sdkCommit": "68e57c646f23feba09b00c78d05d8c80d6f2962d",
-      "sdkRepository": "yanlingLabs/winter-agent-sdk",
+      "sdkRepository": "waifucave/clover-sdk",
       "sha256": "eb5a4a28c34b97bd4a2ef9c197826f8e66a828ef65cd9135face68fbb282ce55"
     }
   },

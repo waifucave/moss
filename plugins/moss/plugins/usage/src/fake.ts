@@ -3,7 +3,7 @@
 // API's `usage` once lane E's runtime hands it to components.
 
 import { ownDay } from "@waifucave/moss-plugin-sdk/own-day";
-import type { GroupBy, PlanReading, PlansRead, UsageApi, UsageGroup, UsageRow } from "./model/usage";
+import type { GroupBy, PlanReading, PlansRead, UsageApi, UsageGroup, UsageRow, UsualSpeed } from "./model/usage";
 
 export interface MemoryUsage extends UsageApi {
   /** Adds rows and tells the watchers, as `usage_changed` does. */
@@ -12,6 +12,7 @@ export interface MemoryUsage extends UsageApi {
 }
 
 function keyOf(row: UsageRow, by: GroupBy, timeZone?: string): string {
+  if ((by === "model" || by === "kind") && row.provider?.startsWith("plugin:")) return (row.costUsd === undefined ? "unpriced:" : "service:") + row.model;
   switch (by) {
     case "source": return row.source;
     case "model": return row.model ?? "-";
@@ -23,7 +24,7 @@ function keyOf(row: UsageRow, by: GroupBy, timeZone?: string): string {
   }
 }
 
-export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly PlanReading[] = [], beside: Partial<PlansRead> = {}): MemoryUsage {
+export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly PlanReading[] = [], beside: Partial<PlansRead> = {}, speeds: Readonly<Record<string, UsualSpeed>> = {}): MemoryUsage {
   let all = [...rows];
   let readings = [...plans];
   const listeners = new Set<(since: number) => void>();
@@ -40,6 +41,7 @@ export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly Plan
     async summary(q) {
       const groups = new Map<string, UsageGroup>();
       const unpriced = new Set<string>();
+      const planned = new Set<string>();
       for (const r of all) {
         if (r.at < q.from || r.at >= q.to || (q.bot && r.bot !== q.bot) || (q.session && r.session !== q.session)) continue;
         const key = keyOf(r, q.groupBy, q.timeZone);
@@ -47,11 +49,16 @@ export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly Plan
         g.inputTokens += r.inputTokens;
         g.outputTokens += r.outputTokens;
         if (r.costUsd !== undefined) g.costUsd = (g.costUsd ?? 0) + r.costUsd;
-        else unpriced.add(key);
+        else (r.inPlan === true ? planned : unpriced).add(key);
+        if (r.reportedUsd !== undefined) g.reportedUsd = (g.reportedUsd ?? 0) + r.reportedUsd;
         groups.set(key, g);
       }
       // As the ledger says it: free use beside use nobody has a price for is no cost of 0.
-      for (const g of groups.values()) if (g.costUsd === 0 && unpriced.has(g.key)) delete g.costUsd;
+      for (const g of groups.values()) {
+        if (g.costUsd === 0 && (unpriced.has(g.key) || planned.has(g.key))) delete g.costUsd;
+        if (g.costUsd === undefined && planned.has(g.key) && !unpriced.has(g.key)) g.inPlan = true;
+      }
+      if (q.groupBy === "model") for (const g of groups.values()) if (speeds[g.key] !== undefined) g.speed = speeds[g.key]!;
       return [...groups.values()];
     },
     watch(listener) {

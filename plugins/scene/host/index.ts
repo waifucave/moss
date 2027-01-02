@@ -1,4 +1,4 @@
-// The 3D plugin's host half (moss/scene). It keeps each scope's scene document in the synced store, applies operations
+// The 3D plugin's host half (moss/scene). It keeps each scope's scene document (store.ts), applies operations
 // through the pure `applyOp` (the person's, from the panel, and a bot's, from the `scene` MCP server's tools), announces
 // every applied change to the open panels so they redraw, and puts the requests only an open panel can answer (a
 // snapshot, an export) to it. See shared/contract.ts for the panel's side.
@@ -7,6 +7,7 @@
 //   start(api) / stop(reason)        the host half's lifecycle
 //   mcp.scene                        serves the `scene` server's tools (tools.ts) on one in-process transport
 //   ui.get, ui.apply                 the panel's reads and edits
+//   ui.swap, ui.seen                 the kept copies of a scene: one shown instead, and that the person knows of them
 //   ui.snapshotDone, ui.exportDone,
 //   ui.meshOpDone                    the panel's answers to requests
 //   ui.exportData                    a piece of a big file for an export (uploads.ts)
@@ -32,6 +33,7 @@ let scenes: Scenes | undefined;
 
 export async function start(a: HostPluginApi): Promise<void> {
   scenes = new Scenes(a as unknown as SceneApi);
+  await scenes.store.start();
 }
 
 export async function stop(): Promise<void> {
@@ -72,6 +74,7 @@ function depsFor(a: HostPluginApi, s: Scenes): ToolDeps {
   return {
     scopeOfCall: () => callerScope(a),
     read: (scope) => s.read(scope),
+    beside: async (scope) => ({ copies: await s.store.copies(scope), elsewhere: await s.store.elsewhere(scope) }),
     apply: (scope, op) => s.apply(scope, op),
     modelInfo: (scope, path) => s.modelInfo(scope, path),
     snapshot: (scope, o) => s.snapshot(scope, o),
@@ -95,12 +98,21 @@ export async function ask(a: Pick<SceneApi, "ui">, event: string, request: Recor
 export const ui = {
   get: async (args: unknown): Promise<GetResult> => {
     const s = running();
-    return { doc: await s.read(scopeOf(args as GetArgs)) };
+    return s.get(scopeOf(args as GetArgs));
   },
   apply: async (args: unknown): Promise<ApplyResult> => {
     const s = running();
     return s.apply(scopeOf(args as ApplyArgs), (args as { op?: unknown }).op);
   },
+  /** A kept copy becomes the scene, and the scene a kept copy. */
+  swap: async (args: unknown): Promise<ApplyResult> => running().swap(scopeOf(args), String((args as { copy?: unknown }).copy)),
+  removeCopy: async (args: unknown) => running().removeCopy(scopeOf(args), String((args as { copy?: unknown }).copy)),
+  copyPage: async (args: unknown) => {
+    const start = Math.max(0, Math.trunc(Number((args as { start?: number }).start) || 0));
+    const all = await running().store.copies(scopeOf(args));
+    return { copies: all.slice(start, start + 20), moreCopies: all.length > start + 20 };
+  },
+  seen: async (args: unknown): Promise<void> => running().store.seen(scopeOf(args), (args as { ids?: string[] }).ids),
   snapshotDone: (args: unknown): void => void scenes?.requests.deliver(args as SnapshotPiece),
   exportDone: (args: unknown): void => void scenes?.requests.deliver(args as ExportDone),
   /** The panel's answer to a mesh operation (the bot's `scene_decimate`, `scene_paint`). */
@@ -123,7 +135,8 @@ export async function exportScene(args: unknown): Promise<Uint8Array> {
   let held: Uint8Array | undefined;
   const r = await running().export(scope, a.format, `scene.${a.format}`, undefined, { write: async (_path, data) => { held = data; } });
   if (r === undefined) throw new Error(NO_PANEL_EXPORT);
-  if (!r.ok) throw new Error(`The panel couldn't write it: ${r.error}.`);
+  // A sentence of the panel's own is said as it is.
+  if (!r.ok) throw new Error(/[.。!?]$/.test(r.error) ? r.error : `The panel couldn't write it: ${r.error}.`);
   if (held === undefined) throw new Error("the panel sent no file");
   return held;
 }

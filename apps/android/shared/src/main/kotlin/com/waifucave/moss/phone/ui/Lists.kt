@@ -15,7 +15,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -42,10 +41,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.BlendMode
@@ -157,15 +159,21 @@ private fun ListWithTop(bottom: @Composable () -> Unit, top: @Composable ColumnS
 }
 
 @Composable
-internal fun BottomSearch(query: String, prompt: String, change: (String) -> Unit) {
+internal fun BottomSearch(query: String, prompt: String, /** The keys asked for it: the cursor goes in. */ asked: Int = 0, change: (String) -> Unit) {
+    val field = remember { FocusRequester() }
+    LaunchedEffect(asked) { if (asked > 0) { withFrameNanos { }; field.requestFocus() } }
     OutlinedTextField(query, change, singleLine = true, shape = CircleShape,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("panel-search"),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).focusRequester(field).testTag("panel-search"),
         placeholder = { NameText(prompt, MossType.body, MossTheme.colors.secondary) },
         leadingIcon = { Icon(MossIcon.Search.vector, null) },
         trailingIcon = if (query.isBlank()) null else ({ IconButton(onClick = { change("") }) { Icon(MossIcon.Close.vector, phoneText("Clear search")) } }))
 }
 
 private val PanelCorners = RoundedCornerShape(24.dp)
+/** The soft shadow and the thin border our floating lists have (a held message's menu). A closed panel lies just beside the screen: its shadow would show. */
+@Composable
+private fun Modifier.panelEdge(drawer: DrawerState) =
+    if (drawer.isClosed && !drawer.isAnimationRunning) this else shadow(10.dp, PanelCorners).bubbleRim(PanelCorners)
 @Composable
 private fun panelColor() = MossTheme.colors.background
 
@@ -332,7 +340,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                                 .map { (label, by) -> CustomAccessibilityAction(label) { model.step(row.id, by); true } }
                         }
                         .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
-                        BotFace(row.bot.name, row.bot.face, mood, 40.dp, onRail = true)
+                        BotInPanel(row.bot, mood)
                         if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
                         if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(7.dp))
                         DropdownMenu(menu == row.id, { menu = null }) {
@@ -361,7 +369,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                     translationY = (if (now.settling) settle.value else now.finger + now.grip) - size.height / 2
                     val scale = if (now.settling) 1f else 1.16f
                     scaleX = scale; scaleY = scale
-                }.testTag("bot-in-hand"), contentAlignment = Alignment.Center) { BotFace(row.bot.name, row.bot.face, moodOf(row, false), 40.dp, onRail = true) }
+                }.testTag("bot-in-hand"), contentAlignment = Alignment.Center) { BotInPanel(row.bot, moodOf(row, false)) }
             }
         }
         IconButton(onClick = onNew, modifier = Modifier.align(Alignment.TopCenter).background(drawerColor(), CircleShape)) {
@@ -382,10 +390,9 @@ internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?
     val scope = rememberCoroutineScope()
     androidx.activity.compose.BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     DrawerFeedback(drawer)
-    val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = enabled && drawer.isOpen,
-        modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
-        ModalDrawerSheet(Modifier.padding(bottom = LocalTabSpace.current).width(76.dp).clip(PanelCorners), drawerShape = PanelCorners,
+        modifier = Modifier.fillMaxSize(), drawerContent = {
+        ModalDrawerSheet(Modifier.padding(bottom = LocalTabSpace.current).width(76.dp).panelEdge(drawer).clip(PanelCorners), drawerShape = PanelCorners,
             drawerContainerColor = drawerColor(), windowInsets = WindowInsets(0,0,0,0)) {
             if (enabled) CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 BotRail(model, cards, current, botLook, botSettings, onSettings, {
@@ -567,7 +574,7 @@ private fun PinnedFace(row: BotRow, waiting: Boolean, onOpen: () -> Unit, onUnpi
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box {
-                BotFace(row.bot.name, row.bot.face, moodOf(row, waiting), 76.dp)
+                BotPicture(row.bot, moodOf(row, waiting), 76.dp)
                 if (row.unread) UnreadDot(12.dp, Modifier.align(Alignment.BottomEnd))
                 if (waiting) WaitingDot(12.dp, Modifier.align(Alignment.TopEnd))
             }
@@ -623,7 +630,7 @@ private fun BotListRow(row: BotRow, now: Long, waiting: Boolean, pinned: Boolean
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
-                BotFace(row.bot.name, row.bot.face, moodOf(row, waiting), if (large) 40.dp else 48.dp)
+                BotPicture(row.bot, moodOf(row, waiting), if (large) 40.dp else 48.dp)
                 if (row.unread) UnreadDot(11.dp, Modifier.align(Alignment.BottomEnd))
             }
             Spacer(Modifier.width(13.dp))
@@ -664,10 +671,18 @@ fun SessionsScreen(
     /** MOSS Code's tab bar: a long press on a session offers Add to bar (or Remove from bar). */
     bar: TabBarModel? = null,
     startOpen: Boolean = false,
+    /** Another number: the list comes with its search open. */
+    searchAsked: Int = 0,
+    /** Another number: the list goes away. */
+    closeAsked: Int = 0,
+    /** Another number: the library opens. */
+    libraryAsked: Int = 0,
     selectedSession: String? = null,
     returnTo: ((com.waifucave.moss.phone.model.CodeVisit) -> Unit)? = null,
     client: EngineClient? = null, onProject: (SessionRow) -> Unit = {},
     onNewProject: (() -> Unit)? = null,
+    /** The setup guide, for somebody who starts here. */
+    onSetup: (() -> Unit)? = null,
     shortcuts: (@Composable (() -> Unit) -> Unit)? = null,
     conversation: (@Composable (() -> Unit) -> Unit)? = null,
 ) {
@@ -694,7 +709,10 @@ fun SessionsScreen(
     var restoreFailed by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
     val drawer = rememberDrawerState(if (startOpen || conversation == null) DrawerValue.Open else DrawerValue.Closed)
+    LaunchedEffect(closeAsked) { if (closeAsked > 0) drawer.close() }
+    LaunchedEffect(searchAsked) { if (searchAsked > 0) { archived = false; showSearch = true; drawer.open() } }
     var library by remember { mutableStateOf(false) }
+    LaunchedEffect(libraryAsked) { if (libraryAsked > 0) library = true }
     var workspace by remember { mutableStateOf<CodePage?>(null) }
     var selectedRoutine by remember { mutableStateOf<com.waifucave.moss.phone.model.CodingRoutine?>(null) }
     if (library && client != null) androidx.compose.ui.window.Dialog({ library = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -756,17 +774,16 @@ fun SessionsScreen(
     }
     androidx.activity.compose.BackHandler(drawer.isOpen) { back() }
     DrawerFeedback(drawer)
-    val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
-        modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
-        ModalDrawerSheet(modifier = Modifier.padding(bottom = LocalTabSpace.current).fillMaxWidth().clip(PanelCorners), drawerShape = PanelCorners, drawerContainerColor = panelColor(), windowInsets = WindowInsets(0, 0, 0, 0)) {
+        modifier = Modifier.fillMaxSize(), drawerContent = {
+        ModalDrawerSheet(modifier = Modifier.padding(bottom = LocalTabSpace.current).fillMaxWidth().panelEdge(drawer).clip(PanelCorners), drawerShape = PanelCorners, drawerContainerColor = panelColor(), windowInsets = WindowInsets(0, 0, 0, 0)) {
 
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 Box(Modifier.fillMaxSize().background(panelColor()).systemBarsPadding().imePadding()) {
                     ListWithTop(bottom = {
-                        if (showSearch) BottomSearch(query, phoneText("Search sessions")) { query = it }
+                        if (showSearch) BottomSearch(query, phoneText("Search sessions"), asked = searchAsked) { query = it }
                         if (drawer.isOpen) shortcuts?.invoke { scope.launch { drawer.close() } }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(start = SIDE, end = SIDE, bottom = 8.dp).testTag("list-account"), verticalAlignment = Alignment.CenterVertically) {
                             ProfileButton(onSettings)
                             AccountActions(model, drawer.isOpen, { workspace = CodePage.Usage }, onSettings)
                         }
@@ -801,14 +818,14 @@ fun SessionsScreen(
                                             val features = model.client.code.controls.collectAsState().value.features
                                             if (client != null && !archived) entry(phoneText("Library")) { library = true }
                                             // (Usage is under Account, as on the iPhone; Account stands at the foot of this list.)
-                                            listOf(CodePage.Projects, CodePage.Routines, CodePage.Memory).forEach { page -> entry(phoneText(page.title)) { workspace = page } }
+                                            if (LocalDemoExamples.current == null) listOf(CodePage.Projects, CodePage.Routines, CodePage.Memory).forEach { page -> entry(phoneText(page.title)) { workspace = page } }
                                             val old = listOfNotNull(CodePage.Older.takeIf { "archive" in features }, CodePage.Import.takeIf { "outside" in features })
                                             if (old.isNotEmpty()) HorizontalDivider()
                                             old.forEach { page -> entry(phoneText(page.title)) { workspace = page } }
                                         }
                                         ListMenu.Whole -> {
                                             entry(phoneText("New session")) { scope.launch { drawer.close() }; onNew() }
-                                            if (onNewProject != null) entry(phoneText("New project")) { onNewProject() }
+                                            if (LocalDemoExamples.current == null && onNewProject != null) entry(phoneText("New project")) { onNewProject() }
                                             entry(if (showSearch) phoneText("Close search") else phoneText("Search")) { showSearch = !showSearch; query = "" }
                                             if (cards.waitingCount > 0) entry(phoneText("Needs you ({0})", cards.waitingCount)) { onBell() }
                                             HorizontalDivider()
@@ -933,7 +950,8 @@ fun SessionsScreen(
                         !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
                         archived && rows.isEmpty() && !restoreFailed -> Text(phoneText("No archived sessions"), modifier = Modifier.align(Alignment.Center))
                         !archived && model.groups.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.Terminal.vector, phoneText("No sessions"), phoneText("Start one here, or on your environment."),
-                            phoneText("New session") to { scope.launch { drawer.close() }; onNew() }, Modifier.align(Alignment.Center))
+                            phoneText("New session") to { scope.launch { drawer.close() }; onNew() }, Modifier.align(Alignment.Center),
+                            more = onSetup?.takeIf { "account" in model.client.code.controls.collectAsState().value.features }?.let { phoneText("Setup guide") to it })
                         searching && q.isNotEmpty() && rows.isEmpty() -> EmptyState(MossIcon.SearchOff.vector, phoneText("No results for “{0}”", query), phoneText("Check the spelling or try a new search."),
                             modifier = Modifier.align(Alignment.Center))
                     }

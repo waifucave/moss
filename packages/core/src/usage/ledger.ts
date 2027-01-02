@@ -17,11 +17,16 @@ import { dirname, join } from "node:path";
 import { PRIVATE_CHATS_USAGE, type UsageRow, type UsageSource } from "@waifucave/moss-protocol";
 import { ownDay } from "@waifucave/moss-protocol/own-day";
 import { ContractError } from "../contracts/common";
+import { median, type AnswerSpeed } from "./answer-speed";
 import { toolName, type CountTool } from "./tool-calls";
 
 export const LEDGER_SCHEMA_VERSION = 1;
 export const ROWS_PAGE_DEFAULT = 1_000;
 export const ROWS_PAGE_MAX = 10_000;
+/** How fast a model answers is told from the last weeks, and from its latest answers where there were very many. Older ones are deleted. */
+const DAY_MS = 86_400_000;
+export const SPEED_DAYS = 28;
+export const SPEED_ANSWERS = 1_000;
 
 export function mossUsageDbPath(home: string): string {
   return join(home, "usage", "moss.db");
@@ -61,6 +66,12 @@ export interface LedgerRowInput {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   costUsd?: number;
+  /** The sum is what a plugin expected before it spent, with no answer yet (`settle`). */
+  estimate?: true;
+  /** The part of `costUsd` that the provider itself reported; the rest was reckoned here. */
+  reportedUsd?: number;
+  /** It has no cost, because it comes with a plan the person has. */
+  inPlan?: true;
 }
 
 /** The last record the counter read in a session's log: a turn's end, by its seq and its time. */
@@ -79,6 +90,13 @@ export interface UsageTotals {
   cacheWriteTokens: number;
   /** The sum of the rows that carry a price; absent when none does. */
   costUsd?: number;
+}
+
+/** How fast a model usually answers the bots here: the medians of the last weeks, and how many answers they rest on. */
+export interface UsualSpeed {
+  tokensPerSecond?: number;
+  firstWordMs?: number;
+  answers: number;
 }
 
 export interface RowsQuery {
@@ -108,6 +126,9 @@ interface DbRow {
   cache_read: number | null;
   cache_write: number | null;
   cost_usd: number | null;
+  estimate: number | null;
+  reported_usd: number | null;
+  in_plan: number | null;
 }
 
 const isCount = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
@@ -126,6 +147,8 @@ function decodeCursor(cursor: string): { at: number; n: number } {
   throw new ContractError("invalid", "not a usage cursor");
 }
 
+// Free calls beside an unpriced one do not mean the whole period was free.
+const KNOWN_COST = "CASE WHEN SUM(cost_usd) = 0 AND COUNT(cost_usd) < COUNT(*) THEN NULL ELSE SUM(cost_usd) END";
 const READ_ANEW = "SUM(input) + COALESCE(SUM(cache_write), 0)";
 
 export class UsageLedger {
@@ -137,12 +160,14 @@ export class UsageLedger {
   #flushing: Promise<void> | undefined;
   #again = false;
   readonly #timeZone: string | undefined;
+  readonly #now: () => number;
   /** Who hears that rows were added (`watch`), with the earliest `at` among them. */
   readonly #watchers = new Set<(since: number) => void>();
 
-  constructor(opts: { path: string; computer: string; timeZone?: string }) {
+  constructor(opts: { path: string; computer: string; timeZone?: string; now?: () => number }) {
     this.computer = opts.computer;
     this.#timeZone = opts.timeZone;
+    this.#now = opts.now ?? Date.now;
     mkdirSync(dirname(opts.path), { recursive: true });
     this.#db = new Database(opts.path, { create: true });
     this.#db.exec("PRAGMA journal_mode = WAL");
@@ -171,12 +196,20 @@ export class UsageLedger {
       CREATE INDEX IF NOT EXISTS rows_session ON rows(session, at);
       CREATE TABLE IF NOT EXISTS cursors (session TEXT PRIMARY KEY, seq INTEGER NOT NULL, ts INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS answers (n INTEGER PRIMARY KEY AUTOINCREMENT, day INTEGER NOT NULL, model TEXT NOT NULL, speed REAL, wait INTEGER);
+      CREATE INDEX IF NOT EXISTS answers_day ON answers(day);
+      CREATE INDEX IF NOT EXISTS answers_model ON answers(model, n);
       PRAGMA user_version = ${LEDGER_SCHEMA_VERSION};
     `);
     // (Added later, and by name: a MOSS from before it goes on reading and writing the file.)
-    if (!(this.#db.query("PRAGMA table_info(rows)").all() as { name: string }[]).some((c) => c.name === "kind")) this.#db.exec("ALTER TABLE rows ADD COLUMN kind TEXT");
+    const columns = new Set((this.#db.query("PRAGMA table_info(rows)").all() as { name: string }[]).map((c) => c.name));
+    if (!columns.has("kind")) this.#db.exec("ALTER TABLE rows ADD COLUMN kind TEXT");
+    if (!columns.has("estimate")) this.#db.exec("ALTER TABLE rows ADD COLUMN estimate INTEGER");
+    if (!columns.has("reported_usd")) this.#db.exec("ALTER TABLE rows ADD COLUMN reported_usd REAL");
+    if (!columns.has("in_plan")) this.#db.exec("ALTER TABLE rows ADD COLUMN in_plan INTEGER");
     this.#db.query("INSERT OR IGNORE INTO meta (key, value) VALUES ('database', $v)").run({ $v: randomBytes(6).toString("hex") });
     this.database = (this.#db.query("SELECT value FROM meta WHERE key = 'database'").get() as { value: string }).value;
+    this.#dropOldAnswers();
   }
 
   close(): void {
@@ -186,6 +219,7 @@ export class UsageLedger {
 
   // Batch bursts of calls into one WAL transaction. Diagnostic writes never stop a turn.
   readonly #toolDeltas = new Map<string, number>();
+  readonly #answers: (AnswerSpeed & { day: number })[] = [];
   #toolTimer: ReturnType<typeof setTimeout> | undefined;
   readonly countTool: CountTool = (raw, field) => {
     const name = toolName(raw);
@@ -198,15 +232,49 @@ export class UsageLedger {
   #flushTools(): void {
     clearTimeout(this.#toolTimer);
     this.#toolTimer = undefined;
-    if (!this.#toolDeltas.size) return;
+    const answers = this.#answers.splice(0);
+    if (!this.#toolDeltas.size && !answers.length) return;
     try {
       const add = this.#db.query("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = value + excluded.value");
       this.#db.transaction(() => {
         for (const [key, n] of this.#toolDeltas) add.run(key, n);
+        const answer = this.#db.query("INSERT INTO answers (day, model, speed, wait) VALUES (?, ?, ?, ?)");
+        for (const a of answers) answer.run(a.day, a.model, a.tokensPerSecond ?? null, a.firstWordMs ?? null);
+        if (answers.length > 0) this.#dropOldAnswers(new Set(answers.map((a) => a.model)));
       })();
       this.#flushSoon();
     } catch { /* best effort, independent of the usage rows */ }
     this.#toolDeltas.clear();
+  }
+
+  /** What a turn's answers told of their models' speed, written with the next batch of tool counts. Kept with the day alone: no session, no bot, no time. */
+  readonly answered = (answers: readonly AnswerSpeed[]): void => {
+    const day = Math.floor(this.#now() / DAY_MS);
+    this.#answers.push(...answers.map((a) => ({ ...a, day })));
+    this.#toolTimer ??= setTimeout(() => this.#flushTools(), 250).unref();
+  };
+
+  /** Those older than the weeks that are told of; of each of `models` also those beyond the most that are kept. */
+  #dropOldAnswers(models: Iterable<string> = []): void {
+    this.#db.query("DELETE FROM answers WHERE day <= ?").run(Math.floor(this.#now() / DAY_MS) - SPEED_DAYS);
+    for (const m of models) this.#db.query("DELETE FROM answers WHERE model = ?1 AND n <= (SELECT n FROM answers WHERE model = ?1 ORDER BY n DESC LIMIT 1 OFFSET ?2)").run(m, SPEED_ANSWERS);
+  }
+
+  /** Each model's usual speed and wait. */
+  speeds(): Map<string, UsualSpeed> {
+    this.#flushTools();
+    const byModel = new Map<string, { speeds: number[]; waits: number[] }>();
+    for (const r of this.#db.query("SELECT model, speed, wait FROM answers WHERE day > ?").all(Math.floor(this.#now() / DAY_MS) - SPEED_DAYS) as { model: string; speed: number | null; wait: number | null }[]) {
+      const of = byModel.get(r.model) ?? { speeds: [], waits: [] };
+      if (r.speed !== null) of.speeds.push(r.speed);
+      if (r.wait !== null) of.waits.push(r.wait);
+      byModel.set(r.model, of);
+    }
+    return new Map([...byModel].map(([model, { speeds, waits }]) => {
+      const speed = median(speeds), wait = median(waits);
+      // (An answer without a speed can still have a wait. The speed is the first thing told, so the count is its own where there is one.)
+      return [model, { ...(speed === undefined ? {} : { tokensPerSecond: Math.max(0.1, Math.round(speed * 10) / 10) }), ...(wait === undefined ? {} : { firstWordMs: Math.round(wait) }), answers: speeds.length || waits.length }];
+    }));
   }
 
   /** Resolves once the drive holds all that was added so far (or can't be asked). */
@@ -232,19 +300,20 @@ export class UsageLedger {
   /** Adds rows, skipping any already counted, and moves the cursor of each session given, in one transaction. Returns the
    *  rows it added. */
   add(rows: readonly LedgerRowInput[], ...cursors: readonly (LedgerCursor & { session: string })[]): UsageRow[] {
-    const insert = this.#db.query(`INSERT OR IGNORE INTO rows (id, dedupe, computer, source, at, provider, model, bot, session, kind, input, output, cache_read, cache_write, cost_usd)
-      VALUES ($id, $dedupe, $computer, $source, $at, $provider, $model, $bot, $session, $kind, $input, $output, $cacheRead, $cacheWrite, $cost)`);
+    const insert = this.#db.query(`INSERT OR IGNORE INTO rows (id, dedupe, computer, source, at, provider, model, bot, session, kind, input, output, cache_read, cache_write, cost_usd, estimate, reported_usd, in_plan)
+      VALUES ($id, $dedupe, $computer, $source, $at, $provider, $model, $bot, $session, $kind, $input, $output, $cacheRead, $cacheWrite, $cost, $estimate, $reported, $inPlan)`);
     const rename = this.#db.query("UPDATE rows SET id = $id WHERE n = $n");
     const added: UsageRow[] = [];
     this.#db.transaction(() => {
       for (const r of rows) {
         if (![r.inputTokens, r.outputTokens, r.cacheReadTokens ?? 0, r.cacheWriteTokens ?? 0].every(isCount)) throw new ContractError("invalid", `usage row ${r.dedupe}: token counts are whole numbers`);
         if (r.costUsd !== undefined && !(Number.isFinite(r.costUsd) && r.costUsd >= 0)) throw new ContractError("invalid", `usage row ${r.dedupe}: a cost is a non-negative number`);
+        if (r.reportedUsd !== undefined && !(r.reportedUsd >= 0 && r.reportedUsd <= (r.costUsd ?? -1))) throw new ContractError("invalid", `usage row ${r.dedupe}: what was reported is a part of the cost`);
         const res = insert.run({
           $id: `pending:${r.dedupe}`, $dedupe: r.dedupe, $computer: this.computer, $source: r.source, $at: r.at,
           $provider: r.provider ?? null, $model: r.model ?? null, $bot: r.bot ?? null, $session: r.session ?? null, $kind: r.kind ?? null,
           $input: r.inputTokens, $output: r.outputTokens, $cacheRead: r.cacheReadTokens ?? null, $cacheWrite: r.cacheWriteTokens ?? null,
-          $cost: r.costUsd ?? null,
+          $cost: r.costUsd ?? null, $estimate: r.estimate === true ? 1 : null, $reported: r.reportedUsd ?? null, $inPlan: r.inPlan === true && r.costUsd === undefined ? 1 : null,
         });
         if (res.changes === 0) continue;
         const n = Number(res.lastInsertRowid);
@@ -253,7 +322,7 @@ export class UsageLedger {
         added.push(toWire({
           n, id, computer: this.computer, source: r.source, at: r.at, provider: r.provider ?? null, model: r.model ?? null,
           bot: r.bot ?? null, session: r.session ?? null, kind: r.kind ?? null, input: r.inputTokens, output: r.outputTokens,
-          cache_read: r.cacheReadTokens ?? null, cache_write: r.cacheWriteTokens ?? null, cost_usd: r.costUsd ?? null,
+          cache_read: r.cacheReadTokens ?? null, cache_write: r.cacheWriteTokens ?? null, cost_usd: r.costUsd ?? null, estimate: r.estimate === true ? 1 : null, reported_usd: r.reportedUsd ?? null, in_plan: r.inPlan === true && r.costUsd === undefined ? 1 : null,
         }));
       }
       for (const cursor of cursors) {
@@ -261,13 +330,32 @@ export class UsageLedger {
       }
     })();
     this.#flushSoon();
-    if (added.length > 0) {
-      const since = added.reduce((min, r) => Math.min(min, r.at), Infinity);
-      for (const fn of [...this.#watchers]) {
-        try { fn(since); } catch { /* a watcher's failure is its own */ }
-      }
-    }
+    if (added.length > 0) this.#tell(added.reduce((min, r) => Math.min(min, r.at), Infinity));
     return added;
+  }
+
+  #tell(since: number): void {
+    for (const fn of [...this.#watchers]) {
+      try { fn(since); } catch { /* a watcher's failure is its own */ }
+    }
+  }
+
+  /** Puts what a charge came to in the place of its estimate; one that wasn't there is added. */
+  settle(row: LedgerRowInput): void {
+    if (row.costUsd !== undefined && !(Number.isFinite(row.costUsd) && row.costUsd >= 0)) throw new ContractError("invalid", `usage row ${row.dedupe}: a cost is a non-negative number`);
+    const { estimate: _e, ...sure } = row;
+    const res = this.#db.query("UPDATE rows SET provider = $provider, model = $model, cost_usd = $cost, reported_usd = $reported, estimate = NULL WHERE dedupe = $dedupe AND estimate = 1")
+      .run({ $provider: row.provider ?? null, $model: row.model ?? null, $cost: row.costUsd ?? null, $reported: row.reportedUsd ?? null, $dedupe: row.dedupe });
+    if (res.changes === 0) return void this.add([sure]);
+    this.#flushSoon();
+    this.#tell(row.at);
+  }
+
+  /** Takes an estimate out again: nothing was billed. */
+  unspend(row: Pick<LedgerRowInput, "dedupe" | "at">): void {
+    if (this.#db.query("DELETE FROM rows WHERE dedupe = $dedupe AND estimate = 1").run({ $dedupe: row.dedupe }).changes === 0) return;
+    this.#flushSoon();
+    this.#tell(row.at);
   }
 
   /** Hears each time rows are added: the earliest time among them (a reader reads again from there). */
@@ -305,42 +393,52 @@ export class UsageLedger {
   }
 
   /** Totals over `[from, to)`, grouped (`usage.summary`). A group's input is what a model read for the first time, kept in its cache or not:
-   *  a written token is paid for as input is, and dearer. What it read again from the cache is not counted (`rows` has each apart). `day` is the date in `timeZone`, else in the ledger's own zone. */
-  summary(q: { from: number; to: number; groupBy: UsageGroupBy; bot?: string; session?: string; timeZone?: string }): { key: string; inputTokens: number; outputTokens: number; costUsd?: number }[] {
+   *  a written token is paid for as input is, and dearer. What it read again from the cache is not counted (`rows` has each apart). `day` is the date in `timeZone`, else in the ledger's own zone.
+   *  By model, each also has its usual speed, which is of the last weeks and of every bot, whatever the period. */
+  summary(q: { from: number; to: number; groupBy: UsageGroupBy; bot?: string; session?: string; timeZone?: string }): { key: string; inputTokens: number; outputTokens: number; costUsd?: number; reportedUsd?: number; inPlan?: true; speed?: UsualSpeed }[] {
     const where = ["at >= $from", "at < $to"];
     const params: Record<string, string | number> = { $from: q.from, $to: q.to };
     if (q.bot !== undefined) (where.push("bot = $bot"), (params.$bot = q.bot));
     if (q.session !== undefined) (where.push("session = $session"), (params.$session = q.session));
-    // Free use beside use of a model nobody has a price for: the 0 would say it was all free, so the group has no cost.
-    const cost = "CASE WHEN SUM(cost_usd) = 0 AND COUNT(cost_usd) < COUNT(*) THEN NULL ELSE SUM(cost_usd) END";
-    const out = (rows: { k: string; i: number; o: number; c: number | null }[]) =>
-      rows.map((r) => ({ key: r.k, inputTokens: r.i, outputTokens: r.o, ...(r.c === null ? {} : { costUsd: r.c }) }));
+    const out = (rows: { k: string; i: number; o: number; c: number | null; r: number | null; u: number; p: number | null }[]) =>
+      rows.map((r) => ({ key: r.k, inputTokens: r.i, outputTokens: r.o, ...(r.c === null ? {} : { costUsd: r.c, ...(r.r === null ? {} : { reportedUsd: Math.min(r.r, r.c) }) }), ...(r.c === null && r.u > 0 && r.p === r.u ? { inPlan: true as const } : {}) }));
     if (q.groupBy === "day") {
       // A day's bounds move with daylight saving, so dates are worked out here, per quarter hour of rows (every time
       // zone's offset is a whole number of quarter hours).
-      const quarters = this.#db.query(`SELECT (at / 900000) AS h, ${READ_ANEW} AS i, SUM(output) AS o, ${cost} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY h`).all(params) as { h: number; i: number; o: number; c: number | null }[];
+      const quarters = this.#db.query(`SELECT (at / 900000) AS h, ${READ_ANEW} AS i, SUM(output) AS o, SUM(cost_usd) AS c, SUM(reported_usd) AS r, COUNT(*) - COUNT(cost_usd) AS u, SUM(in_plan) AS p FROM rows WHERE ${where.join(" AND ")} GROUP BY h`).all(params) as { h: number; i: number; o: number; c: number | null; r: number | null; u: number; p: number | null }[];
       const zone = q.timeZone ?? this.#timeZone;
       try { ownDay(q.from, zone); } catch { throw new ContractError("invalid", "timeZone is no time zone's name"); }
-      const days = new Map<string, { k: string; i: number; o: number; c: number | null }>();
+      const days = new Map<string, { k: string; i: number; o: number; c: number | null; r: number | null; u: number; p: number }>();
       for (const h of quarters) {
         const k = ownDay(h.h * 900_000, zone);
-        const d = days.get(k) ?? { k, i: 0, o: 0, c: null };
+        const d = days.get(k) ?? { k, i: 0, o: 0, c: null, r: null, u: 0, p: 0 };
         d.i += h.i;
         d.o += h.o;
+        d.u += h.u;
+        d.p += h.p ?? 0;
         if (h.c !== null) d.c = (d.c ?? 0) + h.c;
+        if (h.r !== null) d.r = (d.r ?? 0) + h.r;
         days.set(k, d);
       }
+      // (The same rule over the whole day: a free morning doesn't make its unpriced evening free.)
+      for (const d of days.values()) if (d.c === 0 && d.u > 0) d.c = null;
       return out([...days.values()].sort((a, b) => (a.k < b.k ? -1 : 1)));
     }
+    // Split unpriced service use from paid use so that a single paid call never prices a whole group.
+    const service = (otherwise: string) => `CASE WHEN provider LIKE 'plugin:%' THEN
+      (CASE WHEN cost_usd IS NULL THEN 'unpriced:' ELSE 'service:' END) || model ELSE ${otherwise} END`;
     const key = {
       source: `CASE WHEN session = '${PRIVATE_CHATS_USAGE}' THEN session ELSE source END`,
-      model: "COALESCE(model, 'unknown')",
+      model: service("COALESCE(model, 'unknown')"),
       bot: "COALESCE(bot, '-')",
       computer: "computer",
       session: "COALESCE(session, '-')",
-      kind: "COALESCE(kind, '-')",
+      kind: service("COALESCE(kind, '-')"),
     }[q.groupBy];
-    return out(this.#db.query(`SELECT ${key} AS k, ${READ_ANEW} AS i, SUM(output) AS o, ${cost} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY k ORDER BY k`).all(params) as { k: string; i: number; o: number; c: number | null }[]);
+    const groups = out(this.#db.query(`SELECT ${key} AS k, ${READ_ANEW} AS i, SUM(output) AS o, ${KNOWN_COST} AS c, SUM(reported_usd) AS r, COUNT(*) - COUNT(cost_usd) AS u, SUM(in_plan) AS p FROM rows WHERE ${where.join(" AND ")} GROUP BY k ORDER BY k`).all(params) as { k: string; i: number; o: number; c: number | null; r: number | null; u: number; p: number | null }[]);
+    if (q.groupBy !== "model" || q.bot !== undefined || q.session !== undefined || groups.length === 0) return groups;
+    const speeds = this.speeds();
+    return groups.map((g) => ((speed) => (speed === undefined ? g : { ...g, speed }))(speeds.get(g.key)));
   }
 
   /** Everything a bot or a session has used, over all time or a period. */
@@ -352,7 +450,7 @@ export class UsageLedger {
     if (q.from !== undefined) (where.push("at >= $from"), (params.$from = q.from));
     if (q.to !== undefined) (where.push("at < $to"), (params.$to = q.to));
     const r = this.#db.query(`SELECT COUNT(*) AS n, COALESCE(SUM(input), 0) AS i, COALESCE(SUM(output), 0) AS o, COALESCE(SUM(cache_read), 0) AS cr,
-      COALESCE(SUM(cache_write), 0) AS cw, SUM(cost_usd) AS c FROM rows WHERE ${where.join(" AND ")}`).get(params) as { n: number; i: number; o: number; cr: number; cw: number; c: number | null };
+      COALESCE(SUM(cache_write), 0) AS cw, ${KNOWN_COST} AS c FROM rows WHERE ${where.join(" AND ")}`).get(params) as { n: number; i: number; o: number; cr: number; cw: number; c: number | null };
     return { rows: r.n, inputTokens: r.i, outputTokens: r.o, cacheReadTokens: r.cr, cacheWriteTokens: r.cw, ...(r.c === null ? {} : { costUsd: r.c }) };
   }
 }
@@ -373,5 +471,8 @@ function toWire(r: DbRow): UsageRow {
     ...(r.cache_read === null ? {} : { cacheReadTokens: r.cache_read }),
     ...(r.cache_write === null ? {} : { cacheWriteTokens: r.cache_write }),
     ...(r.cost_usd === null ? {} : { costUsd: r.cost_usd }),
+    ...(r.estimate === 1 ? { estimate: true as const } : {}),
+    ...(r.reported_usd === null ? {} : { reportedUsd: r.reported_usd }),
+    ...(r.in_plan === 1 ? { inPlan: true as const } : {}),
   };
 }

@@ -8,6 +8,7 @@ import { acceptChannels, type FilePickResult } from "@waifucave/moss-plugin-sdk"
 import { fakeApi, fakeFiles as fakeSdkFiles, fakeStreams } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { PanelController } from "../client/controller";
 import { EffectEditor } from "../client/effect-editor";
+import { KeptCopies } from "../../office/host/kept-store";
 import { Frames } from "../host/frames";
 import { servePanel } from "../host/index";
 import { runTool, type ToolDeps } from "../host/tools";
@@ -127,6 +128,13 @@ export class FakeEffect {
           this.#edit("Remove from Render Queue");
           return { remaining: this.queue.length };
         }
+        // Save a Copy: the project stays the one it is, and as unsaved as it is.
+        case "file.saveCopy": {
+          const at = String(params.path), bytes = this.serialize();
+          this.table.set(at, bytes);
+          this.#download(at, bytes);
+          return { path: at, bytes: bytes.length };
+        }
         case "renderQueue.stop": return { stopped: true };
         default: return {};
       }
@@ -204,18 +212,22 @@ export interface MotionWorld {
   fake: FakeEffect;
   fs: ReturnType<typeof disk>;
   frames: Frames;
+  streams: ReturnType<typeof fakeStreams>;
+  /** The hands are off the project for a while: its copy is made. */
+  rest(): Promise<void>;
   picks: { save?: FilePickResult };
   tool(name: string, args: Record<string, unknown>): Promise<{ text: string; error: boolean }>;
 }
 
 /** A Motion panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
-export async function motionWorld(files: Record<string, Uint8Array>, o: FakeOptions = {}, extraDeps: Partial<ToolDeps> = {}): Promise<MotionWorld> {
+export async function motionWorld(files: Record<string, Uint8Array>, o: FakeOptions = {}, extraDeps: Partial<ToolDeps> = {}, w: { /** Another page of a world that is there: its engine half goes on. */ of?: MotionWorld; tab?: string } = {}): Promise<MotionWorld> {
   const app = appById("effectcraft")!;
-  const streams = fakeStreams();
-  const fs = disk(files);
-  const frames = new Frames();
-  acceptChannels({ streams: streams.host }, "media", (ch, meta) => {
-    if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs, () => frames);
+  const streams = w.of?.streams ?? fakeStreams();
+  const fs = w.of?.fs ?? disk(files);
+  const frames = w.of?.frames ?? new Frames();
+  const copies = new KeptCopies(undefined), clock = { skew: 0 };
+  if (w.of === undefined) acceptChannels({ streams: streams.host }, "media", (ch, meta) => {
+    if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs, () => frames, copies);
   });
   const picks: MotionWorld["picks"] = {};
   const fake = new FakeEffect(o);
@@ -226,7 +238,8 @@ export async function motionWorld(files: Record<string, Uint8Array>, o: FakeOpti
     streams: streams.frame(),
     files: fakeSdkFiles({ pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => ({ cancelled: true }) as never, url: (t) => `https://files.test/${t}` }),
   });
-  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, bundle: async () => ({ base: "http://localhost/_p/media/editors/effectcraft-web/", version: app.version, files: { glue: app.glue, wasm: app.wasm }, load: (async () => fake.glue()) as never }) });
+  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, now: () => Date.now() + clock.skew, bundle: async () => ({ base: "http://localhost/_p/media/editors/effectcraft-web/", version: app.version, files: { glue: app.glue, wasm: app.wasm }, load: (async () => fake.glue()) as never }) });
+  if (w.tab !== undefined) ctl.setPlace(w.tab, false);
   live.push(ctl);
   await ctl.init();
   for (let i = 0; i < 600 && frames.list("effectcraft")[0]?.state?.ready !== true; i++) await new Promise((r) => setTimeout(r, 5));
@@ -236,5 +249,6 @@ export async function motionWorld(files: Record<string, Uint8Array>, o: FakeOpti
     const r = await runTool(deps, name, { app: "motion", ...args });
     return { text: (r.content[0] as { text: string }).text, error: r.isError === true };
   };
-  return { ctl, editor, fake, fs, frames, picks, tool };
+  const rest = async () => { clock.skew += 30_000; for (let i = 0; i < 400 && ctl.view.kept !== "current"; i++) await new Promise((r) => setTimeout(r, 10)); if (ctl.view.kept !== "current") throw new Error("no copy was made"); };
+  return { ctl, editor, fake, fs, frames, picks, tool, streams, rest };
 }

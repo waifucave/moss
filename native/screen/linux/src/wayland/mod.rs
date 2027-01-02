@@ -42,7 +42,6 @@ pub struct Wayland {
     last_size: Arc<Mutex<Option<(u32, u32)>>>,
     /// The size the last `displays` listed, which a watch's input and cursor are scaled to.
     announced: (u32, u32),
-    said_no_control: bool,
     asking: Arc<AtomicBool>,
 }
 
@@ -116,7 +115,6 @@ impl Wayland {
 
     pub fn start(&mut self, op: &StartOp, token: Option<String>) {
         self.end(StopReason::Restarted);
-        self.said_no_control = false;
         self.stream = Some(stream::start(op, token, self.announced, self.last_size.clone()));
     }
 
@@ -171,11 +169,7 @@ impl Wayland {
             return;
         }
         if !has_remote {
-            // A ScreenCast-only desktop (or one where the person allowed no input device): said once a watch, on the control stream.
-            if !self.said_no_control {
-                self.said_no_control = true;
-                out::event(&moss_screen_core::events::Notice::event(lines::NO_CONTROL));
-            }
+            // A ScreenCast-only desktop (or one where the person allowed no input device): said as the watch started.
             return;
         }
         let link = s.link.clone();

@@ -40,12 +40,31 @@ public struct PlanUsage: Decodable, Sendable {
     /// The last known windows that are over, and the apps that are there and whose plan was never read. An environment from before them tells neither.
     var last: [Reading]?
     var unread: [String]?
+    /// The apps that wait for something; one never read is in `unread` too.
+    var waits: [Wait]?
+    /// `not-opened`: macOS still has to ask about it before its first start. `slow`: it ran out of time again and again, and is asked again at `nextAt`.
+    struct Wait: Decodable, Sendable {
+        let source, computer, why: String
+        var nextAt: Int64?
+    }
 }
 public struct UsageTotals: Decodable, Sendable {
     struct Total: Decodable, Sendable {
         let key: String
         let inputTokens, outputTokens: Int64
         let costUsd: Double?
+        /// Of a model, how fast it usually answers the bots.
+        var speed: Speed? = nil
+        /// The part of the cost that the provider reported; the rest was reckoned.
+        var reportedUsd: Double? = nil
+        /// No price is missing: what has no cost comes with a plan.
+        var inPlan: Bool? = nil
+    }
+    /// The medians of the last four weeks, whatever the period, and how many answers they rest on.
+    struct Speed: Decodable, Sendable {
+        var tokensPerSecond: Double?
+        var firstWordMs: Int64?
+        var answers: Int64
     }
     let groups: [Total]
 }
@@ -55,6 +74,8 @@ public struct CodeUsageRows: Decodable, Sendable {
         let at, inputTokens, outputTokens: Int64
         let model: String?
         let costUsd: Double?
+        var reportedUsd: Double? = nil
+        var inPlan: Bool? = nil
     }
     let rows: [Row]
     let next: String?
@@ -65,8 +86,10 @@ public protocol CodeDirectoryClient: Sendable {
     func earlierMessages(_ id: String, cursor: String?) async throws -> ArchivedMessages
     func outsideSessions() async throws -> OutsideSessions
     func openOutside(_ token: String) async throws -> String
-    func planUsage(on computer: String?) async throws -> PlanUsage
+    /// `opened`: the person opened the page just now, so an app left alone for its time-outs is asked at once.
+    func planUsage(on computer: String?, opened: Bool) async throws -> PlanUsage
     func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals
+    func usageForSession(on computer: String?, from: Int64, to: Int64, session: String) async throws -> UsageTotals
     func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows
 }
 public extension CodeDirectoryClient {
@@ -75,7 +98,9 @@ public extension CodeDirectoryClient {
     func earlierMessages(_ id: String, cursor: String?) async throws -> ArchivedMessages { throw SessionPanelUnavailable() }
     func outsideSessions() async throws -> OutsideSessions { throw SessionPanelUnavailable() }
     func openOutside(_ token: String) async throws -> String { throw SessionPanelUnavailable() }
-    func planUsage(on computer: String?) async throws -> PlanUsage { throw SessionPanelUnavailable() }
+    func planUsage(on computer: String?, opened: Bool) async throws -> PlanUsage { throw SessionPanelUnavailable() }
+    func planUsage(on computer: String?) async throws -> PlanUsage { try await planUsage(on: computer, opened: false) }
     func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals { throw SessionPanelUnavailable() }
+    func usageForSession(on computer: String?, from: Int64, to: Int64, session: String) async throws -> UsageTotals { throw SessionPanelUnavailable() }
     func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows { throw SessionPanelUnavailable() }
 }

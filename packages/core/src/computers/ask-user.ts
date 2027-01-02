@@ -31,7 +31,7 @@ export function effectOfCall(method: string, fields?: Readonly<Record<string, un
   switch (method) {
     case "tree.remove": return "delete";
     case "tree.move": case "tree.transfer": return "move";
-    case "tree.write": case "tree.mkdir": case "tree.symlink": return "edit";
+    case "tree.write": case "tree.patch": case "tree.mkdir": case "tree.symlink": return "edit";
     // Tree 1.2, a mount's requests: no card of their own (none is in CALL_CARD_METHODS, so no signed answer lifts one);
     // they pass by the level or the mount's settled grant.
     case "tree.writeAt": case "tree.create": case "tree.setattr": return "edit";

@@ -142,6 +142,7 @@ pub struct Open {
 
 thread_local! {
     /// The host page asked for the Quiet parts, and its colours.
+    static JAPANESE: Cell<bool> = const { Cell::new(false) };
     static HOSTED: Cell<bool> = const { Cell::new(false) };
     static PALETTE: Cell<Option<Palette>> = const { Cell::new(None) };
     static OPEN: Cell<Open> = const { Cell::new(Open { left: false, right: false }) };
@@ -167,6 +168,7 @@ pub fn hosted() -> bool {
 
 pub fn host(on: bool) {
     HOSTED.set(on);
+    if !on { JAPANESE.set(false); }
 }
 
 pub fn palette() -> Palette {
@@ -208,8 +210,120 @@ pub fn set_dock(height: f32) {
     DOCK.set(height.max(0.0));
 }
 
+pub fn japanese() -> bool {
+    JAPANESE.get()
+}
+
+/// Local panel labels only. Callers pass filenames, document contents and command identifiers through unchanged.
+pub fn caption(text: &str) -> &str {
+    if !JAPANESE.get() {
+        return text;
+    }
+    match text {
+        "command `edit.undo` is not available right now: nothing to undo" | "nothing to undo" => "元に戻せる操作はありません",
+        "command `edit.redo` is not available right now: nothing to redo" | "nothing to redo" => "やり直せる操作はありません",
+        "Slide" => "スライド",
+        "New slide" => "新しいスライド",
+        "Move on" => "画面切り替え",
+        "Layout" => "レイアウト",
+        "None" => "なし",
+        "Background…" => "背景…",
+        "Color" => "色",
+        "Size" => "サイズ",
+        "Text" => "テキスト",
+        "Bold" => "太字",
+        "Italic" => "斜体",
+        "Underline" => "下線",
+        "Strikethrough" => "取り消し線",
+        "Alignment" => "配置",
+        "Line spacing" => "行間",
+        "Spacing" => "行間",
+        "Paragraph…" => "段落…",
+        "Notes" => "ノート",
+        "More" => "その他",
+        "Tools" => "ツール",
+        "Panels" => "パネル",
+        "All panels" => "すべてのパネル",
+        "All options" => "すべての設定",
+        "Picture" => "画像",
+        "Shapes" => "図形",
+        "Table" => "表",
+        "Chart" => "グラフ",
+        "List" => "リスト",
+        "Close" => "閉じる",
+        "Home" => "ホーム",
+        "Insert" => "挿入",
+        "Design" => "デザイン",
+        "Transitions" => "画面切り替え",
+        "Animations" => "アニメーション",
+        "Slide Show" => "スライドショー",
+        "Review" => "校閲",
+        "View" => "表示",
+        "Format" => "書式",
+        "Play" => "再生",
+        "Pause" => "一時停止",
+        "Playback and view" => "再生と表示",
+        "Media" => "メディア",
+        "Whole project" => "プロジェクト全体",
+        "Clip" => "クリップ",
+        "Graphics" => "グラフィック",
+        "Track mixer" => "トラックミキサー",
+        "Clip mixer" => "クリップミキサー",
+        "Properties" => "プロパティ",
+        "Keyframes and effects" => "キーフレームとエフェクト",
+        "Sound" => "サウンド",
+        "Effects" => "エフェクト",
+        "Effects and presets" => "エフェクトとプリセット",
+        "Markers" => "マーカー",
+        "History" => "履歴",
+        "Timeline" => "タイムライン",
+        "Opacity" => "不透明度",
+        "Warmth" => "色温度",
+        "Contrast" => "コントラスト",
+        "Shadows" => "シャドウ",
+        "Speed" => "速度",
+        "Volume" => "音量",
+        "Position" => "位置",
+        "Scale" => "スケール",
+        "Rotation" => "回転",
+        "Transition" => "トランジション",
+        "Record voice" => "音声を録音",
+        "Keyframe" => "キーフレーム",
+        "Import" => "読み込み",
+        "Export" => "書き出し",
+        "Duplicate" => "複製",
+        "Order" => "順序",
+        "Snap" => "スナップ",
+        "Select a clip first" => "先にクリップを選択してください",
+        "All keyframes" => "すべてのキーフレーム",
+        "All transitions and effects" => "すべてのトランジションとエフェクト",
+        "Add sound…" => "音声を追加…",
+        "Recording settings…" => "録音設定…",
+        "Record at the playhead" => "再生ヘッドの位置から録音",
+        "Video transition here" => "ここに映像のトランジションを追加",
+        "Audio transition here" => "ここに音声のトランジションを追加",
+        "Text to speech" => "テキスト読み上げ",
+        "Delete Repeated Word" => "重複した単語を削除",
+        "Ignore All" => "すべて無視",
+        "Add to Dictionary" => "辞書に追加",
+        "(no spelling suggestions)" => "（修正候補なし）",
+        "Not on this computer, shown in a similar font" => "このフォントが見つからないため、似たフォントで表示しています",
+        "Bullets" => "箇条書き",
+        "Numbering" => "段落番号",
+        "Align Left" => "左揃え",
+        "Align Right" => "右揃え",
+        "Center" => "中央揃え",
+        "Justify" => "両端揃え",
+        _ => text,
+    }
+}
+
 /// What the panel around the canvas asked for (a button in its top strip, a line of the name's menu).
 pub fn ask(what: String) {
+    if what == "locale:ja" || what == "locale:en" {
+        JAPANESE.set(what == "locale:ja");
+        return;
+    }
     ASKED.with_borrow_mut(|q| {
         if q.len() < 32 {
             q.push(what)
@@ -436,11 +550,18 @@ pub fn on_paper() {
     PAPER.set(true);
 }
 
+/// How far a shadow is blurred under a part of this size: one as wide as the part is high has no inside left, and its corners
+/// are painted twice along a thin line.
+fn blur_under(size: egui::Vec2, blur: u8) -> u8 {
+    blur.min((size.min_elem() * 0.8) as u8)
+}
+
 /// The soft surface every part rests on: two shadows, the fill, and a rim that only shows on a like ground.
 pub fn surface(p: &Painter, rect: Rect, radius: u8, look: &Look) {
     let r = CornerRadius::same(radius);
     let (far, near) = if look.dark && DARK_PAGE.get() && !PAPER.get() { (136, 102) } else { (30, 20) };
     for (y, blur, a) in [(10, 30, far), (2, 8, near)] {
+        let blur = blur_under(rect.size(), blur);
         p.add(Shadow { offset: [0, y], blur, spread: 0, color: Color32::from_rgba_unmultiplied(0x0E, 0x0E, 0x11, a) }.as_shape(rect, r));
     }
     p.rect_filled(rect, r, look.card);
@@ -640,6 +761,25 @@ pub fn asked_for<'a>(what: &'a str, word: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shadow_is_never_as_wide_as_its_part_is_high() {
+        // The page's count over a page (30 high) has a little less of it; the bar and every card keep theirs.
+        assert_eq!((blur_under(vec2(190.0, 30.0), 30), blur_under(vec2(190.0, 30.0), 8)), (24, 8));
+        assert_eq!((blur_under(vec2(456.0, BAR), 30), blur_under(vec2(250.0, 372.0), 30)), (30, 30));
+    }
+
+    #[test]
+    fn japanese_panel_labels_follow_the_host_without_changing_commands() {
+        ask("locale:ja".into());
+        assert_eq!(caption("command `edit.redo` is not available right now: nothing to redo"), "やり直せる操作はありません");
+        assert_eq!(caption("nothing to undo"), "元に戻せる操作はありません");
+        assert_eq!(caption("Speed"), "速度");
+        assert_eq!(caption("Move on"), "画面切り替え");
+        assert_eq!(caption("file.new"), "file.new");
+        ask("locale:en".into());
+        assert_eq!(caption("Speed"), "Speed");
+    }
 
     fn panel(w: f32) -> Places {
         set_dock(0.0);

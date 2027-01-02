@@ -54,9 +54,10 @@ object Typed {
 
     /** An engine notice: counts clamped into an Int (the core caps a list at 200; a count is the engine's own number). */
     fun notice(n: CNotice) = EngineNotice(n.id, n.text, n.names, n.more?.toLong()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt(), n.first, n.at,
-        n.count.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), n.seen, n.warning?.let(::warning), n.said)
+        n.count.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), n.seen, n.warning?.let(::warning), n.said, n.told?.let(::told), n.toldSaid?.let(::told))
+    fun told(t: com.waifucave.moss.phonecore.Told) = com.waifucave.moss.phone.model.Told(t.key, t.names.associate { it.name to it.value })
 
-    fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession)
+    fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession, portrait = b.portrait)
 
     fun order(o: com.waifucave.moss.phonecore.BotOrder) = com.waifucave.moss.phone.model.BotOrder(o.pinned, o.others)
     fun summary(s: CSummary) = BotSummary(
@@ -97,6 +98,7 @@ object Typed {
         manyAgents = r.manyAgents?.let { AgentProgress(it.call, it.running, it.finished, it.tokens) },
         pinsAt = r.pinsAt,
         inputQuestion = r.inputQuestion?.let { InputQuestion(it.seq, it.start, it.end) },
+        closing = r.closing?.let { ClosingCard(it.id, it.recap, it.ask, it.actions) },
         level = r.level, // the core keeps only the ids it knows, and `plan:` with one of them while it plans; none (an older engine) means the session follows its computer's level
         icon = r.icon, // the person's pick (`SessionIcon`'s form is checked by the core); one this phone doesn't draw falls back to the default pick
     )
@@ -185,14 +187,15 @@ object Typed {
             // A plugin's words, those of a connector's page with them: plain, and only the bot is told.
             is ItemKind.FromPlugin -> note(k.text)?.copy(forBot = true)
             // A command that waited for the person carries its outcome, which the screen says in the person's words. A note is its words, without the engine's label.
+            is ItemKind.SavedSecret -> ChatMessage(i.id, MessageRole.note, k.name, i.at, savedSecret = k.name)
             is ItemKind.Note -> {
-                k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)?.copy(reportOf = i.reportOf)?.let {
+                k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)?.copy(reportOf = i.reportOf, told = k.told?.let(::told))?.let {
                     // An older engine still sends the person two that only its bot needs.
                     if (bot && (k.label == "Plugin stopped" || k.label?.startsWith("Earlier on ") == true)) it.copy(forBot = true) else it
                 }
             }
             // A card in a bot's chat; a coding session keeps its line.
-            is ItemKind.Warning -> note(k.text)?.let { if (bot) it.copy(warning = warning(k.warning)) else it }
+            is ItemKind.Warning -> note(k.text)?.let { it.copy(told = k.told?.let(::told)).let { m -> if (bot) m.copy(warning = warning(k.warning)) else m.copy(lineWarning = warning(k.warning)) } }
             // A coding session's quiet lines, and what they go by (`QuietLines`). A bot's conversation has none.
             is ItemKind.TurnStarted -> quiet(QuietLine.Began)
             is ItemKind.ConnectionProblem -> quiet(QuietLine.Connection)
@@ -272,7 +275,7 @@ object Typed {
 
     /** What an item says about messages already shown (`turn_started`, `message_delivery`), applied to the session's marks. */
     fun deliveryChanges(i: SessionItem, t: DeliveryTracker): List<MarkChange> = when (val k = i.kind) {
-        is ItemKind.TurnStarted -> t.turnStarted(k.messages.map { it.toLong() }, i.seq.toLong())
+        is ItemKind.TurnStarted -> t.turnStarted(k.messages.map { it.toLong() }, i.seq.toLong(), k.tellsSent)
         is ItemKind.MessageDelivery -> t.delivery(k.messages.map { it.toLong() }, when (k.state) {
             CDeliveryState.TAKEN -> DeliveryChange.taken
             CDeliveryState.WAITING -> DeliveryChange.waiting

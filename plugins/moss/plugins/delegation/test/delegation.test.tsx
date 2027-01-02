@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { LocaleSchema, TOKEN_NAMES } from "@waifucave/moss-plugin-sdk";
 import en from "../locales/en.json" with { type: "json" };
 import manifest from "../moss.json" with { type: "json" };
@@ -139,4 +139,16 @@ describe("the look", () => {
     expect(named).toContain("--moss-color-hairline");
     expect(named.filter((prop) => !known.has(prop))).toEqual([]);
   });
+});
+
+test("a refused copy never leaves Copied on the button", async () => {
+  let refuse = false;
+  render(<DelegationView copy={() => { if (refuse) throw new Error("Unavailable"); }} />);
+  const button = screen.getByLabelText("Copy Codex");
+  await act(async () => { fireEvent.click(button); });
+  expect(button.textContent).toBe("Copied");
+  refuse = true;
+  await act(async () => { fireEvent.click(button); });
+  expect(button.textContent).toBe("Copy");
+  expect(screen.getByRole("alert")).toBeTruthy();
 });

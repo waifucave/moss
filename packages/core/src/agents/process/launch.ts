@@ -20,6 +20,7 @@
 //   S5 measured exited on SIGTERM.
 import { spawn, type ChildProcess } from "node:child_process";
 import { noteSpawned } from "../../auth/moss-caller";
+import { programStart } from "../program-path";
 import { spawnPlan } from "./spawn-plan";
 import { descendantsOf, readProcessTable, type ProcessTableReader } from "./table";
 
@@ -92,6 +93,12 @@ export interface LaunchedAgent {
 export const STOP_GRACE_MS = 3_000;
 
 export { spawnPlan };
+
+/** `launchContained` for a program the person has, as `programStart` says it is started. */
+export async function startContained(spec: LaunchSpec, opts: { table?: ProcessTableReader; job?: AgentJobLike } = {}): Promise<LaunchedAgent> {
+  const [command, ...before] = await programStart(spec.command, spec.env);
+  return launchContained({ ...spec, command, args: [...before, ...spec.args] }, opts);
+}
 
 export function launchContained(spec: LaunchSpec, opts: { table?: ProcessTableReader; job?: AgentJobLike } = {}): LaunchedAgent {
   const posix = process.platform !== "win32";

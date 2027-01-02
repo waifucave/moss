@@ -1,5 +1,13 @@
 import SwiftUI
 
+/// The button underneath gets the original. Its preview can already be on the phone.
+struct DownloadSign: View {
+    var body: some View {
+        MossGlyph(.downCircle, size: 23).padding(5).background(.regularMaterial, in: Circle())
+            .padding(8).allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 /// The pictures of one message stand in one row, however they came: a message sent with files is an event for its words and one for every ten files
 /// (`withMessage`; the first of a message without words is the message itself), and until 2026-12-27 a bot could name its pictures in a `photos` block of its words. Only how they are drawn: old conversations
 /// show it too. The desktop's `photoRows.ts` holds the same rules.
@@ -111,7 +119,7 @@ struct PhotoRow: View {
         let there = f.n > 0 && f.state != "missing", key = KeptFiles.key(f, message), coming = there ? kept.coming[key] : nil
         let image = f.file.flatMap { library?.small[$0] } ?? f.still, shape = image.map { $0.size.width / max(1, $0.size.height) } ?? 1
         // How it stands, only where a press can't bring it.
-        let word = there ? kept.word(f) ?? kept.refused[key] : nil, shut = !there || kept.shut(f)
+        let word = there ? kept.word(f) ?? kept.refused[key].map { phoneText($0) } : nil, shut = !there || kept.shut(f)
         // Its small picture may still come: until then its place is empty.
         let waits = there && library != nil && f.preview == nil && word == nil && f.file.map { !kept.without.contains($0) } == true
         let name = f.title ?? (f.name.isEmpty ? phoneText("Photo") : phoneText("Picture: ") + f.name)
@@ -126,6 +134,7 @@ struct PhotoRow: View {
                     }
                 }
                 .frame(height: Self.high)
+                .overlay(alignment: .topTrailing) { if !shut, coming == nil, !kept.here.contains(key), onOpen != nil { DownloadSign() } }
                 .overlay { if let coming { FetchRing(coming: coming).padding(12).background(.regularMaterial, in: Circle()) } }
                 if f.title != nil || f.caption != nil || word != nil {
                     VStack(alignment: .leading, spacing: 2) {

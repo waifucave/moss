@@ -19,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too. transfer-speed: only the file copy's speed table (`tree.copy` of a 1 GiB file over the real link against the raw stream, both ways, on a fast link and, on Linux, one shaped to 100 Mbit/s with a 20 ms round trip); it measures and gates nothing. acceptance-upgrade: only the upgrade pair from source (scripts/acceptance/upgrade.ts: the `from` build keeps its state, this build starts on it), one macOS job; nothing else starts it"
+        description: "all: every job. link: the link suites on Linux, Windows and macOS (set areas=typecheck to include typechecking). acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too. transfer-speed: only the file copy's speed table (`tree.copy` of a 1 GiB file over the real link against the raw stream, both ways, on a fast link and, on Linux, one shaped to 100 Mbit/s with a 20 ms round trip); it measures and gates nothing. acceptance-upgrade: only the upgrade pair from source (scripts/acceptance/upgrade.ts: the `from` build keeps its state, this build starts on it), one macOS job; nothing else starts it"
         type: choice
-        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device, bridge-proof, transfer-speed, acceptance-upgrade, macos]
+        options: [all, link, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device, bridge-proof, transfer-speed, acceptance-upgrade, macos]
         default: all
       units:
         description: "with only=acceptance or acceptance-linux: just these acceptance units (comma list, e.g. surface-copy-host,browser-host); empty runs every unit. With scope=own: these units run too. With only=macos: just these test files of the core (comma list of repo paths)"
@@ -105,6 +105,10 @@ permissions:
 
 # The Rust the link sidecar (native/link) builds with: the link job, the macos job's link leg and the packages.
 env:
+  # A fetch that brings nothing for a minute ends and is tried again (the checkout tries three times): one stood still for 17 minutes, until the job's limit
+  # (run 52518807772).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
   RUST_TOOLCHAIN: 1.99.1
   CARGO_TERM_COLOR: never
 
@@ -158,6 +162,7 @@ jobs:
       mount: ${{ steps.areas.outputs.mount }}
       scripts: ${{ steps.areas.outputs.scripts }}
       scriptsmac: ${{ steps.areas.outputs.scriptsmac }}
+      screen_tests: ${{ steps.areas.outputs.screen_tests }}
       codegen: ${{ steps.areas.outputs.codegen }}
       swift: ${{ steps.areas.outputs.swift }}
       verify: ${{ steps.areas.outputs.verify }}
@@ -195,6 +200,9 @@ jobs:
       # the run that has when it is tested in full all the same (`repeats`, one proven landing in ten).
       left_to: ${{ steps.asked.outputs.left_to }}
       repeats: ${{ steps.asked.outputs.repeats }}
+      # The workflows that run beside a lane's run on the same head (scripts/ci/lane-runs.ts COVERED): both gates read how each ended. Empty: nobody said,
+      # which is not "none" (`[]`).
+      covered: ${{ steps.beside.outputs.covered }}
       # The acceptance units this run starts (a JSON list: the matrix of `acceptance` and `acceptance-linux`) and what the run says
       # about its own size (printed by `lane gate`, so a green gate is never mistaken for a full run).
       acceptance_units: ${{ steps.areas.outputs.acceptance_units }}
@@ -301,6 +309,8 @@ jobs:
                elif [ "$ONLY" = bridge-proof ] || [ "$ONLY" = transfer-speed ]; then
                  # The bridge proof and the transfer speed table are jobs of their own (`bridge-proof`, `transfer-speed`): no area, no acceptance unit.
                  bun scripts/ci-changes.ts --only-none --why "a manual run of only: $ONLY"
+               elif [ "$ONLY" = link ]; then
+                 bun scripts/ci-changes.ts --only-area link --areas "$AREAS" --why "a manual run of only: link"
                elif [ "$ONLY" = preview-device ]; then
                  bun scripts/ci-changes.ts --only-area previewdevice --why "a manual run of only: $ONLY"
                elif [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ] || [ "$ONLY" = acceptance-windows ] || [ "$ONLY" = computers-windows ] || [ "$ONLY" = win-peer-probe ] || [ "$ONLY" = acceptance-upgrade ]; then
@@ -340,8 +350,9 @@ jobs:
 
       # A newer head cancels the lane's QUEUED runs on older heads (every workflow, every kind; never a run in progress or one with at least half
       # of its jobs finished, main, an integration branch, the merge queue or a schedule), and the workflow this run covers in place of its own push trigger is dispatched when the diff touches
-      # its paths. A failure of either is a warning: it never fails the run.
+      # its paths. A failure of either is a warning here; the gates ask for each of those workflows and are red without it.
       - name: Older heads' queued runs, and the workflows this run covers
+        id: beside
         if: ${{ startsWith(github.head_ref || github.ref_name, 'lane/') && github.event_name != 'merge_group' }}
         continue-on-error: true
         env:
@@ -356,7 +367,7 @@ jobs:
         run: |
           created="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .created_at 2>/dev/null || true)"
           bun scripts/ci/lane-runs.ts cancel-older --ref "$REF_NAME" --sha "$SHA" --created-at "$created" --event "$EVENT" --repo "$REPO" || true
-          if [ "$EVENT" = workflow_dispatch ] && [ "$ONLY" = all ] && [ -n "$BASE" ]; then
+          if [ "$EVENT" = workflow_dispatch ] && [ "$ONLY" = all ]; then
             bun scripts/ci/lane-runs.ts dispatch-covered --ref "$REF_NAME" --sha "$SHA" --base "$BASE" --repo "$REPO" || true
           fi
 
@@ -945,7 +956,9 @@ jobs:
           # The bundled plugins' inputs are checked against the tarballs bun.lock pins (#285): GitHub Packages needs
           # the token to read the @waifucave ones, as for the install.
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bun scripts/build-packages.ts --arch ${{ matrix.arch }} --check
+          # A plugin's build file may pin a CI artifact until its release is out (the editors' programs): it is read with this token.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/build-packages.ts --arch ${{ matrix.arch }} --check --allow-ci-artifacts
 
       # The folder holds exactly the artifact table's files for this system, both apps (the build checked it; this is the log's proof).
       - name: Every artifact of the table is built, and nothing else
@@ -1273,13 +1286,29 @@ jobs:
           unset MOSS_HOME
           # Who can say `host.ready` for an AppImage launch (the host.ready identity check): the app records the .AppImage FILE as its
           # bundlePath, so no installed host executable is known and a release build refuses every host.ready. Printed, not asserted: the
-          # fact the person's AppImage run rests on (no host: no tray, pill, island or browser views, as before this check).
+          # fact the person's AppImage run rests on (no host: no tray, pill or browser views, as before this check).
           fact="$(mktemp -d)"; mkdir -p "$fact/apps"
           printf '{"record":1,"program":"code","bundlePath":"%s","release":"0.0.0","carries":{"engine":true,"host":true},"seenAt":1}\n' "$appimage" > "$fact/apps/code.json"
           bun -e 'const { hostExecutables } = await import("./packages/core/src/platform/login/host-exe"); const { hostImageCheck } = await import("./packages/core/src/host/host-image"); const h = process.argv[1]!; const known = hostExecutables(h, "linux"); console.log("appimage-host: known installed host executables:", JSON.stringify(known)); console.log("appimage-host: verdict for the AppImage file as a peer:", JSON.stringify(hostImageCheck({ home: h, os: "linux", dist: true, env: {} })("1:1")));' "$fact"
           # The AppImage's host, on the real AppImage: the record names the file, its own mount's programs are accepted, stand-ins are not.
           sudo apt-get install -y -qq --no-install-recommends libfuse2t64 fuse3 || sudo apt-get install -y -qq --no-install-recommends libfuse2 fuse3 || true
           echo "appimage-host: the real AppImage mounted:"; (command -v xvfb-run >/dev/null || sudo apt-get install -y -qq --no-install-recommends xvfb); xvfb-run -a bun scripts/release/appimage-host-check.ts "$appimage" || status=1
+          exit $status
+
+      # A bot's OfficeOpen with no panel, by the program that came in the installer (scripts/release/installed-office-check.ts): the deb as
+      # installed, under Ubuntu's own settings; then the AppImage, which can't add the sandbox's profile, with that restriction lifted.
+      - name: The installed programs open a document for a bot (deb, AppImage)
+        if: ${{ !cancelled() }}
+        run: |
+          version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
+          sudo apt-get install -y -qq "./apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb"
+          status=0
+          bun scripts/release/installed-office-check.ts deb /opt/moss/resources/daemon/moss-core || status=1
+          sudo apt-get remove -y -qq moss
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          appimage="$(ls "$PWD"/apps/desktop/out/dist/MOSS-[0-9]*.AppImage | head -1)"
+          ai="$(mktemp -d)"; (cd "$ai" && "$appimage" --appimage-extract > /dev/null)
+          bun scripts/release/installed-office-check.ts AppImage "$ai/squashfs-root/resources/daemon/moss-core" || status=1
           exit $status
 
       # Both rpms in a Fedora container (the runner has docker): installed, `moss` answers, removed one at a time. For the
@@ -1299,6 +1328,10 @@ jobs:
             for root in /opt/moss-code /opt/moss; do d=$(dirname "$(readlink -f $root/resources/daemon/moss-mount)"); while :; do s=$(stat -c "%U %a" "$d"); echo "mount path: $d $s"; { [ "${s%% *}" = root ] && [ $(( 0${s##* } & 022 )) = 0 ]; } || { echo "$d is not root alone: $s"; exit 1; }; [ "$d" = / ] && break; d=$(dirname "$d"); done; done
             for root in /opt/moss-code /opt/moss; do $root/resources/daemon/moss-mount --bwrap-paths | grep -qx /usr/bin/bwrap; done
             bash /rel/host-identity-check.sh rpm-host /opt/moss-code/moss-code /opt/moss/resources/host/moss-host
+            # One copy of what both carry (after-install.sh), and the packages own check still reads true of every linked file.
+            linked=$(find /opt/moss -type f -links +1 | wc -l); echo "one copy: $linked files of MOSS have a second name"; test "$linked" -gt 1000
+            rpm -V moss moss-code > /tmp/verify || true; cat /tmp/verify
+            while read -r line; do f="${line##* }"; if [ -f "$f" ] && [ "$(stat -c %h "$f")" -gt 1 ]; then echo "a linked file reads as changed: $line"; exit 1; fi; done < /tmp/verify
             MOSS_HOME="$(mktemp -d)" moss --version
             rpm -e moss
             # rpm leaves a directory it did not list; what matters is that no file or link of the app is left.
@@ -1392,7 +1425,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # The macOS installer here, the Windows one in `installers-windows` (kept out of `lane-gate`): the job runs in the
+      # The macOS installer here, the Windows ones in `installers-windows-build` and the two after it (kept out of `lane-gate`): the job runs in the
       # merge queue and on a manual run only (a pull request takes none).
       matrix:
         include:
@@ -1462,8 +1495,10 @@ jobs:
           # The bundled plugins' inputs are checked against the tarballs bun.lock pins (#285): GitHub Packages needs
           # the token to read the @waifucave ones, as for the install.
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A plugin's build file may pin a CI artifact until its release is out (the editors' programs): it is read with this token.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          bun scripts/release/build.ts --channel latest
+          bun scripts/release/build.ts --channel latest --allow-ci-artifacts
           ls -l apps/desktop/out/dist
 
       # What fills the installers: the largest pieces of each app, with what each is for (scripts/release/installer-sizes.ts).
@@ -1552,13 +1587,46 @@ jobs:
         run: bun scripts/release/check-artifacts.ts --os ${{ matrix.os }}
 
       # Both apps installed from what was built, checked and removed (scripts/release/install-check.ts): the dmgs mounted read-only
-      # and their apps copied out on macOS, the NSIS installers run silently on Windows, removing MOSS first and then MOSS Code.
-      - name: Install both apps, check them, and remove them
+      # and their apps copied out. Windows does this on runners of their own (`installers-windows` and `installers-windows-one-copy`),
+      # from the two installers kept here.
+      - name: Install both apps, check them, and remove them (macOS)
+        if: matrix.os == 'mac'
         shell: bash
         run: bun scripts/release/install-check.ts ${{ matrix.os }}
 
-  installers-windows:
-    name: installers · ${{ matrix.os }} (${{ matrix.what }})
+      # What each installer holds by size and checksum, for the jobs that fetch them (scripts/ci/kept-files.sh).
+      - name: The list of the installers to keep (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash scripts/ci/kept-files.sh list installers-win apps/desktop/out/dist/*Setup-*.exe
+
+      # Compressed already. As every upload here, not this job's verdict: a job that finds no artifact fails.
+      - name: Keep the installers for the jobs that install them (Windows)
+        if: runner.os == 'Windows'
+        id: installers
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: installers-win
+          path: |
+            apps/desktop/out/dist/*Setup-*.exe
+            apps/desktop/out/dist/installers-win.sha256
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Say so when the installers were not kept
+        if: ${{ !cancelled() && steps.installers.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: installers-win
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
+
+  # The Windows installers, built once and checked for everything their files and the built tree can answer.
+  installers-windows-build:
+    name: installers · ${{ matrix.os }} (${{ matrix.what }}, build)
     needs: changes
     if: github.event_name != 'pull_request' && needs.changes.outputs.installers == 'true'
     runs-on: ${{ matrix.runner }}
@@ -1577,6 +1645,90 @@ jobs:
               native/screen/windows -> target
               native/mount -> target
     steps: *installers-steps
+
+  # Both apps installed from those installers, checked and removed (scripts/release/install-check.ts --part rest): the NSIS
+  # installers run silently, MOSS removed first and then MOSS Code. The one copy's rows run beside this, in the next job.
+  installers-windows:
+    name: installers · ${{ matrix.os }} (${{ matrix.what }})
+    needs: [changes, installers-windows-build]
+    if: github.event_name != 'pull_request' && needs.changes.outputs.installers == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: win, runner: windows-latest, what: NSIS, part: rest }
+    steps: &installers-win-rows
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: installers-win
+          path: apps/desktop/out/dist
+
+      # A download that was cut short has ended with success before: what isn't whole is fetched once more, and nothing is installed until all of it is.
+      - name: Whether the installers arrived whole
+        id: arrived
+        run: bash scripts/ci/kept-files.sh check "apps/desktop/out/dist" installers-win
+        shell: bash
+
+      - name: Once more, what was cut short
+        if: steps.arrived.outputs.again != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: ${{ steps.arrived.outputs.again }}
+          merge-multiple: true
+          path: apps/desktop/out/dist
+
+      - name: The installers are whole
+        run: bash scripts/ci/kept-files.sh whole "apps/desktop/out/dist" installers-win
+        shell: bash
+
+      # The image ships with Defender's real-time protection off: the one copy (files with two names) is tried, and timed,
+      # with it on, as a person has it.
+      - name: Defender's real-time protection on (Windows)
+        shell: pwsh
+        run: |
+          foreach ($p in (Get-MpPreference).ExclusionPath) { Remove-MpPreference -ExclusionPath $p -ErrorAction SilentlyContinue }
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Start-Sleep 10
+          if (-not (Get-MpComputerStatus).RealTimeProtectionEnabled) { throw 'Defender real-time protection did not come on' }
+
+      - name: Install both apps and check this part's rows
+        shell: bash
+        run: bun scripts/release/install-check.ts ${{ matrix.os }} --part ${{ matrix.part }}
+
+  # What both apps carry is kept once: the rows in three sets that don't build on each other, a runner to each, and each
+  # installs what it starts from (WIN_PARTS in scripts/release/install-check.ts).
+  installers-windows-one-copy:
+    name: "installers · ${{ matrix.os }} (${{ matrix.what }}, one copy: ${{ matrix.look }})"
+    needs: [changes, installers-windows-build]
+    if: github.event_name != 'pull_request' && needs.changes.outputs.installers == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: win, runner: windows-latest, what: NSIS, look: set up over, part: one-copy-over }
+          - { os: win, runner: windows-latest, what: NSIS, look: while the step runs, part: one-copy-step }
+          - { os: win, runner: windows-latest, what: NSIS, look: one app and the home, part: one-copy-alone }
+    steps: *installers-win-rows
 
   # The tree and the computers (J-M1) on Linux and Windows: the core's tree and computers tests, with lane B's
   # conformance suites run against the real code, and several computers on the fake link. macOS runs them in the core
@@ -2053,6 +2205,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
+
+      - name: Screen helper unit tests
+        if: needs.changes.outputs.screen_tests == 'true' && contains(matrix.parts, 'scripts')
+        timeout-minutes: 8
+        run: swift test --package-path native/screen/macos
 
       # The link job's macOS leg (link: moss-link built, the core's link tests over it).
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
@@ -2840,6 +2997,8 @@ jobs:
       - name: The editors that come with MOSS (the plugin's build file's pinned releases, scripts/ci/stage-source-builds.ts)
         if: matrix.unit == 'office' || matrix.unit == 'creative' || matrix.unit == 'media'
         run: bun scripts/ci/stage-source-builds.ts plugins/${{ matrix.unit }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Mochi Maker's editor, which comes with MOSS
         if: matrix.unit == 'plugin-app'
@@ -3054,6 +3213,8 @@ jobs:
       - name: The editors that come with MOSS (the plugin's build file's pinned releases, scripts/ci/stage-source-builds.ts)
         if: matrix.unit == 'office' || matrix.unit == 'creative' || matrix.unit == 'media'
         run: bun scripts/ci/stage-source-builds.ts plugins/${{ matrix.unit }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Mochi Maker's editor, which comes with MOSS
         if: matrix.unit == 'plugin-app'
@@ -3304,6 +3465,8 @@ jobs:
       - name: The editors that come with MOSS (the plugin's build file's pinned releases, scripts/ci/stage-source-builds.ts)
         if: matrix.unit == 'office' || matrix.unit == 'creative' || matrix.unit == 'media'
         run: bun scripts/ci/stage-source-builds.ts plugins/${{ matrix.unit }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Mochi Maker's editor, which comes with MOSS
         if: matrix.unit == 'plugin-app'
@@ -3428,12 +3591,18 @@ jobs:
   # anything but a GitHub-hosted runner. Not a part of either gate and not of any acceptance matrix: by hand with `only=preview-device`, and in a scoped run
   # that changes the plugin or the unit's own scripts (the `previewdevice` area, scripts/ci-changes.ts, a parked one).
   preview-device:
-    name: preview-device (macos-26, Xcode 26.6)
+    name: preview-device · ${{ matrix.family }} (macos-26, Xcode 26.6)
     needs: [changes, typecheck-own, workspaces-pr, core-linux-own, scripts-own]
     if: ${{ !cancelled() && needs.typecheck-own.result != 'failure' && needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts-own.result != 'failure' && (github.event_name == 'workflow_dispatch' && (github.event.inputs.only == 'preview-device' || needs.changes.outputs.previewdevice == 'true')) }}
     runs-on: macos-26
     timeout-minutes: 30
+    # A Mac for each: iOS's own first start takes most of a runner for minutes, and the iPad's share of one job ended it in the middle of its rows.
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [iPad, iPhone]
     env:
+      MOSS_PREVIEW_FAMILY: ${{ matrix.family }}
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
@@ -3491,7 +3660,7 @@ jobs:
         continue-on-error: true
         if: ${{ !cancelled() }}
         with:
-          name: acceptance-preview-device${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          name: acceptance-preview-device-${{ matrix.family }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-preview-device
           retention-days: 7
           if-no-files-found: warn
@@ -3500,7 +3669,7 @@ jobs:
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         shell: bash
         env:
-          ARTIFACT: acceptance-preview-device${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          ARTIFACT: acceptance-preview-device-${{ matrix.family }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
         run: |
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
@@ -4130,7 +4299,8 @@ jobs:
     # (the last five count only in an own run: there a Linux job the queue adds can be the lane's own check; see "Every job passed")
     needs: [changes, names, machine, sealed-core, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, typecheck-own, workspaces-at-once, core-linux-at-once, scripts-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard, cli-linux, mount-tests, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # (It waits for what runs beside this run, at most an hour and a quarter.)
+    timeout-minutes: 90
     permissions:
       contents: read
       # The covered merges' step lists this workflow's earlier runs on the branch.
@@ -4212,9 +4382,32 @@ jobs:
             head -60 merges.txt | sed 's/^/- /'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The workflows that were started beside a lane's run, on the same head (scripts/ci/lane-runs.ts COVERED): red here when one is red, was ended or
+      # never started. This job comes last, when most have long ended.
+      - name: Where the list of them is
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && startsWith(github.ref_name, 'lane/') }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Bun
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && startsWith(github.ref_name, 'lane/') }}
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Every part passed that runs beside this run
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && startsWith(github.ref_name, 'lane/') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          COVERED: ${{ needs.changes.outputs.covered }}
+        run: bun scripts/ci/lane-runs.ts read-covered --ref "$REF_NAME" --sha "$SHA" --repo "$REPO"
+
       # An own run (scope=own) counts the Linux jobs the merge queue adds too (the CLI's, the mount's, the Linux and packaged acceptance): there
       # they run only as the lane's own checks. Every other run counts what it always did. The Windows jobs stay out of the lane gate.
       - name: Every job passed, or was not needed
+        if: ${{ !cancelled() }}
         env:
           NEEDS: ${{ toJSON(needs) }}
           OWN: ${{ needs.changes.outputs.own }}
@@ -4366,11 +4559,38 @@ jobs:
     name: gate
     # (Always for a pull request and the merge queue, which wait for this verdict: a cancelled job is not green. A run by hand as the lane gate.)
     if: ${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}
-    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, typecheck-own, workspaces-at-once, core-linux-at-once, scripts-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged, computers-windows, computers-windows-packaged, short-tests]
+    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, installers-windows-build, installers-windows, installers-windows-one-copy, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, typecheck-own, workspaces-at-once, core-linux-at-once, scripts-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged, computers-windows, computers-windows-packaged, short-tests]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # (It waits for what runs beside a lane's run, at most an hour and a quarter.)
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
     steps:
+      # The workflows that were started beside a lane's run, on the same head (scripts/ci/lane-runs.ts COVERED): red here when one is red, was ended or
+      # never started. This job comes last, when most have long ended.
+      - name: Where the list of them is
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && startsWith(github.ref_name, 'lane/') }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Bun
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && startsWith(github.ref_name, 'lane/') }}
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Every part passed that runs beside this run
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && startsWith(github.ref_name, 'lane/') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          COVERED: ${{ needs.changes.outputs.covered }}
+        run: bun scripts/ci/lane-runs.ts read-covered --ref "$REF_NAME" --sha "$SHA" --repo "$REPO"
+
       - name: Every job passed, or was not needed
+        if: ${{ !cancelled() }}
         env:
           NEEDS: ${{ toJSON(needs) }}
           EXPECTED: ${{ needs.changes.outputs.expected_jobs }}

@@ -1,6 +1,7 @@
 // MOSS's window under happy-dom, with a stub bridge: what a bot wrote is drawn as text and never as markup (the
 // reviewer's list for lane MA, item 4), every face has its mood in words beside it, a piece the engine doesn't serve
 // yet shows as waiting, and the cards go where the router placed them (the conversation's own, else the strip).
+import { CARD_SEEN_MS } from "@waifucave/moss-plugin-sdk/card-starter";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -8,7 +9,7 @@ import { join } from "node:path";
 import type { ConversationPage, MossBridge, MossView } from "../src/shared/view";
 import { THINKING } from "../src/window/conversation/thinkingLine";
 import { PACE } from "../src/window/conversation/bubblePace";
-import { writing } from "../src/window/conversation/writtenStep";
+import { CHANGE } from "../src/window/conversation/writtenStep";
 
 GlobalRegistrator.register();
 // The kit draws on a canvas, which happy-dom has none of: a 2D context that draws nothing.
@@ -48,17 +49,18 @@ let handTo: ((bot: string, items: import("../src/shared/view").Attached[], why?:
 let saidTo: ((cardId: string, words: string) => void)[] = [];
 let frameOf: ((id: string) => string) | undefined;
 let heightTo: ((cardId: string, height: number) => void)[] = [];
+const { LIVE_AFTER_MS } = await import("../src/window/faces/live");
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
   return {
-    retryEngine: async () => {}, view: async () => v, onHanded: (fn) => { handTo = fn; return () => {}; }, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
+    retryEngine: async () => {}, installUpdate: async () => true, view: async () => v, onHanded: (fn) => { handTo = fn; return () => {}; }, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
     send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {}, placeBot: (bot, to) => { placed.push({ bot, ...to }); }, pinBot: (bot, pinned) => { placed.push({ bot, pinned }); },
     routines: async () => ({ rows: [], away: [] }), routineStarts: async () => undefined, connectPart: async () => ({ ok: false, why: "no" }), routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     createRoutine: async () => ({ ok: false, why: "no" }), editRoutine: async () => ({ ok: false, why: "no" }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
     cardFrame: async (id) => frameOf?.(id), onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
     addPlugin: async () => ({ ok: false, why: "no" }), settings: async () => ({ account: "waiting", signIns: "waiting", computers: "waiting", devices: "waiting" }),
-    botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, appearance: async () => ({ theme: "system" as const }), setAppearance: async () => false, appIcon: async () => "auto", setAppIcon: async () => true, notifications: async () => ({ waiting: true as const }), setNotification: async () => ({ ok: false as const, why: "no" }), relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), submitSecret: async () => false, pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
+    botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => ({ ok: false }), appearance: async () => ({ theme: "system" as const }), setAppearance: async () => false, appIcon: async () => "auto", setAppIcon: async () => true, notifications: async () => ({ waiting: true as const }), setNotification: async () => ({ ok: false as const, why: "no" }), relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), submitSecret: async () => false, pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
     setPermission: async () => false, signIn: async () => ({ ok: false, why: "no" }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "no" }), accountSignOut: async () => ({ ok: false, why: "no" }),
     botRecord: async () => ({ waiting: true }), botInstructions: async () => ({ waiting: true }), editBot: async () => false, models: async () => ({ waiting: true }),
     setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), openTerms: async () => false, setDefaultModel: async () => ({ ok: false, why: "no" }), skipSetup: async () => false, sandbox: async () => ({ waiting: true }), setUpSandbox: async () => ({ waiting: true }), screenGrants: async () => ({ waiting: true }), askScreenGrants: async () => ({ waiting: true }), cliPath: async () => ({ waiting: true }), setCliPath: async () => ({ waiting: true }),
@@ -123,6 +125,153 @@ test("removing a bot while its look is open closes the editor even after Bring b
   await act(async () => { viewTo.at(-1)!(view({ bots: view().bots.slice(1) })); });
   await act(async () => { viewTo.at(-1)!(view()); });
   expect(r.container.querySelectorAll("[data-bot-look]")).toHaveLength(0);
+  r.unmount();
+});
+
+test("a bot with a portrait is shown by it wherever it is small, and one without keeps its face", async () => {
+  const portrait = "data:image/webp;base64,UklGRg==", v = view();
+  const r = await draw({ ...v, bots: [{ ...v.bots[0]!, portrait }, v.bots[1]!] }, { bot: "juniper", messages: [], hasMore: false });
+  const row = (id: string) => r.container.querySelector(`[data-bot-row=${id}]`)!;
+  expect([row("juniper").querySelector("img.bot-portrait")?.getAttribute("src"), row("juniper").querySelector(".face"), row("juniper").querySelector("[data-unread]") !== null]).toEqual([portrait, null, true]);
+  expect([row("kite").querySelector(".bot-portrait"), row("kite").querySelector(".face") !== null]).toEqual([null, true]);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-find-open]")!); });
+  expect(document.querySelectorAll("[role=dialog] img.bot-portrait").length).toBe(1);
+  r.unmount();
+});
+
+test("a bot whose character has no portrait yet gets one drawn out of sight, one bot at a time, and never the one whose chat makes its own", async () => {
+  const { PortraitMaker } = await import("../src/window/faces/PortraitMaker");
+  const { render } = await import("@testing-library/react");
+  const asked: unknown[][] = [], closed: string[] = [], had = (window as unknown as { moss: unknown }).moss;
+  (window as unknown as { moss: unknown }).moss = { figureOpen: async (...a: unknown[]) => { asked.push(a); return a[0] === "kite" ? undefined : { src: `about:blank#${String(a[0])}`, size: "small" }; }, figureClose: (s: string) => { closed.push(s); } };
+  const bot = (id: string, portrait?: string) => ({ id, name: id, mood: "idle" as const, ...(portrait !== undefined ? { portrait } : {}) });
+  const rows = [bot("juniper"), bot("kite"), bot("luna"), bot("nova")] as never[];
+  const settle = () => act(async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 2)); });
+  const r = render(<PortraitMaker bots={rows} open="juniper" rev={1} after={0} />);
+  await settle();
+  const frames = () => [...document.querySelectorAll("iframe.portrait-maker")].map((f) => f.getAttribute("src"));
+  expect([asked, frames()]).toEqual([[["kite", undefined, true], ["luna", undefined, true]], ["about:blank#luna"]]);
+  r.rerender(<PortraitMaker bots={[rows[0]!, rows[1]!, bot("luna", "data:image/webp;base64,UklGRg==") as never, rows[3]!]} open="juniper" rev={1} after={0} />);
+  await settle();
+  expect([closed, frames(), asked.length]).toEqual([["about:blank#luna"], ["about:blank#nova"], 3]);
+  r.unmount();
+  (window as unknown as { moss: unknown }).moss = had;
+});
+
+test("a bot's character stands in the place of its face once it can be drawn, and the face comes back when it can't; a bot without one keeps its face", async () => {
+  const asked: string[] = [], closed: string[] = [];
+  const src = "moss-figure://one/";
+  const v = view(), api = stub(v, { bot: "juniper", messages: [], hasMore: false });
+  let has = true;
+  Object.assign(api, { figureOpen: async (bot: string) => { asked.push(bot); return has && bot === "juniper" ? { src, size: "medium" as const } : undefined; }, figureClose: (s: string) => { closed.push(s); } });
+  window.moss = api;
+  const r = render(h(App));
+  await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=juniper]")!); await new Promise((res) => setTimeout(res, 10)); });
+  const head = () => r.container.querySelector(".conversation__who")!;
+  const frame = head().querySelector("iframe") as HTMLIFrameElement;
+  expect([frame.getAttribute("src"), frame.getAttribute("aria-hidden"), head().querySelector(".face") !== null]).toEqual([src, "true", true]);
+  const say = (stands: boolean, origin = "moss-figure://one") => act(async () => { window.dispatchEvent(Object.assign(new Event("message"), { data: { stands }, origin, source: frame.contentWindow })); });
+  await say(true, "https://example.com");
+  expect(head().querySelector(".face")).not.toBeNull();
+  await say(true);
+  expect([head().querySelector(".face"), head().querySelector("[data-character]")?.getAttribute("data-size")]).toEqual([null, "medium"]);
+  await say(false);
+  expect(head().querySelector(".face")).not.toBeNull();
+  await say(true);
+  // Taken away in its look page: the settings changed, and it is asked again.
+  has = false;
+  await act(async () => { viewTo.at(-1)!({ ...v, settingsRev: 1 }); await new Promise((res) => setTimeout(res, 10)); });
+  expect([head().querySelector("iframe"), head().querySelector(".face") !== null, closed]).toEqual([null, true, [src]]);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=kite]")!); await new Promise((res) => setTimeout(res, 10)); });
+  expect([asked.at(-1), head().querySelector("iframe"), head().querySelector(".face") !== null]).toEqual(["kite", null, true]);
+  r.unmount();
+});
+
+test("a character in the sidebar: the open bot's is the drawing at the top of its chat, another's is drawn there small, and the still portrait stands until then", async () => {
+  const g = globalThis as unknown as Record<string, unknown>, had = g.IntersectionObserver;
+  g.IntersectionObserver = class { constructor(private readonly heard: (e: unknown[]) => void) {} observe(target: unknown) { this.heard([{ target, isIntersecting: true }]); } unobserve() {} disconnect() {} };
+  const portrait = "data:image/webp;base64,UklGRg==", v = view(), asked: unknown[][] = [], closed: string[] = [];
+  const all = { ...v, bots: v.bots.map((b) => ({ ...b, portrait })) };
+  const api = stub(all, { bot: "juniper", messages: [], hasMore: false });
+  Object.assign(api, { figureOpen: async (...a: unknown[]) => { asked.push(a); return { src: `moss-figure://${String(a[0])}${a[3] === true ? "-small" : ""}/`, size: "small" as const }; }, figureClose: (s: string) => { closed.push(s); } });
+  window.moss = api;
+  const r = render(h(App));
+  const wait = (ms: number) => act(async () => { await new Promise((res) => setTimeout(res, ms)); });
+  await wait(30);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=juniper]")!); });
+  await wait(LIVE_AFTER_MS + 100);
+  const row = (id: string) => r.container.querySelector(`[data-bot-row=${id}] .live-portrait`)!;
+  const own = () => row("kite").querySelector("iframe") as HTMLIFrameElement | null;
+  expect([row("juniper").querySelector("iframe"), row("juniper").querySelector("canvas") !== null, own()?.getAttribute("src")]).toEqual([null, true, "moss-figure://kite-small/"]);
+  expect([row("juniper").hasAttribute("data-alive"), row("kite").hasAttribute("data-alive"), row("kite").querySelector("img")?.getAttribute("src")]).toEqual([false, false, portrait]);
+  const from = own()!;
+  await act(async () => { window.dispatchEvent(Object.assign(new Event("message"), { data: { stands: true }, origin: "moss-figure://kite-small", source: from.contentWindow })); });
+  expect(row("kite").hasAttribute("data-alive")).toBe(true);
+  // Its chat opened: it is drawn at the top of it, and no longer by itself here.
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=kite]")!); });
+  await wait(30);
+  expect([own(), closed.includes("moss-figure://kite-small/"), r.container.querySelector(".bot-head iframe")?.getAttribute("src")]).toEqual([null, true, "moss-figure://kite/"]);
+  expect(row("juniper").querySelector("iframe")?.getAttribute("src")).toBe("moss-figure://juniper-small/");
+  r.unmount();
+  g.IntersectionObserver = had;
+}, 15_000);
+
+test("an update they went back from stands as a line with its button: Install asks for it, Not now puts the line away; behind the engine the connection's line has the button", async () => {
+  const update = { text: "MOSS 1.2.0 is ready. You went back from 1.2.0, so it isn't installed by itself.", button: "Install" };
+  const r = await draw(view({ update }), { bot: "juniper", messages: [], hasMore: false });
+  let installs = 0;
+  window.moss!.installUpdate = async () => { installs++; return true; };
+  const line = () => r.container.querySelector("[data-update]");
+  const press = (words: string, at: Element | null) => act(async () => { fireEvent.click([...at!.querySelectorAll("button")].find((b) => b.textContent === words)!); });
+  expect(line()?.textContent).toBe(`${update.text} Install Not now`);
+  await press("Install", line());
+  expect(installs).toBe(1);
+  // Pressed, it says what it waits for, with nothing to press.
+  await act(async () => { viewTo.at(-1)!(view({ update: { text: "Waits" } })); });
+  expect(line()?.textContent).toBe("Waits");
+  await act(async () => { viewTo.at(-1)!(view({ update })); });
+  await press("Not now", line());
+  expect(line()).toBeNull();
+  await act(async () => { viewTo.at(-1)!(view({ connection: { kind: "behind", reason: "Needs 1.2.0." }, update: { button: "Install" } })); });
+  const banner = r.container.querySelector(".banner");
+  expect(banner?.textContent).toBe("Needs 1.2.0. Install");
+  await press("Install", banner);
+  expect(installs).toBe(2);
+  r.unmount();
+});
+
+test("a MOSS that is behind its engine at the start says it on the start page's card, with Install where they went back; the window comes once it is served", async () => {
+  const connection = { kind: "behind" as const, title: "MOSS needs an update", reason: "You went back from 1.2.0.", asks: true as const };
+  const r = await draw(view({ bots: [], connection, update: { button: "Install" } }), { waiting: true });
+  let installs = 0;
+  window.moss!.installUpdate = async () => { installs++; return true; };
+  const card = () => document.querySelector(".start-card[data-up]");
+  expect([card()?.querySelector("h1")?.textContent, card()?.querySelector("p")?.textContent]).toEqual([connection.title, connection.reason]);
+  expect([...card()!.querySelectorAll(".start-actions button")].map((b) => b.textContent)).toEqual(["Install", "Switch environment", "Open Settings"]);
+  await act(async () => { card()!.querySelector<HTMLButtonElement>(".start-primary")!.click(); });
+  expect(installs).toBe(1);
+  expect(r.container.querySelector(".banner")).toBeNull();
+  await act(async () => { viewTo.at(-1)!(view({ bots: [], connection: { kind: "behind", title: "Updating MOSS", reason: "Installing it." } })); });
+  expect([card()?.querySelector("h1")?.textContent, card()?.querySelectorAll(".start-actions button").length]).toEqual(["Updating MOSS", 0]);
+  await act(async () => { viewTo.at(-1)!(view()); });
+  expect(card()).toBeNull();
+  r.unmount();
+});
+
+test("a MOSS that is newer than its engine says at the start what it waits for, and what went wrong, on the same card", async () => {
+  const r = await draw(view({ bots: [], connection: { kind: "connecting", title: "A newer MOSS is ready", reason: "It starts once running work is done." } }), { waiting: true });
+  const said = () => { const c = document.querySelector(".start-card[data-up]"); return [c?.querySelector("h1")?.textContent, c?.querySelector("p")?.textContent, [...c?.querySelectorAll(".start-actions button") ?? []].map((b) => b.textContent)]; };
+  expect(said()).toEqual(["A newer MOSS is ready", "It starts once running work is done.", []]);
+  await act(async () => { viewTo.at(-1)!(view({ bots: [], connection: { kind: "connecting", title: "The switch didn't work", reason: "It tries again by itself.", asks: true } })); });
+  expect(said()).toEqual(["The switch didn't work", "It tries again by itself.", ["Switch environment", "Open Settings"]]);
+  expect(r.container.querySelector(".banner")).toBeNull();
+  r.unmount();
+});
+
+test("an engine MOSS can't use yet: the start page says why in the person's words, not in English alone", async () => {
+  const r = await draw(view({ bots: [], connection: { kind: "unavailable", reason: "エンジンを確認できないため、接続していません。" } }), { waiting: true });
+  expect(document.querySelector(".start-page, #moss-start")?.parentElement?.textContent).toContain("エンジンを確認できないため、接続していません。");
   r.unmount();
 });
 
@@ -205,6 +354,9 @@ describe("MOSS's window", () => {
     const prompt = { request: crypto.randomUUID(), bot: "juniper", name: "calendar", purpose: "Read upcoming events", replacing: false };
     const r = await draw(view({ secretPrompts: [prompt] }), { bot: "juniper", hasMore: false, messages: [] });
     const field = r.container.querySelector('input[type="password"]') as HTMLInputElement;
+    expect(field.closest("[data-secret-card]")).toBeTruthy();
+    expect(field.closest(".composer")).toBeNull();
+    expect(field.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
     const value = crypto.randomUUID();
     let received = false;
     window.moss!.submitSecret = async (id, text) => { received = id === prompt.request && text === value; return true; };
@@ -216,6 +368,28 @@ describe("MOSS's window", () => {
     expect(sent.length).toBe(before);
     expect(r.container.innerHTML.includes(value)).toBe(false);
     r.unmount();
+  });
+
+  test("Escape declines the private request and earlier receipts stay in order", async () => {
+    const prompt = { request: crypto.randomUUID(), bot: "juniper", name: "API_KEY", purpose: "Juniper needs a key to fetch the forecast.", replacing: true };
+    const r = await draw(view({ secretPrompts: [prompt] }), { bot: "juniper", hasMore: false, messages: [
+      { id: "s:1", at: 1, from: "note", text: "FIRST", savedSecret: "FIRST" },
+      { id: "s:2", at: 2, from: "bot", text: "Between" },
+      { id: "s:3", at: 3, from: "note", text: "SECOND", savedSecret: "SECOND" },
+    ] });
+    try {
+      const stopsBefore = stopped.length;
+      expect([...r.container.querySelectorAll("[data-secret-saved] bdi")].map(el => el.textContent)).toEqual(["FIRST", "SECOND"]);
+      expect([...r.container.querySelectorAll("[data-secret-saved] bdi")].map(el => el.getAttribute("title"))).toEqual(["FIRST", "SECOND"]);
+      let refused = false;
+      window.moss!.submitSecret = async (id, value) => (refused = id === prompt.request && value === null);
+      const field = r.container.querySelector('input[type="password"]') as HTMLInputElement;
+      fireEvent.input(field, { target: { value: crypto.randomUUID() } });
+      await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
+      expect(refused).toBe(true);
+      expect(field.value.length).toBe(0);
+      expect(stopped.length).toBe(stopsBefore);
+    } finally { r.unmount(); }
   });
 
   test("\"Open in MOSS\": the bot the engine asked the window to show is the one drawn, at load and while open", async () => {
@@ -275,6 +449,7 @@ describe("MOSS's window", () => {
       expect([dialog.hidden, line() === null]).toEqual([false, true]);
       await at("asking");
       expect(line()!.textContent).toBe("Kiteneeds youShow");
+      expect(line()!.querySelector('.cl-over-waits__who[dir="auto"]')?.getAttribute("title")).toBe("Kite");
       await settled(() => { fireEvent.click(line()!); });
       expect([dialog.hidden, shows("Kite")]).toEqual([true, true]);
       await at("idle");
@@ -289,6 +464,21 @@ describe("MOSS's window", () => {
     r.container = again.container;
     await over("[data-bot-panel-layer]");
     again.unmount();
+  });
+
+  test("Escape leaves the side panel open over a half written routine, and closes it once nothing is typed", async () => {
+    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
+    const wait = async (fn: () => void) => act(async () => { fn(); await new Promise((res) => setTimeout(res, 30)); });
+    await wait(() => fireEvent.click(r.container.querySelector('.side__rail button[aria-label="Routines"]')!));
+    await wait(() => fireEvent.click(r.container.querySelector(".side [data-routine-new]")!));
+    const what = () => r.container.querySelector<HTMLTextAreaElement>(".side [data-routine-instructions]");
+    await wait(() => fireEvent.change(what()!, { target: { value: "Tell me what came in overnight." } }));
+    await wait(() => fireEvent.keyDown(what()!, { key: "Escape" }));
+    expect([what()?.value, r.container.querySelector(".window")!.getAttribute("data-side")]).toEqual(["Tell me what came in overnight.", "wide"]);
+    await wait(() => fireEvent.change(what()!, { target: { value: "" } }));
+    await wait(() => fireEvent.keyDown(what()!, { key: "Escape" }));
+    expect(r.container.querySelector(".window")!.getAttribute("data-side")).toBeNull();
+    r.unmount();
   });
 
   test("a routine written while the bot panel is open is listed in the side panel after the panel closes", async () => {
@@ -403,7 +593,7 @@ describe("MOSS's window", () => {
     expect(lines[0]?.querySelector(".visually-hidden[data-status-text]")?.textContent).toBe("Reading notes.txt");
     expect(r.container.querySelector("[data-status-line] [data-step]")?.textContent).toBe("Reading notes.txt");
     // One line and nothing beside it: no tool's icon, no second row.
-    expect([...r.container.querySelector("[data-status-line] .bubble--bot")!.children].map((el) => el.className)).toEqual(["step", "step step__letters"]);
+    expect([...r.container.querySelector("[data-status-line] .bubble--bot")!.children].map((el) => el.className)).toEqual(["step", "step step__gone", "step step__letters"]);
     expect(r.container.querySelector("[data-status-line] [data-moss-icon]")).toBeNull();
     expect(lines[0]?.querySelector("[data-face]")).toBeNull();
     expect(r.container.querySelector('.conversation__head canvas[data-mood="working"]')).not.toBeNull();
@@ -424,39 +614,33 @@ describe("MOSS's window", () => {
 
   const later = (ms: number) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
 
-  test("a step is written once and stands with a light through it; the next one deletes it and is written; out of sight it only stands", async () => {
-    const g = globalThis as unknown as Record<string, unknown>, had = g["IntersectionObserver"];
+  test("a step stands with a light through it; the next one takes its place with the bubble cut to its width on the way; out of sight it only stands", async () => {
+    const g = globalThis as unknown as Record<string, unknown>, had = g["IntersectionObserver"], proto = HTMLElement.prototype as unknown as Record<string, unknown>;
     let see: (on: boolean) => void = () => undefined;
     g["IntersectionObserver"] = class { constructor(fn: (at: { isIntersecting: boolean }[]) => void) { see = (on) => fn([{ isIntersecting: on }]); } observe() { see(true); } disconnect() {} };
+    proto["animate"] = () => ({ cancel: () => undefined });
     try {
       const at = (step: string) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
       const first = "Comparing two recipes", second = "Checking the cooking time";
       viewTo = [];
       const r = await draw(at(first), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] });
-      const bubble = () => r.container.querySelector<HTMLElement>("[data-status-line] .bubble")!, letters = () => r.container.querySelector(".step__letters")!.textContent!.trim();
-      const watch = async (ms: number) => { const seen: string[] = []; for (let t = 0; t < ms; t += 20) { await later(20); if (seen.at(-1) !== letters()) seen.push(letters()); } return seen; };
-      const written = await watch(writing(0, first.length) + 200);
-      expect(written.every((s) => first.startsWith(s))).toBe(true);
-      expect(written.at(-1)).toBe(first);
-      // It stands: the same words and the same size, with the light.
+      const bubble = () => r.container.querySelector<HTMLElement>("[data-status-line] .bubble")!, words = (which: string) => bubble().querySelector(which)!.textContent;
+      expect(words("[data-step]")).toBe(first);
       expect(bubble().hasAttribute("data-shines")).toBe(true);
-      expect(bubble().hasAttribute("data-written")).toBe(false);
-      expect(await watch(1_500)).toEqual([first]);
-      expect(bubble().style.clipPath).toBe("");
+      await later(THINKING.reads);
       await act(async () => { for (const f of viewTo) f(at(second)); });
-      expect(bubble().hasAttribute("data-shines")).toBe(false);
-      const changed = await watch(writing(first.length, second.length) + 200), turn = changed.findIndex((s) => !first.startsWith(s));
-      expect(turn).toBeGreaterThan(3);
-      expect(changed.slice(turn).every((s) => second.startsWith(s))).toBe(true);
-      expect(changed.at(-1)).toBe(second);
+      expect([words("[data-step]"), words(".step__gone")]).toEqual([second, first]);
+      expect([bubble().hasAttribute("data-written"), bubble().hasAttribute("data-shines")]).toEqual([true, false]);
+      await later(CHANGE.ms + 100);
+      expect([words("[data-step]"), words(".step__gone")]).toEqual([second, ""]);
+      expect([bubble().hasAttribute("data-written"), bubble().hasAttribute("data-shines")]).toEqual([false, true]);
       see(false);
       expect(bubble().hasAttribute("data-shines")).toBe(false);
+      await later(THINKING.reads);
       await act(async () => { for (const f of viewTo) f(at(first)); });
-      await later(THINKING.reads + writing(first.length, second.length));
-      expect(letters()).toBe(first);
-      expect(bubble().hasAttribute("data-shines")).toBe(false);
+      expect([words("[data-step]"), bubble().hasAttribute("data-written"), bubble().hasAttribute("data-shines")]).toEqual([first, false, false]);
       r.unmount();
-    } finally { g["IntersectionObserver"] = had; }
+    } finally { g["IntersectionObserver"] = had; delete proto["animate"]; }
   }, 20_000);
 
   test("the answer takes the thinking bubble at once, whatever it says; work after it has its bubble again, a moment later", async () => {
@@ -467,7 +651,7 @@ describe("MOSS's window", () => {
     const words = () => r.container.querySelector("[data-step]")?.textContent;
     await go("Starting OpenCode");
     expect(words()).toBe("Thinking"); // It stands long enough to be read.
-    await later(writing(0, "Thinking".length) + THINKING.reads + 60);
+    await later(THINKING.reads + 60);
     expect(words()).toBe("Starting OpenCode");
     await act(async () => { for (const f of messageTo) f("juniper", { id: "2", from: "bot", text: "It is running.", at: Date.now() }); });
     expect(r.container.querySelector("[data-status-line]")).toBeNull();
@@ -535,6 +719,42 @@ describe("MOSS's window", () => {
     await say({ id: "3", from: "user", text: "thanks" });
     expect(bubbles()).toEqual(["One.", "Two.", "Three.", "Four."]);
     expect([...r.container.querySelectorAll("[data-bubble]")].at(-1)!.textContent).toContain("thanks");
+    r.unmount();
+  });
+
+  test("while a bot uses a computer its thinking bubble closes round the screen and is the last thing in the chat, under what is said meanwhile; a press opens the bot's screen", async () => {
+    viewTo = []; messageTo = [];
+    const thinking = view({ bots: [{ id: "juniper", name: "Juniper", mood: "working", step: "Reading notes.txt", unread: false }] });
+    const page = { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "the fares?", at: Date.now() }] };
+    const now = { bot: "juniper", computer: "Studio", on: "app", app: "Notes" } as const, looked = { ...now, picture: 1 } as const;
+    type Use = typeof now | typeof looked | (typeof looked & { taken: { by: string } }) | null;
+    const hears = new Set<(e: { bot?: string; computer: string; now: Use }) => void>(), says = (to: Use) => act(async () => { for (const f of hears) f({ bot: "juniper", computer: "Studio", now: to }); await Promise.resolve(); });
+    (window as unknown as { moss: unknown }).moss = Object.assign(stub(thinking, page), {
+      work: { works: async () => [now], picture: async () => ({ number: 1, width: 1440, height: 900, url: "data:image/jpeg;base64,AAA=" }), changed: (fn: never) => { hears.add(fn); return () => hears.delete(fn); }, take: async () => false, giveBack: async () => false },
+    });
+    const r = render(h(App));
+    await later(60);
+    const card = () => r.container.querySelector<HTMLElement>("[data-computer-card]");
+    const after = (a: Element, b: Element): boolean => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const bubble = () => r.container.querySelector<HTMLElement>("[data-status-line]"), line = () => bubble()?.querySelector(".bubble > .step, .status-line__held")?.textContent;
+    // Before the first picture: the thinking bubble as it always is, which can be pressed. No environment is written on it, only read out.
+    expect([bubble()!.contains(card()), card()!.getAttribute("aria-label"), line(), bubble()!.classList.contains("cl-use-bubble")]).toEqual([true, "Juniper is using Studio. Open its screen", "Reading notes.txt", false]);
+    await act(async () => { viewTo.at(-1)!(view({ ...thinking, language: "ja" })); });
+    expect(card()!.getAttribute("aria-label")).toContain("JuniperがStudioを使っています");
+    await act(async () => { viewTo.at(-1)!(view({ ...thinking, language: "en" })); });
+    await says(looked);
+    expect([bubble()!.classList.contains("cl-use-bubble"), bubble()!.querySelectorAll(".cl-use-bubble__view img").length, line()]).toEqual([true, 1, "Reading notes.txt"]);
+    await act(async () => { for (const f of messageTo) f("juniper", { id: "2", from: "bot", at: Date.now(), text: "One moment." } as never); });
+    // It stays with the words before while the bot says something, and says who while somebody has control.
+    expect(line()).toBe("Reading notes.txt");
+    await says({ ...looked, taken: { by: "iPad" } });
+    expect(line()).toBe("Your iPad has control of Studio");
+    await says(looked);
+    expect([...r.container.querySelectorAll("[data-bubble=bot]")].every((b) => after(b, card()!))).toBe(true);
+    await act(async () => { fireEvent.click(card()!); });
+    expect(r.container.querySelector(".side__page h2")?.textContent).toBe("Juniper's screen");
+    await act(async () => { for (const f of hears) f({ bot: "juniper", computer: "Studio", now: null }); });
+    expect(card()).toBeNull();
     r.unmount();
   });
 
@@ -878,6 +1098,11 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector("[data-card=card_a1b2c3] [data-card-said]")?.textContent).toBe("Computer use is acting right now.");
     await act(async () => { for (const f of saidTo) f("card_zzz", "<b>not this one</b>"); await new Promise((res) => setTimeout(res, 10)); });
     expect(r.container.querySelectorAll("[data-card-said]").length).toBe(1);
+    const reason = "The change was refused for " + "a".repeat(300) + " <b>until tomorrow</b>.";
+    await act(async () => { for (const f of saidTo) f("card_a1b2c3", reason); });
+    const said = r.container.querySelector("[data-card-said]")!;
+    expect(said.textContent).toBe(reason);
+    expect(said.querySelector("b")).toBeNull();
     r.unmount();
   });
 
@@ -911,6 +1136,7 @@ describe("MOSS's window", () => {
     await act(async () => { r.container.querySelector<HTMLElement>(".notification__line")!.click(); await new Promise((res) => setTimeout(res, 10)); });
     expect([...r.container.querySelectorAll(".notification [data-card]")].map((c) => c.getAttribute("data-card"))).toEqual(["card_b2c3d4"]);
     const other = r.container.querySelector<HTMLButtonElement>('.notification__line[aria-label^="Kite:"]')!;
+    expect(other.querySelector(".notification__title")?.getAttribute("dir")).toBe("auto");
     await act(async () => { other.click(); other.focus(); });
     expect([...r.container.querySelectorAll(".notification [data-card]")].map((c) => c.getAttribute("data-card"))).toEqual(["card_d4e5f6"]);
     await act(async () => { fireEvent.keyDown(other, { key: "Escape" }); });
@@ -1006,6 +1232,7 @@ describe("MOSS's window", () => {
       expect(r.container.querySelector(".strip [data-card=card_s1]")).not.toBeNull();
       expect(r.container.querySelector("[data-card=card_s2]")).toBeNull();
       expect(items()[1]!.textContent).toContain("Kite needs you");
+      expect(items()[1]!.querySelector<HTMLElement>('strong[dir="auto"]')?.title).toBe("Kite");
       expect([...items()[1]!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Open", "Show what it asks"]);
       await act(async () => { (items()[1]!.querySelector("[data-open-card]") as HTMLButtonElement).click(); });
       expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([true, false]);
@@ -1018,6 +1245,76 @@ describe("MOSS's window", () => {
     } finally {
       Object.defineProperty(window, "innerHeight", { configurable: true, value: realHeight });
     }
+  });
+
+  test("over the window the newest question is the whole one; the person opens the one before it, and the next that comes is whole again", async () => {
+    const realHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 820 });
+    heightTo = [];
+    try {
+      const { Strip } = await import("../src/window/cards/CardFrame");
+      (await draw(view(), { bot: "maple", hasMore: false, messages: [] })).unmount();
+      const strip = (...ids: string[]) => <Strip newest cards={ids.map((id) => ({ id, kind: "plugin-ok", mine: true as const, place: "strip" as const, title: `Add ${id}?` }))} botName={() => undefined} onOpen={() => {}} />;
+      const r = render(strip("card_n1", "card_n2"));
+      const whole = () => [...r.container.querySelectorAll(".strip__item:not([data-folded])")].map((e) => e.querySelector("[data-card]")?.getAttribute("data-card"));
+      await act(async () => { for (const f of heightTo) for (const id of ["card_n1", "card_n2", "card_n3"]) f(id, 450); });
+      expect(whole()).toEqual(["card_n2"]);
+      expect(r.container.querySelector(".strip__item[data-folded]")!.textContent).toBe("Add card_n1?Show what it asks");
+      await act(async () => { r.container.querySelector<HTMLButtonElement>("[data-open-card]")!.click(); });
+      expect(whole()).toEqual(["card_n1"]);
+      await act(async () => { r.rerender(strip("card_n1", "card_n2", "card_n3")); });
+      expect(whole()).toEqual(["card_n3"]);
+      r.unmount();
+    } finally { Object.defineProperty(window, "innerHeight", { configurable: true, value: realHeight }); }
+  });
+
+  test("a plugin added in a terminal stands alone over the dimmed window, with no band and no heading; with Settings open it is asked there, and Settings stays", async () => {
+    const card = { id: "card_plug", kind: "plugin-ok", mine: true as const, place: "strip" as const, title: "Add this plugin?" };
+    const r = await draw(view({ cards: [card] }), { bot: "juniper", hasMore: false, messages: [] });
+    expect(r.container.querySelectorAll("[data-dialog-cards=window] [data-card=card_plug]").length).toBe(1);
+    expect([r.container.querySelectorAll("[data-card=card_plug]").length, r.container.querySelector(".conversation .strip")]).toEqual([1, null]);
+    // It can wait: a press beside it, or Escape, puts it behind the bell, and nothing lies over the window; its notification brings it back.
+    const over = () => r.container.querySelector<HTMLElement>("[data-dialog-cards=window]");
+    const waits = () => [over(), r.container.querySelector(".conversation .strip"), r.container.querySelector(".bell > button [data-new]") !== null];
+    await act(async () => { over()!.querySelector("[data-card]")!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(over()).not.toBeNull();
+    // (A press that was on its way as the card came was meant for what is under it: the card stays.)
+    const beside = () => act(async () => { over()!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    await beside();
+    expect(over()).not.toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, CARD_SEEN_MS)); });
+    await beside();
+    expect(waits()).toEqual([null, null, true]);
+    await act(async () => { for (const fn of showTo) fn({ card: "card_plug" }); });
+    expect(over()).not.toBeNull();
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(waits()).toEqual([null, null, true]);
+    // Settings and a bot's panel stay as they are and ask it themselves, once; another bot's card in the strip is not theirs.
+    viewTo = [];
+    r.unmount();
+    const s = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
+    const at = (cards: readonly object[]) => act(async () => { for (const f of viewTo) f(view({ cards: cards as never })); await new Promise((res) => setTimeout(res, 10)); });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    await at([card]);
+    const layer = s.container.querySelector<HTMLElement>("[data-settings-layer]")!;
+    expect([layer.hidden, layer.querySelectorAll("[data-dialog-cards] [data-card=card_plug]").length, s.container.querySelectorAll("[data-card=card_plug]").length]).toEqual([false, 1, 1]);
+    await at([]);
+    expect([layer.hidden, layer.querySelector("[data-dialog-cards]")]).toEqual([false, null]);
+    s.unmount();
+    // One that waited already never stands in the way of Settings: it waits behind the bell, and is over the window again when they close them.
+    viewTo = [];
+    const w = await draw(view({ cards: [card] }), { bot: "juniper", hasMore: false, messages: [] });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    expect([w.container.querySelector<HTMLElement>("[data-settings-layer]")!.hidden, w.container.querySelector("[data-dialog-cards]")]).toEqual([false, null]);
+    expect(w.container.querySelector("[data-card=card_plug]")).toBeNull();
+    const bell = w.container.querySelector<HTMLButtonElement>(".bell > button")!;
+    expect(bell.querySelector("[data-new]")).not.toBeNull();
+    await act(async () => { bell.click(); });
+    expect(w.container.querySelector(".notification__title")!.textContent).toBe("Add this plugin?");
+    // Its notification pressed: they came for it, so it stands over Settings.
+    await act(async () => { for (const fn of showTo) fn({ card: "card_plug" }); await new Promise((res) => setTimeout(res, 10)); });
+    expect(w.container.querySelectorAll("[data-settings-layer] [data-dialog-cards] [data-card=card_plug]").length).toBe(1);
+    w.unmount();
   });
 
   test("a change the person made themselves (a device added) stands in the strip with no \"needs you\" over it", async () => {
@@ -1126,7 +1423,7 @@ describe("the composer and dropped things", () => {
     r.unmount();
   });
 
-  test("an eleventh file in one message is said, a chip's x and another bot shown both tell main to let go of the ids", async () => {
+  test("an eleventh file in one message is said, a chip's x and the composer going away both tell main to let go of the ids", async () => {
     const { fireEvent } = await import("@testing-library/react");
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     const composer = r.container.querySelector("[data-composer]")!;
@@ -1146,13 +1443,13 @@ describe("the composer and dropped things", () => {
     expect(released[2]!.sort()).toEqual(["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9"]);
   });
 
-  test("a picture over 10 MB that went as a file is said in one plain line", async () => {
+  test("a picture too large to go as one that went as a file is said in one plain line", async () => {
     const { fireEvent } = await import("@testing-library/react");
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     const composer = r.container.querySelector("[data-composer]")!;
-    (window as unknown as { moss: MossBridge }).moss.dropAttachments = async () => [{ id: "b1", name: "big.png", kind: "file", note: "“big.png” is over 10 MB, so it goes as a file, not as a picture." }];
+    (window as unknown as { moss: MossBridge }).moss.dropAttachments = async () => [{ id: "b1", name: "big.png", kind: "file", note: "“big.png” is too large to go as a picture, so it goes as a file." }];
     await act(async () => { fireEvent.drop(composer, { dataTransfer: { files: [new File(["x"], "big.png", { type: "image/png" })] } }); });
-    expect(r.container.querySelector(".composer__why")?.textContent).toBe("“big.png” is over 10 MB, so it goes as a file, not as a picture.");
+    expect(r.container.querySelector(".composer__why")?.textContent).toBe("“big.png” is too large to go as a picture, so it goes as a file.");
     r.unmount();
   });
 });
@@ -1456,7 +1753,7 @@ describe("the setup guide (2026-11-20)", () => {
     r.unmount();
   });
 
-  test("with several providers the person picks; the pick goes to the engine and done lands in the default bot's conversation", async () => {
+  test("with several providers the person can change the suggestion before continuing; the pick goes to the engine and done lands in the default bot's conversation", async () => {
     const two = { ready: false, missing: ["model"] as ("provider" | "model")[], providers: ["anthropic", "openai"], recommended: { anthropic: { model: "anthropic/b", effort: "medium" }, openai: { model: "openai/a" } }, dismissed: false };
     const picked: string[] = [];
     const r = await withGuide(view({ setup: two }), {
@@ -1468,12 +1765,12 @@ describe("the setup guide (2026-11-20)", () => {
     await act(async () => { (r.container.querySelector("[data-setup=next]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 20)); });
     expect(r.container.querySelector("[data-setup-step=model]")).not.toBeNull();
     const summary = r.container.querySelector("[data-setup-model-picker]")!;
-    expect(summary.textContent).toBe("Choose a model");
+    expect(summary.getAttribute("data-setup-default")).toBe("anthropic/b");
     expect(r.container.querySelector("select")).toBeNull();
-    expect(r.container.querySelector<HTMLButtonElement>("[data-setup=next]")?.disabled).toBe(true);
+    expect(r.container.querySelector<HTMLButtonElement>("[data-setup=next]")?.disabled).toBe(false);
     fireEvent.click(summary);
     expect([...r.container.querySelectorAll("[data-guide-model]")].map(o => o.getAttribute("data-guide-model"))).toEqual(["anthropic/b", "openai/a"]);
-    expect(r.container.querySelector("[data-guide-model][aria-pressed=true]")).toBeNull();
+    expect(r.container.querySelector("[data-guide-model][aria-pressed=true]")?.getAttribute("data-guide-model")).toBe("anthropic/b");
     expect(picked).toEqual([]);
     fireEvent.click(r.container.querySelector('[data-guide-model="openai/a"]')!);
     expect(r.container.querySelector("[data-guide-model]")).toBeNull();
@@ -1990,7 +2287,8 @@ test("the menu panel says who uses the computer, with a Stop for each, and has n
   ] }, page);
   const actions: unknown[] = [];
   api.menuPreferences = async () => ({ enabled: true, shortcut: "Command+Option+Shift+M", tip: true, selected: "juniper" });
-  api.menuAction = (a) => { actions.push(a); };
+  let refuseStop = true;
+  api.menuAction = (a) => { actions.push(a); if ("stopWork" in a) return Promise.resolve(refuseStop ? "Studio is away." : undefined); };
   window.moss = api;
   const r = render(h(MenuPanel, {}));
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
@@ -1999,6 +2297,10 @@ test("the menu panel says who uses the computer, with a Stop for each, and has n
     expect(r.container.querySelectorAll(".menu-work button")).toHaveLength(1);
     await act(async () => { fireEvent.click(r.container.querySelector(".menu-work button")!); });
     expect(actions).toContainEqual({ stopWork: "s_a" });
+    expect(r.container.textContent).toContain("Studio is away.");
+    refuseStop = false;
+    await act(async () => { fireEvent.click(r.container.querySelector(".menu-work button")!); });
+    expect(r.container.textContent).not.toContain("Studio is away.");
   } finally { r.unmount(); }
   window.moss = Object.assign(stub(view(), page), { menuPreferences: api.menuPreferences });
   const quiet = render(h(MenuPanel, {}));

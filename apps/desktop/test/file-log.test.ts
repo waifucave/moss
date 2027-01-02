@@ -57,6 +57,8 @@ const KEPT: string[] = [
   "host: stop everything: no-engine",
   "host: ready",
   "host: ready (safe mode)",
+  "host: MOSS or MOSS Code runs",
+  "host: neither MOSS nor MOSS Code runs",
   "host: a window is in front",
   "host: a window is no longer in front",
   "host: the engine gave up starting the host (the notice not shown: headless)",
@@ -93,6 +95,21 @@ const KEPT: string[] = [
   "release: asked the OS to start the new engine (failed, 3)",
   "release: asked the OS to start the new engine (failed, 1, no answer in time)",
   "release: the engine has no login item; registered it so the new engine starts under supervise (ok)",
+  "updater: an install of 0.125.0 came to nothing; it isn't tried again by itself yet",
+  "updater: no engine runs, so nothing can be cut off",
+  "updater: the try can't be noted; nothing installs by itself until it can",
+  "release: the new engine has no room: 1.7 GB more is needed",
+  "release: the try can't be noted; nothing is installed until it can",
+  "updater: the person went back from 0.125.0; it waits for their press",
+  "release: the person went back from 0.126.0; 0.125.0 waits for their press",
+  "updater: 0.126.0 takes the place of 0.125.0",
+  "updater: 0.125.0 is installed",
+  "updater: 0.125.0 can't be taken: this copy runs from a disk image",
+  "updater: 0.125.0 can't be taken: the disk is full",
+  "updater: the download stopped moving; the next check starts it anew",
+  "updater: the update server can't be reached",
+  "release: 0.125.0 was installed and isn't here: the person is told, and it is tried again later",
+  "release: the update downloaded but the app still runs; checking again later",
   "updater: installing 0.125.0 now the daemon is idle",
   "updater: installing 0.125.0 at the user's Quit",
   "updater: 0.125.0 waits for the person: this computer is in use",
@@ -114,6 +131,9 @@ const KEPT: string[] = [
   "window: the test seam reads the main window: shown no, minimized no, focused no, offscreen yes, painting yes, frame rate 60, throttled no, bounds 236,77 1032x775, display 1512x982 at 0,0 scale 2",
   "window: the test seam reads the main window: shown yes, minimized no, focused yes, offscreen no, painting n/a, frame rate n/a, throttled yes, bounds -1440,-120 800x600, display 2560x1440 at -2560,0 scale 1.5",
   "window: the test seam reads the main window: none",
+  "host: the installed MOSS runs: this one keeps its pill away",
+  "host: the installed MOSS doesn't run: this one shows its pill",
+  "surface: the test seam reads a window: shown yes, held back no, can take the keyboard no, has it no, a window of this program has it no",
   "window: moved by its title area, from (10, 20) to (-4, 8)",
   "window: a session window was not opened (12 are open)",
   "window: session window session.3 opened",
@@ -139,8 +159,8 @@ const KEPT: string[] = [
   "window 4 went unresponsive; not answering: moss/shell, moss/sidebar",
   "window 4: every document answers; it has 20 s to come back",
   "audio: muted (a headless run or a test build)",
-  "layers: moss/island's layer connected to the core",
-  "layers: moss/island's layer couldn't connect (the endpoint isn't this user's daemon (no proof))",
+  "layers: moss/pill's layer connected to the core",
+  "layers: moss/pill's layer couldn't connect (the endpoint isn't this user's daemon (no proof))",
   "layers: acc-extra's layer connection closed (it no longer shows UI)",
   "files: acc-files: the core keeps no grants yet; the page's token works for the media URL only",
   "ipc: 5 s in 58.2/s (entries 95, resolve 63, api 40, sealed-visible 19, sealed-frame 18, root-call 18) out 12.2/s (respot 36, api-event 8, child-size 7, shell-provides-changed 5, plugin-frame-ready:1 4, ui.set 2) cpu Browser 4.1% Tab 2.0% GPU 0.3% Sandbox helper 0.0%",
@@ -151,12 +171,16 @@ const KEPT: string[] = [
   "files: acceptance-media: a drop gave 2 grant(s), some refused",
   "files: acc-files: files.pickOpen refused (no key press or click of the user's just before)",
   "surface: moss/pill put away from the tray",
-  "surface: moss/island summoned over the main window by the four-finger tap",
+  "surface: moss/pill summoned over the main window by the four-finger tap",
   "surface: moss/pill back to its usual place (not shown: the main window is in front) from the tray",
   "surface: moss/pill shown by the four-finger tap",
+  "surface: moss/pill put away by its setting",
+  "surface: on-screen put away by the person, on it",
+  "surface: on-screen shown by the person, in its settings",
   "browser: view browser has a place in the window",
   "browser: view browser has no place in the window now",
   "browser: the panel drew the host's tab (800x600)",
+  "panel: mcp-board#board drawn for another device, 780x1200",
   "audio: all plugin sound muted from the tray",
   "smoke: the restart is left out",
   "smoke click: sent to a surface window (visible=true)",
@@ -176,18 +200,26 @@ const KEPT: string[] = [
   "sealed: answer refused (the button was covered or not shown at the press)",
   "sealed: answer refused (no visibility report came with the press (another press))",
   "sealed: answer refused (no visibility report came with the press)",
-  "sealed: answer refused (a press from MOSS Code's window for a card the router placed on the island)",
-  "sealed: answer refused (a press from MOSS Code's window for a card the router placed nowhere on this environment (no window of MOSS's is in front))",
-  "sealed: answer refused (a press from the island for a card the router placed in MOSS Code's window, its conversation)",
+  "sealed: answer refused (a press from MOSS Code's window for a card the router placed nowhere on this environment (no window of MOSS's is open))",
+  "sealed: answer refused (a press from MOSS Code's window for a card the router placed in MOSS Code's window, its conversation)",
   "sealed: answer refused (a press from MOSS Code's own card for a card the router placed in MOSS's window, its own card)",
-  "sealed: answer refused (a press from the island for a card the router has not placed yet)",
+  "sealed: answer refused (a press from MOSS Code's window for a card the router has not placed yet)",
   "sealed: answer refused (a press from a window that has closed)",
   "sealed: answer refused (computer use acting)",
   "sealed: refusing a sealed load (no channel)",
   "card: 2 card(s) resolved while the connection was down, dropped",
   "layers: 7 plugin(s) with UI",
   "layers: stopping a hung layer's process (4242)",
-  "layers: 2 frame(s) lost their process: moss/shell, m3",
+  "layers: MOSS's parts answered nothing after a page ended: their process is ended and they are loaded again",
+  "layers: could not look at MOSS's parts",
+  "layers: m5 (moss/shell) in window 1 stopped (its process ended; 212 MB a moment before): it is loaded again, 1 of 3",
+  "layers: m18 (creative) in window 1 stopped (it never answered after its start): it is loaded again, 2 of 3",
+  "layers: m1 (core) in window 1 stopped (its process ended; crashed, exit code -1073741819): it is loaded again, 1 of 3",
+  "layers: m5 (moss/shell) in window 1 stopped (it answered nothing, so its process was ended): it stopped 4 times, its place says so",
+  "layers: m9 (acc-files) in window 1 stopped (its page went, its process runs): its place says so",
+  "layers: window 1's page was loaded anew",
+  "layers: unsaved work went with m5 (moss/shell): 2 part(s)",
+  "surface: moss/pill#pill keeps stopping; it is opened again in 10 minutes, or when it is asked for",
   "layers: command moss/shell:open to window 1: 2 document(s) told, 0 not bound yet",
   "layers: refused a document load (an address no mount holds)",
   "layers: a plugin server's page asked for its first files before its frame's address was known here (they load)",
@@ -221,8 +253,6 @@ const KEPT: string[] = [
   "surface: moss/pill#main hidden while a card is pending (a plugin's on-screen part)",
   "background: moss/voice#player started (may play sound)",
   "focus: moss/pill folded while key: key back to the window it took it from",
-  "focus: moss/island shrank while key with no card: key handed back (to our window)",
-  "focus: moss/island shrank while key with no card: key handed back (to the window under it)",
   "tray: moss/pill names a command moss/pill doesn't have",
   "keys: 3 command key(s) bound",
   "press: a mouse down was recorded in window 4 at 120,33",
@@ -230,8 +260,15 @@ const KEPT: string[] = [
   "keys: moss/shell:new down from its key",
   "keys: moss/shell:new ran from its key",
   "touches: four-finger tap turned on",
+  "touches: the trackpad is heard",
+  "touches: a tap of four fingers: 1 surface(s) put away or shown",
+  "touches: a tap of four fingers: nothing here answers it",
+  "touches: a tap of four fingers: the window of the card that waits comes to the front (MOSS Code)",
+  "touches: four fingers, no tap: 240 ms, moved 0.012",
   "menu: 3 item(s) at 10,20 (not shown: headless)",
   "open: settings network for moss/shell",
+  "open: a bot's conversation for moss/character",
+  "surface: acme/pet#pet wasn't moved (no primary-button press of the user's just before)",
   "quit (tray): MOSS Code only (the engine and the host keep working)",
   "quit (signal): the system ends the app (the engine is not told to quit)",
   "quit (os): the system ends the app (the engine is not told to quit)",
@@ -288,6 +325,8 @@ const REDUCED: [string, string][] = [
   [`release: starting the new engine failed: ${SECRET}`, "release: starting the engine failed"],
   [`release: the login item was not re-registered from the home's engine: ${SECRET}`, "release: the login item was not re-registered from the home's engine"],
   [`updater: pair.exiting{update} refused or not answered: ${SECRET}`, "updater: pair.exiting{update} refused or not answered"],
+  [`updater: the attempt wasn't noted: ${SECRET}`, "updater: the attempt wasn't noted"],
+  [`updater: this version wasn't noted: ${SECRET}`, "updater: this version wasn't noted"],
   [`updater: the install threw: ${SECRET}`, "updater: the install threw"],
   [`updater: install.json not written: ${SECRET}`, "updater: install.json not written"],
   [`updater: 0.125.0 waits for an idle moment (${SECRET}, ${BOT})`, "updater: (text not kept in the file)"],
@@ -320,6 +359,7 @@ const REDUCED: [string, string][] = [
   [`card: a note for ${CARD} wasn't kept (the card asks no more, or no session asks it)`, "card: a note wasn't kept (the card asks no more, or no session asks it)"],
   [`card: ${CARD} is over and its note didn't go`, "card: a card is over and its note didn't go"],
   [`card: the session of ${CARD} is at accept-edits`, "card: an answer raised its session's level"],
+  [`card: the window of ${CARD} couldn't be brought forward: ${SECRET}`, "card: the window of a card that waits couldn't be brought forward"],
   [`card: the session of ${CARD} keeps its level (refused)`, "card: an answer didn't raise its session's level"],
   [`sealed: review opened for ${CARD}`, "sealed: a part's approve on a card with boxes opened MOSS Code's own card"],
   [`sealed: ${CARD} own visible in the main window`, "sealed: a card's button is visible in the main window"],
@@ -329,6 +369,7 @@ const REDUCED: [string, string][] = [
   [`sealed: press on ${CARD} own in the main window: ${SECRET}`, "sealed: a press: (the page's word not kept)"],
   [`sealed: a press over ${CARD} own in the main window reached no sealed page; it says press again`, "sealed: a press reached no sealed page; it says press again"],
   [`sealed: ${CARD} own in window 3 said nothing visible 900 ms after it loaded: its frame wasn't found in its embedder`, "sealed: a card said nothing visible 900 ms after it loaded: its frame wasn't found in its embedder"],
+  [`sealed: ${CARD} own in window 3 said nothing visible 900 ms after it loaded: its frame was left alone, its page reads itself`, "sealed: a card said nothing visible 900 ms after it loaded: its frame was left alone, its page reads itself"],
   [`card: ${CARD} frames asked in the main window 120 ms after it arrived`, "card: frames asked in the main window 120 ms after it arrived"],
   [`card: ${CARD} first ask in moss/pill#main before it arrived (made)`, "card: first ask in moss/pill#main before it arrived (made)"],
   [`card: ${CARD} asks in window 3 before the first made: 2 not yet, 1 refused`, "card: asks in window 3 before the first made: 2 not yet, 1 refused"],
@@ -338,18 +379,23 @@ const REDUCED: [string, string][] = [
   [`card: ${CARD} both buttons visible in the main window 250 ms after it arrived`, "card: both buttons visible in the main window 250 ms after it arrived"],
   [`card: ${CARD} fallback timer armed (a button stopped showing in the main window)`, "card: fallback timer armed (a button stopped showing in the main window)"],
   [`card: a change card ${CARD} arrived (waiting when the app connected)`, "card: a change card arrived (waiting when the app connected)"],
+  [`card: the fallback card for ${CARD} was put away before it was shown`, "card: the fallback card was put away before it was shown"],
   [`card: the fallback card for ${CARD} was not drawn (its answer is on its way to the core)`, "card: the fallback card was not drawn (its answer is on its way to the core)"],
-  [`card: the window's strip for ${CARD} is another program's to draw (island)`, "card: the window's strip is another program's to draw (island)"],
+  [`card: ${CARD} is the window's own to draw`, "card: a card is the window's own to draw"],
+  [`card: ${CARD} waits for the window to draw it`, "card: a card waits for the window to draw it"],
+  [`card: ${CARD} waits behind what is open over its window`, "card: a card waits behind what is open over its window"],
+  [`card: the window's strip for ${CARD} waits until the window is in front`, "card: the window's strip waits until the window is in front"],
+  [`card: the window's strip for ${CARD} is another program's to draw (elsewhere)`, "card: the window's strip is another program's to draw (elsewhere)"],
   [`card: the fallback card for ${CARD} was not shown (headless)`, "card: the fallback card was not shown (headless)"],
   [`card: the fallback card for ${CARD} (tool) is shown`, "card: the fallback card (tool) is shown"],
-  [placeLine(CARD, "island"), "card: a card shown on the island (window not foreground)"],
-  [placeLine(CARD, "island", "conversation"), "card: a card moved to the island (window not foreground) from the conversation"],
-  [`card: ${CARD} (a change the person made) left the window as it was; notification shown`, "card: a card (a change the person made) left the window as it was; notification shown"],
-  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (switched off)`, "card: a card (a change the person made) left the window as it was; notification not shown (switched off)"],
-  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (headless)`, "card: a card (a change the person made) left the window as it was; notification not shown (headless)"],
-  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (no notifications)`, "card: a card (a change the person made) left the window as it was; notification not shown (no notifications)"],
+  [placeLine(CARD, "waits"), "card: a card waits for a window (none is open)"],
+  [placeLine(CARD, "waits", "conversation"), "card: a card moved to waiting for a window from the conversation"],
+  [`card: ${CARD} left the window as it was; notification shown`, "card: a card left the window as it was; notification shown"],
+  [`card: ${CARD} left the window as it was; notification not shown (switched off)`, "card: a card left the window as it was; notification not shown (switched off)"],
+  [`card: ${CARD} left the window as it was; notification not shown (headless)`, "card: a card left the window as it was; notification not shown (headless)"],
+  [`card: ${CARD} left the window as it was; notification not shown (no notifications)`, "card: a card left the window as it was; notification not shown (no notifications)"],
   [`card: ${CARD} ${BOT} wants ${SECRET}`, "card: a card (text not kept)"],
-  [`router: ${CARD} placed window (moss ${SECRET}) from island`, "router: a card was placed (window)"],
+  [`router: ${CARD} placed window (moss ${SECRET}) from elsewhere`, "router: a card was placed (window)"],
   [`notify: closed (${CARD})`, "notify: closed"],
   [`notify: a click opened nothing: ${SECRET}`, "notify: a click opened nothing"],
   [`test: notification ${CARD} pressed`, "test: a notification pressed"],
@@ -462,18 +508,18 @@ describe("what MOSS Code writes to its log file", () => {
   });
 
   test("the lines other code builds are classed too: a card's place (card-place.ts) never carries its id, the ipc counter's line is kept", () => {
-    const places = ["conversation", "window", "island"] as const;
+    const places = ["conversation", "window", "waits"] as const;
     for (const now of places) {
       const first = fileLine(placeLine(CARD, now));
-      expect([first.startsWith("card: a card shown "), first.includes(CARD)]).toEqual([true, false]);
+      expect([/^card: a card (?:shown in the |waits for a window)/.test(first), first.includes(CARD)]).toEqual([true, false]);
       for (const before of places.filter((p) => p !== now)) {
         const moved = fileLine(placeLine(CARD, now, before));
-        expect([moved.startsWith("card: a card moved to the "), moved.includes(CARD)]).toEqual([true, false]);
+        expect([moved.startsWith("card: a card moved to "), moved.includes(CARD)]).toEqual([true, false]);
       }
     }
     // A refused press names the card's real place (`pressRefusal`): every line it can build is kept whole, so the file says where the card was.
-    const placements = [undefined, { kind: "island" }, { kind: "elsewhere" }, ...(["code", "moss"] as const).flatMap((program) => (["conversation", "strip"] as const).map((kind) => ({ kind, program, window: "main" })))] as const;
-    for (const from of ["island", "window", "fallback"] as const) {
+    const placements = [undefined, { kind: "elsewhere" }, ...(["code", "moss"] as const).flatMap((program) => (["conversation", "strip"] as const).map((kind) => ({ kind, program, window: "main" })))] as const;
+    for (const from of ["window", "fallback"] as const) {
       for (const placed of placements) {
         const { log } = pressRefusal(from, placed as never);
         expect(fileLine(log)).toBe(log);
@@ -513,14 +559,14 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 225, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
-      "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
-      "ui/runtime.ts": 16, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 241, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 8, "tray.ts": 1, "ui/electron.ts": 19, "ui/engine-send.ts": 1, "ui/model.ts": 2,
+      "ui/runtime.ts": 18, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
     // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
     // The reply diagnostic is limited to REPLY_FAILURE's fixed words at both the window and the file.
-    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 13, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
+    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 14, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
   });
 
   // The release and updater code is shared with MOSS (packages/app-release) and logs through the app's `log`, so its lines are classed here too.
@@ -531,7 +577,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-gone.ts": 1, "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "leaving.ts": 1, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 17 });
+    expect(counts).toEqual({ "engine-gone.ts": 1, "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "install-attempts.ts": 2, "leaving.ts": 1, "release.ts": 13, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 24, "went-back.ts": 1 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {
@@ -556,7 +602,7 @@ describe("what MOSS Code writes to its log file", () => {
     expect(fileLine(`tree: acc-copy: ${made} refused (${made} isn't one of this door's)`)).toBe("tree: acc-copy: an unknown method refused");
     for (const w of ["went through", "ran"]) expect(fileLine(`tree: acc-copy: ${made} ${w}`)).toBe(`tree: acc-copy: an unknown method ${w}`);
     // Known methods (the table's, the layer door's, the ones it never takes) are named as before.
-    for (const known of ["ui.set", "session.resend", "card.answer", "session.send"]) expect(fileLine(`tree: acc-copy: ${known} refused (x)`)).toBe(`tree: acc-copy: ${known} refused`);
+    for (const known of ["ui.set", "session.resend", "card.answer", "session.send", "screen.work"]) expect(fileLine(`tree: acc-copy: ${known} refused (x)`)).toBe(`tree: acc-copy: ${known} refused`);
     expect(isKnownTreeMethod(made)).toBe(false);
     expect(loggedMethod(made)).toBe("an unknown method");
     expect(loggedMethod("ui.set")).toBe("ui.set");
@@ -564,7 +610,7 @@ describe("what MOSS Code writes to its log file", () => {
     // The source: every tree-call log line says the method through `loggedMethod`.
     const src = readFileSync(join(import.meta.dir, "..", "src", "main", "ui", "tree-calls.ts"), "utf8");
     expect(src).not.toMatch(/log\(`tree: \$\{part\}: \$\{r\.method\}/);
-    expect((src.match(/log\(`tree: \$\{part\}: \$\{loggedMethod\(r\.method\)\}/g) ?? []).length).toBe(7);
+    expect((src.match(/log\(`tree: \$\{part\}: \$\{loggedMethod\(r\.method\)\}/g) ?? []).length).toBe(8);
   });
 
   // The acceptance run reads this log as evidence in a build that writes the raw line, and a real build writes only what `fileLine` lets

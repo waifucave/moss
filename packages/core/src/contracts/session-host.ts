@@ -35,10 +35,11 @@
 // map to `turn_started` and `turn_completed`; `driver` records are the runtime's own events (tool calls, text,
 // thinking). A session's view carries its needs-you counts (`SessionView.needsYou`): its pending cards and its
 // unanswered questions.
+import type { TurnUsageEvent } from "../usage/counter";
 import type { ProjectStore } from "../projects/store";
 import type { SessionIcons } from "../sessions/session-icons";
 import {
-  SENT_AT_WINDOW_MS, type CommandApprovalNote, type MessageReplyOn, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type SpokenWords, type TurnOrigin, type UserMessageInput,
+  SENT_AT_WINDOW_MS, type CommandApprovalNote, type MessageReplyOn, type PingWhen, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type SpokenWords, type TurnOrigin, type UserMessageInput,
   userMessageHashInput, userMessageSigningInput,
 } from "@waifucave/moss-protocol";
 import { fromBase64, type Unsubscribe } from "./common";
@@ -81,31 +82,28 @@ export const DELIVERY_ID_MAX = 128;
 export type DeliveredInput = DeliveredBody & { deliveryId?: string };
 
 type DeliveredBody =
-  /** `depth` (bot, agent and session messages sent through the bridge's `SendMessage`): how many messages this exchange has
-   *  gone between sessions without the person, this one counted. The engine sets it from its own record of the sender's turn,
-   *  never from what the sender wrote (the loop brake, agents/bridge/messenger.ts). Recorded with the input, so a delivery
-   *  still queued across a restart starts its turn at the depth it was sent with. */
-  /** `summary` (the same three): what it is about, in its sender's few words, for the person's screens alone. Over a link only to an
-   *  environment that takes it (`inputForPeer`). */
-  | { from: "bot"; bot: string; session: string; text: string; depth?: number; summary?: string }
-  | { from: "agent"; agent: string; text: string; depth?: number; summary?: string }
+  /** `summary` (a bot's, an agent's and a session's): what it is about, in its sender's few words, for the person's screens alone. Over a link only to an
+   *  environment that takes it (`inputForPeer`). `unasked` (the same, and a report): the turn it was sent from goes back to a bot alone (`bots/unasked.ts`),
+   *  set by the engine as it leaves the sender. `outside` (the same): that turn goes back to a message from outside, so what it sets going spends nothing. */
+  | { from: "bot"; bot: string; session: string; text: string; summary?: string; unasked?: true; outside?: true }
+  | { from: "agent"; agent: string; text: string; summary?: string; unasked?: true; outside?: true }
   /** The person's reaction to the bot's latest message, a few seconds after it (`DurableSessionHost.react`): their word in the chat, like a short message, so
    *  the turn it starts is theirs. `emoji: null`: taken back. `quoted`: how the message it is on begins, never
    *  the person's words. */
   | { from: "reaction"; message: string; piece?: string; emoji: string | null; quoted: string; at: number; device: string }
   /** Another session's `SendMessage` to a session the person started (spec revision 20, §9.5, lane CM), from any session, a
    *  bot's too: the sending session is recorded (`session_message`); its turn is never the person's. */
-  | { from: "session"; session: string; text: string; depth?: number; summary?: string }
+  | { from: "session"; session: string; text: string; summary?: string; unasked?: true; outside?: true }
   | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number };
       /** How long the turn it reports took. Kept here: it never goes over a link, where an older receiver refuses what it doesn't know. */ tookMs?: number;
-      /** The person's sentence for a report of a failed turn, drawn in place of `text`. Over a link only to an environment that takes it (`inputForPeer`). */ said?: string }
+      /** The person's sentence for a report of a failed turn, drawn in place of `text`. Over a link only to an environment that takes it (`inputForPeer`). */ said?: string; unasked?: true; outside?: true }
   /** `failed`, on a result posted to the bot's conversation: the run didn't finish well (an error, a timeout, a
    *  refusal, stopped or cut off). `notify`, on a result given to the bot's conversation as a notification the person
    *  does not see: it starts (or folds into) a turn like any other message, and the bot writes it up in its own words;
    *  without it, the result is posted as a note the person is shown (the fallback when the bot could not write it up,
    *  and every result written before the flag). `at`: when the run ended, on a notification. */
   | { from: "routine"; routine: string; name: string; sideThread: string; text: string; failed?: boolean; notify?: boolean; at?: number; note?: string;
-      /** With `notify`: no routine's, but what the bot does by itself (`bots/own-work.ts`): its first words, or what one of its looks found to do. */
+      /** With `notify`: no routine's, but the bot's own beginning (`bots/own-work.ts`). `look`: in a log from before 2026-12-29, what one of its looks found to do. */
       own?: "begin" | "look";
       /** With `notify`: how the routine did lately and what else its bot has running, for the bot alone. */
       lately?: string;
@@ -119,12 +117,15 @@ type DeliveredBody =
       unasked?: true;
       /** The person's words for a run that failed, drawn in place of `text`, which its bot reads. Over a link as a report's. */ said?: string }
   /** A plugin's `conversation.send`, or an MCP Apps page's `ui/message` (`app`), which is never the user's (§5.5). */
-  | { from: "plugin"; pluginId: string; text: string; app?: { callId: string } }
+  /** `sender`: who the plugin says wrote it, one line of its words (a message from outside that it hands in). */
+  | { from: "plugin"; pluginId: string; text: string; sender?: string; app?: { callId: string } }
   | { from: "note"; label: string; text: string; by: { kind: "plugin"; pluginId: string } | { kind: "hook"; pluginId: string; hook: string } | { kind: "core" }; /** A host command whose ending carries this note. */ task?: string }
   /** MOSS's own message to a bot that starts a turn, where a note waits for one: a plugin the bot built stopped
    *  (crash-notice.ts). Shown as the core's note (`label`); its turn's origin is `plugin`, at the bot's own level. */
   /** `approval`: a bot's command that waited for the person (bots/deferred-commands.ts), shown on the note as it stands. */
-  | { from: "notice"; label: string; text: string; approval?: CommandApprovalNote }
+  /** `ping`: a script's or a command's own word (`moss ping`, sessions/ping.ts). `wait`: a turn of its own, after a running one; `now`: it folds in as any
+   *  other. Over a link only to an environment that takes it (`inputForPeer`). */
+  | { from: "notice"; label: string; text: string; approval?: CommandApprovalNote; ping?: PingWhen }
   /** A background task the session's own runtime ran (a Bash run in the background, a monitor) finished, failed or
    *  was stopped, or (`event`) a running monitor reported an event and goes on running. A driver never starts a turn by itself: it hands this to the host (`BotSessionContext.wake`), which
    *  records it and folds it into the running turn or starts one (through the pause, the lease and the update gate),
@@ -132,10 +133,7 @@ type DeliveredBody =
   | { from: "task"; task: string; status: "completed" | "failed" | "stopped" | "event"; text: string;
     /** The note's label in place of "Background task <status>", and its structured outcome: the end of a command the person
      *  allowed, which MOSS ran in the background (bots/deferred-commands.ts). */
-    label?: string; approval?: CommandApprovalNote;
-    /** Of the notice a session asked for with `SendMessage` (`sessions/session-watches.ts`): how far the exchange it belongs to has gone, this
-     *  notice counted as an answer. A background task's own has none. */
-    depth?: number };
+    label?: string; approval?: CommandApprovalNote };
 
 export type TurnInput = UserInput | DeliveredInput;
 
@@ -253,6 +251,9 @@ export interface TurnControl {
   /** For a driver that keeps its notes (`SessionDriver.keepsNotes`): those that waited for this turn, asked for as its input goes to the
    *  agent. Those of a turn that never asked wait for the next one. */
   takeNotes?(): TurnInput[];
+  /** What a restart, or a new runtime, stopped of the agent's background commands and it hasn't heard of: a line to put ahead of the
+   *  prompt made from the input, never into the input. Asked for as the prompt goes to the agent; counted as heard when the turn ends by itself. */
+  takeStopped?(): string | undefined;
   /** Adds the driver's own event to the session's log. */
   record(event: { type: string; [key: string]: unknown }): void;
   /** The model answers, in a way that is no event of this turn's: a bot's own words, which stay with it, and its messages (`bots/messages/`). */
@@ -263,6 +264,10 @@ export interface TurnControl {
    *  ends (or when a restart finds it cut off) are put back in line once. The host always supplies it; it is optional here
    *  only so a test's or a remote's own control needn't. */
   inputsTaken?(count: number): void;
+  /** For a driver with `tellsSent`: a request that holds these of the turn's inputs has gone out to the model's provider, or to the model on this
+   *  computer. By their place in the turn, as `inputsTaken` counts them: the start is 1, then each fold. What the person sees as "Seen", and nothing
+   *  more: what goes back in line is `inputsTaken`'s alone. The host records each input once. */
+  inputsSent?(which: readonly number[]): void;
   /** The tokens this turn's model has written so far: the session's view shows them while the turn runs; never recorded. */
   written?(tokens: number): void;
 }
@@ -282,6 +287,9 @@ export interface SessionDriver {
    *  back none of the person's own messages, and another session's wait for the next turn instead of starting one. Without
    *  it, only the folds no listener was handed go back (with the same rule for a turn the person stopped). */
   readonly acksInputs?: true;
+  /** Set when the driver says which of a turn's inputs have gone out to the model (`TurnControl.inputsSent`). Without it a turn's start counts
+   *  as that, as clients always read it. */
+  readonly tellsSent?: true;
   /** Set for a session an outside ACP client drives (its name): MOSS's own surfaces don't message it; a sender is told to
    *  message it there. */
   readonly drivenFrom?: string;
@@ -301,7 +309,7 @@ export interface SessionDriver {
   /** Switches the model mid-session (item 90's picker, lane K's ask): an agent's or a coding session's. Lane D's
    *  `session.setModel` calls it, refuses a session whose driver has none, and refuses a bot, whose model is its user
    *  layer; the session's view takes the new `model` and `effort`. */
-  setModel?(model: string, effort?: string): Promise<void>;
+  setModel?(model: string, effort?: string): Promise<{ noEffort: true } | void>;
   /** Compacts the conversation on the host's word (§6.3, lane D's ask; lane A's runtime implements it): summarizes
    *  it, rebuilds the harness blocks (§6.1), and answers `compacted: false` when `signal` aborts first. The host
    *  compacts any driver that offers it, while the session is idle: a forced one (`full`, or the user's
@@ -312,8 +320,9 @@ export interface SessionDriver {
   compact?(req: { reason: CompactReason; signal: AbortSignal }): Promise<Compacted>;
 }
 
-/** What came of it. `nothing`: there was nothing to summarize yet. `fill`: what fills the context now (`context-kept.ts`), or null for not known. */
-export interface Compacted { compacted: boolean; nothing?: true; fill?: unknown }
+/** What came of it. `nothing`: there was nothing to summarize yet. `fill`: what fills the context now (`context-kept.ts`), or null for not known.
+ *  `spent`: what the summary used, by model, where the runtime says it. */
+export interface Compacted { compacted: boolean; nothing?: true; fill?: unknown; spent?: TurnUsageEvent[] }
 
 /** Why a session compacts (§6.3): `cache`, just before the cached prompt expires; `full`, the context window is full;
  *  `user`, the user's `session.compact`. */

@@ -40,7 +40,7 @@ struct ShardCreator: View {
                 } else if changedElsewhere {
                     Button("Load the newer shard") { reset(model.shardDesign) }.buttonStyle(.bordered)
                 } else if failed {
-                    Text("Couldn’t save the shard. Try again.").foregroundStyle(Theme.subtle)
+                    Text(verbatim: model.shardRefusal ?? phoneText("Couldn’t save the shard. Try again.")).foregroundStyle(Theme.subtle)
                         .accessibilityIdentifier("shard-error")
                 }
                 shuffleRow
@@ -81,12 +81,11 @@ struct ShardCreator: View {
     }
 
     private var hero: some View {
-        let still = reduce || Motion.stillForTests
+        let still = reduce || Motion.stillForTests, paused = still || phase != .active
         return VStack(spacing: 10) {
-            TimelineView(.animation(minimumInterval: mood == .idle || mood == .asleep ? 0.25 : 1.0 / 30,
-                                    paused: still || phase != .active)) { tick in
-                ShardFrame(size: 116, time: still ? nil : max(0, tick.date.timeIntervalSince(started)), previewMood: mood)
-                    .environment(\.personalShard, draft)
+            Group {
+                if mood == .idle || mood == .asleep { TimelineView(FewPictures(every: 0.25, paused: paused)) { hero(at: $0.date, still: still) } }
+                else { TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused)) { hero(at: $0.date, still: still) } }
             }
             .frame(height: 146)
             .accessibilityElement(children: .ignore)
@@ -99,6 +98,10 @@ struct ShardCreator: View {
             .pickerStyle(.menu)
             .accessibilityIdentifier("shard-mood")
         }.frame(maxWidth: .infinity)
+    }
+
+    private func hero(at now: Date, still: Bool) -> some View {
+        ShardFrame(size: 116, time: still ? nil : max(0, now.timeIntervalSince(started)), previewMood: mood).environment(\.personalShard, draft)
     }
 
     private var shuffleRow: some View {
@@ -215,7 +218,6 @@ private struct ShardPlacements: View {
                 }
             }
             HStack {
-                ShardFrame(size: 23, time: nil)
                 VStack(alignment: .leading) {
                     Text("Session list").font(.subheadline.weight(.semibold))
                     Text("Field notes · Laptop").font(.caption).foregroundStyle(Theme.subtle)
@@ -236,6 +238,7 @@ private struct ShardPlacements: View {
                 Text("Tab row").font(.subheadline)
                 Spacer()
                 HStack(spacing: 20) {
+                    Image(uiImage: codeAppIcon(side: 23, scale: 2))
                     ShardFrame(size: 23, time: nil)
                     MossGlyph(.grid, size: 20)
                     MossGlyph(.monitor, size: 20)

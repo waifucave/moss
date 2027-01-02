@@ -70,6 +70,19 @@ describe("attached: where each call goes", () => {
     expect(r.route("Read", { file_path: share })).toMatchObject({ kind: "refused", reason: expect.stringContaining("File Explorer on Beta") });
   });
 
+  test("blanks around a file tool's path are no part of it: it goes where the same path without them goes, and on without them", () => {
+    const r = router("attached");
+    r.attach("Beta");
+    for (const [tool, field] of [["Read", "file_path"], ["Write", "file_path"], ["Edit", "file_path"], ["NotebookEdit", "notebook_path"], ["Glob", "path"], ["Grep", "path"]] as const) {
+      const rest = tool === "Glob" ? { pattern: "*" } : {};
+      expect([tool, r.route(tool, { ...rest, [field]: " home/Gamma/n.ipynb" })]).toEqual([tool, { kind: "refused", reason: expect.stringContaining("attach_environment with Gamma") }]);
+      expect([tool, r.route(tool, { ...rest, [field]: "\thome/Beta/n.ipynb " })]).toMatchObject([tool, { kind: "other", computer: "Beta", input: { ...rest, [field]: "home/Beta/n.ipynb" } }]);
+      expect([tool, r.route(tool, { ...rest, [field]: " n.ipynb" })]).toMatchObject([tool, { kind: "other", computer: "Beta", input: { ...rest, [field]: "n.ipynb" } }]);
+    }
+    // A command is its own text.
+    expect(r.route("Bash", { command: " ls" })).not.toHaveProperty("input");
+  });
+
   test("attached to Beta: commands and paths require Beta", () => {
     const r = router("attached");
     r.attach("Beta");
@@ -127,6 +140,12 @@ describe("attached: where each call goes", () => {
     for (const local of ["Monitor", "PowerShell", "AppScreenshot", "PluginInstall", "PluginStatus"]) {
       expect(r.route(local, {})).toMatchObject({ kind: "refused", reason: expect.stringContaining("attach_environment with Alpha") });
     }
+    // With the engine keeping such commands (`far-commands.ts`), a watch runs where the session is attached.
+    const watches = new TreeRouter({
+      directory: { self: () => "Alpha", get: (n) => (NAMES.includes(n) ? { name: n, aliases: [], online: true, level: "ask-risky" as never, home: homeOf(n), os: "macos" as never } : undefined) },
+      resolve: (path) => ({ computer: path.split("/")[1]!, path: `/${path}` }), names: () => NAMES, toTreePath, far: () => ({}) as never,
+    }, LUNA, { shell: "attached", attached: "Beta" });
+    expect(watches.route("Monitor", { command: "tail -f log" })).toMatchObject({ kind: "other", computer: "Beta", cwd: "home/Beta" });
     // A tool that isn't a tree tool is untouched.
     expect(r.route("TaskList", {})).toEqual({ kind: "local" });
     // Nothing a call does moves it: only `attach`.

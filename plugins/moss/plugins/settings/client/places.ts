@@ -3,7 +3,7 @@
 // this map, and packages/core/test/settings-list/places.test.ts fails on a setting or an action with none.
 //
 // A key is an entry's id with its variable part as `*` (`placeKey`). A plugin's own field needs no line of its own: it is on the
-// Plugins page, under that plugin's Settings, unless a line here says otherwise.
+// Plugins page, under that plugin's Settings, unless its manifest names a page (`page`: the entry's section) or a line here says otherwise.
 
 export type SettingsAppName = "moss" | "code";
 /** `page`: the Settings page's id; `bot` is a bot's own panel, `app` a place in the window itself (the bot list, the session list). */
@@ -24,16 +24,27 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "telemetry.tools": both("telemetry"),
   "telemetry.failures": both("telemetry"),
   "telemetry.startup": both("telemetry"),
+  "telemetry.speed": both("telemetry"),
   "telemetry.preview": both("telemetry"),
   "devices.main": both("devices"),
   "sandbox.bash": both("account"),
   "key:*": both("keys"),
   "model.default": both("models"),
+  "model.titles": both("models"),
+  "model.titles.effort": both("models"),
+  "model.reviewer": both("models"),
+  "model.reviewer.effort": both("models"),
+  "model.reviewer.way": both("models"),
+  "model.dream": both("models"),
+  "model.dream.effort": both("models"),
+  "model.cleaner": both("models"),
+  "model.cleaner.effort": both("models"),
   "model.local": both("models"),
   "model.localFiles": both("models"),
   "model.offline": both("models"),
   "model.routinesOffline": moss("models"),
   "links.relay": both("devices"),
+  "links.relayAddress": both("devices"),
   "screen.permissions": both("devices"),
   "computers.mode": both("devices"),
   "coding.toolType": code("coding.toolType", CODING),
@@ -44,6 +55,8 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "coding.branchPrefix": code("coding", CODING),
   "coding.notices": code("notifications", CODING),
   "ui.appearance": both("appearance"),
+  "ui.timeZone": both("appearance"),
+  "ui.deviceTimeZone": both("appearance"),
   "ui.theme": code("appearance", LOOK),
   "ui.newSessionKey": code("appearance", CODING),
   "ui.newSessionKeyTaken": code("appearance", CODING),
@@ -61,9 +74,12 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "tools:*": both("tools"),
   "computer.smallWindow": both("opensky"),
   "computer.attachedPointer": both("opensky"),
+  "browser.proxy": both("opensky"),
+  "browser.proxyAddress": both("opensky"),
   "opensky:*": both("opensky"),
   "talks.enabled": code("voice", "The wave stands in the box of a session, in MOSS Code."),
   "computer.level": both("levels"),
+  "coding.startLevel": code("levels", CODING),
   "bots.agentsPerBot": both("levels"),
   "bots.helperLimit": both("levels"),
   "plugin:*": both("plugins"),
@@ -81,8 +97,12 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "plugin:moss/character.ownModels": code("avatar", AVATAR),
   "plugin:moss/character.onScreen": code("avatar", AVATAR),
   "plugin:moss/character.followBots": code("avatar", AVATAR),
+  "plugin:moss/character.overFullScreen": code("avatar", AVATAR),
+  "plugin:moss/character.inPictures": code("avatar", AVATAR),
   "bot:*.name": moss("bot"),
   "bot:*.model": moss("bot"),
+  "bot:*.speed": moss("bot"),
+  "bot:*.effort": moss("bot"),
   "bot:*.shape": moss("bot"),
   "bot:*.color": moss("bot"),
   "bot:*.eyes": moss("bot"),
@@ -91,6 +111,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "bot:*.toolType": moss("bot"),
   "bot:*.visualAnswers": moss("bot"),
   "bot:*.ownWork": moss("bot"),
+  "bot:*.lan": moss("bot"),
   "bot:*.plugin:*": moss("bot"),
 };
 
@@ -131,7 +152,13 @@ export function placeKey(id: string): string {
   return id;
 }
 
-export const placeOf = (id: string, app: SettingsAppName): Place | undefined => PLACES[placeKey(id)]?.[app];
+/** The pages a bundled plugin's manifest may name for a setting of its own (the plugin SDK's `SETTING_PAGES`, which a test holds equal). */
+export const NAMED_PAGES: readonly string[] = ["appearance", "models", "notifications"];
+/** `section`: the entry's, for a plugin's field: one of those is where its manifest puts it. */
+export const placeOf = (id: string, app: SettingsAppName, section?: string): Place | undefined => {
+  const key = placeKey(id);
+  return key === "plugin:*" && section !== undefined && NAMED_PAGES.includes(section) ? at(section) : PLACES[key]?.[app];
+};
 /** Whether this app shows the entry on that page. */
 export const isOn = (id: string, app: SettingsAppName, page: string): boolean => {
   const p = placeOf(id, app);

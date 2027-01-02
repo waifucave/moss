@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.vm.PanelTab
 import com.waifucave.moss.phone.vm.SessionsListModel
 import kotlinx.coroutines.*
 import java.io.File
@@ -29,7 +30,8 @@ import java.io.RandomAccessFile
 internal enum class CodeAction { Unread, Rename, Pin, Unpin, Archive, Changes, Files, Options, FinishProject, NestUnder, TopLevel }
 
 @Composable
-internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, action: CodeAction?, archived: () -> Unit, initialPath: String? = null, close: () -> Unit) {
+internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, action: CodeAction?, archived: () -> Unit, initialPath: String? = null,
+                                /** To the conversation, out of whatever this was opened from. */ toSession: (() -> Unit)? = null, close: () -> Unit) {
     if (action == null) return
     if (action == CodeAction.FinishProject) {
         if (row.isProjectLead) FinishProjectDialog(row, sessions, close)
@@ -45,31 +47,40 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
         else -> null
     }) }
     var failed by remember { mutableStateOf(false) }
+    var reason by remember { mutableStateOf<String?>(null) }
     val change = edit
     when {
         failed -> AlertDialog(onDismissRequest = close, title = { Text(phoneText("Couldn’t update the session")) },
+            text = { reason?.let { Text(it) } },
             confirmButton = { TextButton(onClick = close) { Text("OK") } })
         change != null -> LaunchedEffect(change) {
             try {
                 sessions.organize(row.id, change)
                 close()
                 if (action == CodeAction.Archive || action == CodeAction.Unread) archived()
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { reason = (e as? EnvironmentRefused)?.words; failed = true }
         }
-        action == CodeAction.Rename -> AlertDialog(onDismissRequest = close, title = { Text(phoneText("Rename session")) },
-            text = { OutlinedTextField(title, { title = it }, singleLine = true, label = { Text(phoneText("Title")) }, modifier = Modifier.testTag("session-rename")) },
+        action == CodeAction.Rename -> AlertDialog(onDismissRequest = close, title = { Text(if (row.sideOf != null) phoneText("Rename") else phoneText("Rename session")) },
+            text = {
+                if (!row.isPrivate) KeptField("rename/${row.id}", title, { title = it }, base = row.title.orEmpty(), label = phoneText("Title"))
+                OutlinedTextField(title, { title = it }, singleLine = true, label = { Text(phoneText("Title")) }, modifier = Modifier.testTag("session-rename"))
+            },
             dismissButton = { TextButton(onClick = close) { Text(phoneText("Cancel")) } },
             confirmButton = { TextButton(enabled = title.isNotBlank() && title.length <= 200,
                 onClick = { edit = SessionEdit.Title(title.trim()) }) { Text(phoneText("Save")) } })
         action == CodeAction.NestUnder -> NestSheet(SessionNest.places(row, sessions.rows), SessionNest.upper(row, sessions.rows)?.id, close) { edit = SessionEdit.Under(it) }
-        else -> ReadPanel(row.id, sessions, action, initialPath, close)
+        else -> ReadPanel(row.id, sessions, action, initialPath, toSession ?: close, close)
     }
 }
 
 @Composable
-private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeAction, initialPath: String?, close: () -> Unit) {
-    var path by remember { mutableStateOf(initialPath.orEmpty()) }
-    var file by remember { mutableStateOf(initialPath != null) }
+private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeAction, initialPath: String?, toSession: () -> Unit, close: () -> Unit) {
+    // The files are where they were left, while their tab is open.
+    val kept = LocalPanels.current?.model?.panels?.takeIf { action == CodeAction.Files }
+    val left = kept?.folder?.takeIf { initialPath == null }
+    var path by remember { mutableStateOf(initialPath ?: left?.first.orEmpty()) }
+    var file by remember { mutableStateOf(initialPath != null || left?.second == true) }
+    SideEffect { kept?.folder = path to file }
     var search by remember(id) { mutableStateOf(false) }
     var hit by remember(id) { mutableStateOf<FolderHit?>(null) }
     val searchState = remember(id) { FolderSearch() }
@@ -84,7 +95,16 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
     var retry by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf(false) }
     val c = MossTheme.colors
-    fun back() {
+    // What isn't saved yet is asked about before the file it is of is left.
+    val open = when { search -> hit?.path; preview != null -> preview; action == CodeAction.Files && file -> path; else -> null }
+    val edit = open?.let { sessions.edit(id, it) }
+    val here = key(edit) { rememberCoroutineScope() }
+    var leaving by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // One that is being saved is kept with its words: it may wait for a card, which stands in the session behind this page.
+    fun leave(then: () -> Unit) { if (edit?.saving == true) then() else if (edit?.dirty == true) leaving = then else { open?.let { sessions.endEdit(id, it) }; then() } }
+    val shut by rememberUpdatedState { leave(close) }
+    val unsaved by rememberUpdatedState(edit?.dirty == true && !edit.saving)
+    fun back() = leave {
         when {
             hit != null -> hit = null
             search -> search = false
@@ -94,37 +114,43 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
             else -> close()
         }
     }
-    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = c.background) {
-        BackHandler(search || path.isNotEmpty() || patch != null) { back() }
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 16.dp).testTag("panel-" + action.name)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (search || path.isNotEmpty() || patch != null) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, phoneText("Back")) }
-                NameText(hit?.path ?: (if (search) phoneText("Search all files") else null) ?: preview ?: patch?.path ?: path.ifEmpty { phoneText(action.name) }, MossType.title, c.text, Modifier.weight(1f))
+    val column = LocalPanelColumn.current
+    val tab = PanelTab.Own(when (action) { CodeAction.Changes -> CodePage.Changes; CodeAction.Options -> CodePage.Options; else -> CodePage.Files })
+    val within = search || path.isNotEmpty() || patch != null
+    val page: @Composable () -> Unit = {
+        BackHandler(search || path.isNotEmpty() || patch != null || unsaved) { back() }
+        leaving?.let { then -> if (edit != null) UnsavedFile(edit, here, { leaving = null }) { sessions.endEdit(id, edit.path); leaving = null; then() } }
+        Column(Modifier.fillMaxWidth().fillMaxHeight(if (column == null) .9f else 1f).testTag("panel-" + action.name)) {
+            if (column != null) PanelHead(tab, { shut() }, within = within, before = ::leave)
+            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            if (column == null || within || canSearch && action == CodeAction.Files) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (within) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, phoneText("Back")) }
+                NameText(hit?.path ?: (if (search) phoneText("Search all files") else null) ?: preview ?: patch?.path ?: path.ifEmpty { if (column == null) phoneText(action.name) else "" }, MossType.title, c.text, Modifier.weight(1f))
                 if (action == CodeAction.Files && !search && canSearch) {
                     TextButton({ search = true }, Modifier.testTag("find-files")) { Text(phoneText("Search all")) }
                 }
-                TextButton(onClick = close) { Text(phoneText("Done")) }
+                if (column == null) TextButton(onClick = { shut() }) { Text(phoneText("Done")) }
             }
+            if (column == null) PanelTabs(tab, before = ::leave)
             val shown = patch
             when {
                 search && hit == null -> if (canSearch) FolderResults(id, code, searchState) { picked ->
                     if (picked.folder) { search = false; path = picked.path; file = false }
                     else hit = picked
                 } else CodeNote(phoneText("Search is unavailable on this connection."))
-                search -> hit?.let { FilePreview(id, it.path, sessions, it.line) }
+                search -> hit?.let { FilePreview(id, it.path, sessions, it.line, toSession, ::back) }
                 action == CodeAction.Files -> key(path, file) {
                     if (file) {
                         val tabs = sessions.recentFiles(id)
                         if (tabs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            tabs.forEach { tab -> FilterChip(path == tab, { path = tab }, { Text(tab.substringAfterLast('/')) }) }
+                            tabs.forEach { tab -> FilterChip(path == tab, { if (path != tab) leave { path = tab } }, { Text(tab.substringAfterLast('/')) }) }
                         }
-                        FilePreview(id, path, sessions)
+                        FilePreview(id, path, sessions, toSession = toSession, away = ::back)
                     }
                     else FolderBrowser(id, path, sessions) { child, isFile -> path = child; file = isFile }
                 }
                 action == CodeAction.Options -> OptionsPanel(id, sessions)
-                preview != null -> key(preview) { FilePreview(id, requireNotNull(preview), sessions) }
+                preview != null -> key(preview) { FilePreview(id, requireNotNull(preview), sessions, toSession = toSession, away = ::back) }
                 shown != null -> {
                     op.Status()
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -155,8 +181,9 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                         item {
                             if (result.bases.isNotEmpty()) AdvancedChoice(phoneText("Compare with"), result.bases, result.bases.indexOf(result.base)) { base = result.bases[it] }
                             if (result.targets.isNotEmpty()) AdvancedChoice(phoneText("Compare"), result.targets, result.targets.indexOf(result.target)) { target = result.targets[it] }
-                            Text(phoneText("{0} files   +{1}   −{2}", result.files.size, result.files.sumOf { it.added }, result.files.sumOf { it.removed }), style = MossType.name)
-                            PullRequests(id, code)
+                            val count = if (result.files.size == 1) phoneText("1 file") else phoneText("{0} files", result.files.size)
+                            Text(count + "   +" + result.files.sumOf { it.added } + "   −" + result.files.sumOf { it.removed }, style = MossType.name)
+                            if (LocalDemoExamples.current == null) PullRequests(id, code)
                         }
                         result.notice?.let { item { Text(it, color = c.secondary) } }
                         if (result.files.isEmpty() && result.notice == null) item { Text(phoneText("No changes")) }
@@ -169,16 +196,22 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                 }
             }
         }
+        }
     }
+    if (column != null) Beside(column, page) else ModalBottomSheet(onDismissRequest = { shut() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+        // Pulled down with something unsaved, it stays and asks.
+        confirmValueChange = { to -> if (to == SheetValue.Hidden && unsaved) { shut(); false } else true }),
+        containerColor = c.background) { page() }
 }
 
 /** The session's own switches. What the environment says after a press is what shows. */
 @Composable
 private fun OptionsPanel(id: String, sessions: SessionsListModel) {
-    var options by remember { mutableStateOf<SessionOptions?>(null) }
+    var options by remember(id) { mutableStateOf<SessionOptions?>(null) }
+    var optionsRead by remember(id) { mutableIntStateOf(0) }
     var retry by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf(false) }
-    var refused by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val c = MossTheme.colors
     LaunchedEffect(id, retry) {
@@ -188,17 +221,27 @@ private fun OptionsPanel(id: String, sessions: SessionsListModel) {
     }
     fun set(change: SessionOption) {
         scope.launch {
-            refused = false
-            try { sessions.setOption(id, change) }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { refused = true }
-            try { options = sessions.options(id) }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            refused = null
+            try {
+                withContext(NonCancellable) { sessions.setOption(id, change) }
+                options = options?.let { current ->
+                    when (change) {
+                        is SessionOption.Awake -> current.copy(awake = change.on)
+                        is SessionOption.Connector -> current.copy(connectors = current.connectors.map { if (it.id == change.id) it.copy(on = change.on) else it })
+                    }
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { refused = (e as? EnvironmentRefused)?.words ?: phoneText("Couldn’t change this.") }
+            val read = ++optionsRead
+            try {
+                val now = sessions.options(id)
+                if (read == optionsRead) options = now
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }
     val shown = options
     if (shown == null) { if (error) RetryPanel { retry++ } else CircularProgressIndicator() }
     else LazyColumn {
-        if (refused) item { Text(phoneText("Couldn’t change this."), color = c.destructive) }
+        refused?.let { why -> item { Text(why, color = c.destructive) } }
         item {
             ListItem(headlineContent = { Text(phoneText("Keep awake")) },
                 supportingContent = { Text(phoneText("The environment doesn’t go to sleep until you archive this session or turn this off.")) },
@@ -340,9 +383,11 @@ private fun render(bytes: ByteArray, cache: File, page: Int, line: Int?): Previe
 }
 
 @Composable
-private fun FilePreview(id: String, path: String, sessions: SessionsListModel, line: Int? = null) {
+private fun FilePreview(id: String, path: String, sessions: SessionsListModel, line: Int? = null, /** Back to the session behind this page. */ toSession: (() -> Unit)? = null,
+                        /** Back to where the file was opened. */ away: () -> Unit) {
     val cache = LocalContext.current.cacheDir
-    var bytes by remember { mutableStateOf<ByteArray?>(null) }
+    var read by remember { mutableStateOf<SessionFile?>(null) }
+    val bytes = read?.bytes
     var page by remember { mutableIntStateOf(0) }
     var retry by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Preview?>(null) }
@@ -351,12 +396,23 @@ private fun FilePreview(id: String, path: String, sessions: SessionsListModel, l
     LaunchedEffect(page, retry) {
         result = null; error = false
         try {
-            val data = bytes ?: withContext(Dispatchers.IO) { sessions.file(id, path) }.also { bytes = it }
+            val data = read ?: withContext(Dispatchers.IO) { sessions.file(id, path) }.also { read = it }
             sessions.viewed(id, path)
-            result = withContext(Dispatchers.IO) { render(data, cache, page, line) }
+            result = withContext(Dispatchers.IO) { render(data.bytes, cache, page, line) }
         } catch (e: CancellationException) { throw e }
         catch (_: PreviewTooLarge) { tooLarge = true }
         catch (_: Exception) { error = true }
+    }
+    val canSave = "saveFile" in sessions.client.code.controls.collectAsState().value.features
+    // One that was saved while this page was closed is done: the file is shown as the environment has it.
+    LaunchedEffect(Unit) { sessions.edit(id, path)?.let { if (!it.dirty && !it.saving) sessions.endEdit(id, path) } }
+    val edit = sessions.edit(id, path)
+    if (edit != null) {
+        // Read again once it is done: what is shown is what the environment has.
+        val root = sessions.known(id)?.root
+        val waits = root != null && LocalWaitingCards.current.any { it.asksToWrite(id, root, path) }
+        FileEditor(edit, toSession.takeIf { waits }, away) { sessions.endEdit(id, path); read = null; retry++ }
+        return
     }
     bytes?.let { HandoffActions(path.substringAfterLast('/'), it) }
     when (val preview = result) {
@@ -364,6 +420,9 @@ private fun FilePreview(id: String, path: String, sessions: SessionsListModel, l
         Preview.Unsupported -> Text(phoneText("Use Open with to choose a compatible viewer."))
         is Preview.TextFile -> {
             var query by remember { mutableStateOf("") }
+            var cannot by remember { mutableStateOf(false) }
+            if (canSave) TextButton({ cannot = read?.let { !sessions.beginEdit(id, path, it) } ?: true }, Modifier.testTag("edit-file")) { Text(phoneText("Edit")) }
+            if (cannot) CodeNote(phoneText("This file is too large to edit here."))
             CodeField(phoneText("Find in file"), query, "content-search") { query = it }
             val lines = remember(preview, query) { preview.lines.withIndex().filter { query.isEmpty() || it.value.contains(query, true) } }
             val state = androidx.compose.foundation.lazy.rememberLazyListState()

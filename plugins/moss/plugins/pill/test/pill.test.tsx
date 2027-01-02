@@ -163,6 +163,25 @@ describe("the Dispatch pill", () => {
     expect(pill.size().width).toBe(PILL.compactWidth);
   });
 
+  test("text that comes in one piece is as tall as it stands in the grown pill, not in the small one it came into", () => {
+    // A page that lays out: a pill and its field as wide as their styles say, 7 px a letter, 22 px a line.
+    const wide = (el: Element): number => parseFloat(el.closest<HTMLElement>(".clp-shell")?.style.width ?? "") || 0;
+    const before = (["clientWidth", "scrollHeight"] as const).map((key) => [key, Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)] as const);
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get(this: HTMLElement) { return this.matches("textarea") ? parseFloat(this.style.width) || wide(this) - 80 : wide(this); } });
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get(this: HTMLTextAreaElement) { return this.matches("textarea") ? 22 * Math.max(1, Math.ceil((this.value.length * 7) / this.clientWidth)) : 0; } });
+    try {
+      const pill = mount(), field = screen.getByLabelText("Message Alpha") as HTMLTextAreaElement;
+      fireEvent.change(field, { target: { value: "x".repeat(60) } });
+      expect([pill.size().width, field.style.height, field.style.width]).toEqual([PILL.compactWidth, "22px", ""]);
+      pill.clock.run(1500);
+      expect(pill.size()).toEqual({ width: PILL.expandedWidth, height: PILL.pillHeight });
+      fireEvent.change(field, { target: { value: "x".repeat(100) } });
+      expect(field.style.height).toBe("44px");
+    } finally {
+      for (const [key, was] of before) { if (was === undefined) Reflect.deleteProperty(HTMLElement.prototype, key); else Object.defineProperty(HTMLElement.prototype, key, was); }
+    }
+  });
+
   test("Escape folds the typing pill back, keeping the draft", () => {
     const pill = mount();
     const field = screen.getByLabelText("Message Alpha");
@@ -172,6 +191,16 @@ describe("the Dispatch pill", () => {
     pill.clock.run(1500);
     expect(pill.size().width).toBe(PILL.compactWidth);
     expect((field as HTMLTextAreaElement).value).toBe("half a thought");
+  });
+
+  test("Escape that only cancels a word's conversion leaves the typing pill as it is", () => {
+    const pill = mount();
+    const field = screen.getByLabelText("Message Alpha");
+    fireEvent.change(field, { target: { value: "りりーす" } });
+    pill.clock.run(1500);
+    fireEvent.keyDown(field, { key: "Escape", isComposing: true });
+    pill.clock.run(1500);
+    expect(pill.size().width).toBe(PILL.expandedWidth);
   });
 
   test("while its bot works: the plume, the stop circle, and a click opens the typing pill over the turn", () => {
@@ -288,4 +317,19 @@ describe("the Dispatch pill", () => {
     expect(onTarget).toHaveBeenCalledWith("mori");
     expect(screen.queryByRole("menu")).toBeNull();
   });
+});
+
+test("a failed send opens the pill with the reason and keeps the draft for another try", async () => {
+  let refuse = true;
+  const pill = mount({ onSend: async () => { if (refuse) throw new Error("The engine is away."); } });
+  const field = screen.getByLabelText("Message Alpha") as HTMLTextAreaElement;
+  fireEvent.change(field, { target: { value: "Hello" } });
+  const send = async () => { await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); }); pill.clock.run(1500); };
+  await send();
+  expect(field.value).toBe("Hello");
+  expect(screen.getByRole("alert").textContent).toBe("The engine is away.");
+  refuse = false;
+  await send();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(field.value).toBe("");
 });

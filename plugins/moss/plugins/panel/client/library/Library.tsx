@@ -175,19 +175,21 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
         <button type="button" className="cl-library__close" aria-label={L.close} title={L.close} onClick={() => props.onSelect(undefined)}><Icon name="close" /></button>
       </header>
       <p className="cl-library__facts">{[...facts, ...(item.size === undefined ? [] : [sizeOf(item.size)])].join(" · ")}</p>
-      {leaving !== undefined && (
-        <Leaving item={item} leaving={leaving} {...(editing?.name === undefined ? {} : { named: { name: editing.name, onName: editing.onName } })} />
-      )}
-      {leaving === undefined && props.deleting !== undefined && <Deleting item={item} deleting={props.deleting} />}
       {!fresh && <div className="cl-library__acts">
         {item.session !== undefined && !props.made && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session!)}>{item.chat === true ? L.chat : L.session}</button>}
         {item.session === undefined && item.bot !== undefined && props.onBot !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onBot!(item.bot!.id)}>{L.chat}</button>}
         {item.own?.path !== undefined && props.onStart !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onStart!(item)}>{L.start}</button>}
+        {props.onEdit && <button type="button" className="cl-library__act" onClick={props.onEdit}>{L.edit}</button>}
         {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("open")}>{item.kind === "page" ? L.openPage : L.open}</button>}
         {item.off !== true && !item.id.startsWith("k.") && <button type="button" className="cl-library__act" onClick={() => props.onOpen("reveal")}>{L.reveal}</button>}
         {item.off !== true && props.source !== undefined && <button type="button" className="cl-library__act" aria-pressed={props.source.on} onClick={() => props.source!.onChange(!props.source!.on)}>{L.source}</button>}
         {item.kept !== undefined && props.onAskDelete !== undefined && <button type="button" className="cl-library__act" onClick={props.onAskDelete}>{L.remove}</button>}
       </div>}
+      {/* A question stands under the buttons: over them it moved them away, and its own answer came under the press that asked it. */}
+      {leaving !== undefined && (
+        <Leaving item={item} leaving={leaving} {...(editing?.name === undefined ? {} : { named: { name: editing.name, onName: editing.onName } })} />
+      )}
+      {leaving === undefined && props.deleting !== undefined && <Deleting item={item} deleting={props.deleting} />}
       {props.problem !== undefined && <p className="cl-library__say" role="alert">{props.problem}</p>}
       <div className="cl-library__body"><Body item={item} shown={props.shown} viewer={props.viewer} /></div>
     </aside>
@@ -232,7 +234,7 @@ export function Library(props: LibraryProps) {
     document.addEventListener("keydown", find);
     return () => document.removeEventListener("keydown", find);
   }, [props.made]);
-  const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && selected !== undefined) { e.preventDefault(); props.onSelect(undefined); } };
+  const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229 && selected !== undefined) { e.preventDefault(); props.onSelect(undefined); } };
   return (
     <div className="cl-library" data-made={props.made || undefined} data-beside={selected !== undefined || undefined} onKeyDown={onKey}>
       <Page className="cl-library__page" {...(props.made ? {} : { title: L.title, actions: <PageSearch inputRef={field} label={L.search} value={props.query} onChange={props.onQuery} keys={FIND} /> })}>
@@ -246,6 +248,7 @@ export function Library(props: LibraryProps) {
             ...(props.onPlugins === undefined ? [] : [{ items: [{ id: "plugins", label: L.plugins, icon: <Icon name="plugin" />, action: true, onPick: props.onPlugins }] }]),
           ]} />}
         </PageRow>
+        {!selected && props.problem && <p className="cl-library__say" role="alert">{props.problem}</p>}
         {news.length > 0 && !props.made && selected === undefined && props.query.trim() === "" && props.filter === "all" && props.from !== "sessions" && (
           <MakeTiles title={L.makeNew} makes={news} onMake={(id) => props.onNew?.(id)} {...(props.onPlugins === undefined ? {} : { end: { label: L.plugins, icon: <Icon name="plus" />, onPick: props.onPlugins } })} />
         )}

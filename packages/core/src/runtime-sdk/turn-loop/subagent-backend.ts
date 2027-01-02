@@ -18,6 +18,7 @@
 //   before the approval: a guard denies, a rewrite is what the approval is asked on and what runs; `tool.after` may
 //   change the result. Without them, a guard a bot holds would not cover the agents it starts.
 import { judgedAsk } from "../../approvals/command-start";
+import { TurnCost } from "../../usage/turn-cost";
 import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import { openEnv } from "../../fence/open-env";
 import { judgesAt, opensAt, openSandbox } from "../../fence/open-level";
@@ -33,11 +34,12 @@ import type {
 import { AGENT_CANCEL_WAIT_MS, UNCLASSIFIED_TOOL_KIND } from "../../contracts/agent-backend";
 import type { ResultFrame } from "../../projector/conversation";
 import { classifyResult, failureDiagnostic, historyDetail } from "../../projector/errors";
-import { failureWords, providerOfInit, providerOfModel } from "../../projector/failure-words";
+import { failureWords, providerOfInit, providerOfModel, shownCode } from "../../projector/failure-words";
 import type { AgentPauseGate } from "../../agents/manager";
 import { embeddedSessionOptions, fillProvider, type EmbeddedSessionDeps } from "./embedded-session";
 import type { Level } from "@waifucave/moss-protocol";
 import { OPEN_LINE, readRulesBlock } from "./prompt";
+import { isMossBridgeTool } from "../../agents/bridge/own-tools";
 import { mergedHooks } from "./hook-merge";
 import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import { fileToolRefusal } from "../../agents/file-tool-fence";
@@ -223,6 +225,7 @@ class InProcessSession implements AgentSession {
   #abort = new AbortController();
   /** Which launch of the runtime this is (a reopen for a changed rule makes a new one), and the read rules it holds. */
   #gen = 0;
+  #cost = new TurnCost();
   #rulesSignature: string | undefined;
   /** The session's level now (`setLevel`), and whether the open runtime was given no sandbox for it (`fence/open-level.ts`). */
   #level: Level | undefined;
@@ -247,7 +250,7 @@ class InProcessSession implements AgentSession {
   constructor(readonly spec: AgentStartSpec, readonly deps: InProcessBackendDeps, id: string) {
     const countTool = deps.countTool;
     if (countTool) this.#calls = new ToolCalls((name, field) => countTool(spec.sessionId, name, field), undefined,
-      (name, failed) => countTool.result?.(spec.sessionId, name, failed));
+      (name, failed) => countTool.result?.(spec.sessionId, name, failed), isMossBridgeTool);
     this.agentSessionId = id;
     this.#level = (spec as AgentStartSpec & { level?: Level }).level;
   }
@@ -535,14 +538,15 @@ class InProcessSession implements AgentSession {
     await this.#launch(resume ? spec.reattach!.agentSessionId : undefined);
   }
 
-  #missingSandbox(): string | undefined {
-    return sandboxMissing(IN_PROCESS_BACKEND_ID, { open: opensAt(this.#level), ready: (this.deps.sandboxReady ?? inProcessSandboxReady)(), ...(this.deps.windowsShell === undefined ? {} : { os: "win32" }) });
+  async #missingSandbox(): Promise<string | undefined> {
+    const ready = opensAt(this.#level) || await (this.deps.sandboxReady ?? inProcessSandboxReady)();
+    return sandboxMissing(IN_PROCESS_BACKEND_ID, { open: opensAt(this.#level), ready, ...(this.deps.windowsShell === undefined ? {} : { os: "win32" }) });
   }
 
   /** Starts the runtime: fresh, or resuming `resumeId`. A reopen (the person's read rules changed) is this again, resuming. */
   async #launch(resumeId: string | undefined): Promise<void> {
     const { spec, deps } = this;
-    const missing = this.#missingSandbox();
+    const missing = await this.#missingSandbox();
     if (missing !== undefined) throw new ContractError("not_installed", missing);
     const resume = resumeId !== undefined;
     const model = spec.model ?? deps.defaultModel();
@@ -598,6 +602,7 @@ class InProcessSession implements AgentSession {
     await fillProvider(deps, options);
     this.#queue = queue;
     const gen = ++this.#gen;
+    this.#cost = new TurnCost();
     this.#query = (deps.query ?? sdkQuery)({ prompt: queue, options });
     this.#pump = this.#run(this.#query, gen);
     this.#state = "ready";
@@ -659,6 +664,8 @@ class InProcessSession implements AgentSession {
       const usage = msg.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | undefined;
       const u = { inputTokens: (usage?.input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0) + (usage?.cache_creation_input_tokens ?? 0), outputTokens: usage?.output_tokens ?? 0 };
       this.#emit({ type: "usage", ...u });
+      const rows = this.#cost.of(msg);
+      if (rows.length > 0) this.#emit({ type: "cost", rows });
       const t = this.#turn;
       if (t === undefined) {
         // A turn the runtime ran by itself for a background task that finished after the last turn: kept, never dropped.
@@ -681,7 +688,7 @@ class InProcessSession implements AgentSession {
       const failed = classifyResult(msg as unknown as ResultFrame);
       this.deps.log?.(failureDiagnostic(failed.code, msg as unknown as ResultFrame));
       const detail = failed.code === "malformed_request" ? historyDetail(msg.result) : undefined;
-      t.resolve({ stopReason, text: failed.code === "malformed_request" ? failed.message : text, failureCode: failed.code, ...(detail ? { failureDetail: detail } : {}), said: failureWords(failed.code, msg.result, this.#provider), usage: u });
+      t.resolve({ stopReason, text: failed.code === "malformed_request" ? failed.message : text, failureCode: shownCode(failed.code, this.#provider), ...(detail ? { failureDetail: detail } : {}), said: failureWords(failed.code, msg.result, this.#provider), usage: u });
     }
   }
 
@@ -736,8 +743,6 @@ class InProcessSession implements AgentSession {
   prompt(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
     if (this.#queue === undefined || this.#queue.closed || this.#state === "stopped" || this.#state === "failed") return Promise.resolve({ stopReason: "error", text: "the agent has stopped" });
     if (this.#turn !== undefined) return Promise.resolve({ stopReason: "error", text: "a turn is running" });
-    const missing = this.#builtOpen ? this.#missingSandbox() : undefined;
-    if (missing !== undefined) return Promise.resolve({ stopReason: "error", text: missing });
     // The person's read rules changed since this runtime started: it holds the rules it started with, so it is started
     // again (resuming this session) before this turn, which is the next one after the change.
     const now = this.deps.readRules?.()?.signature;
@@ -746,7 +751,14 @@ class InProcessSession implements AgentSession {
   }
 
   async #reopenThenPrompt(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
+    const was = this.#state;
     this.#state = "prompting";
+    // Lowered since to a level that needs the sandbox, with none here: said, and nothing is started again, so the session goes on once either is put right.
+    const missing = this.#builtOpen ? await this.#missingSandbox() : undefined;
+    if (missing !== undefined) {
+      this.#state = was;
+      return { stopReason: "error", text: missing };
+    }
     try {
       const old = this.#pump;
       const oldQueue = this.#queue;
@@ -871,7 +883,7 @@ export function inProcessAgentBackend(deps: InProcessBackendDeps): AgentBackend 
     // Its commands run in the embedded runtime's sandbox, which is macOS's Seatbelt for now: elsewhere it isn't available,
     // with lane K's reason, whoever asks (lane K's manager or a direct caller).
     async detect(): Promise<AgentDetection> {
-      if (deps.openHere?.() !== true && !(deps.sandboxReady ?? inProcessSandboxReady)()) return notAvailableHere(IN_PROCESS_BACKEND_ID, undefined, undefined, deps.windowsShell === undefined ? undefined : "win32");
+      if (deps.openHere?.() !== true && !(await (deps.sandboxReady ?? inProcessSandboxReady)())) return notAvailableHere(IN_PROCESS_BACKEND_ID, undefined, undefined, deps.windowsShell === undefined ? undefined : "win32");
       return { installed: true, identityOk: true, versionOk: true, sandboxed: true };
     },
     async start(spec: AgentStartSpec): Promise<AgentSession> {

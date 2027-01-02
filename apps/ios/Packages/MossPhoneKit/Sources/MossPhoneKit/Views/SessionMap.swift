@@ -35,9 +35,9 @@ struct SessionMap: View {
         let blocks = rows
         let columns = max(1, Int(ceil(sqrt(Double(blocks.count) * 0.45))))
         let size = CGSize(width: CGFloat(columns) * 238, height: CGFloat((blocks.count + columns - 1) / columns) * 132)
-        let points = Dictionary(uniqueKeysWithValues: blocks.enumerated().map { index, row in
+        let points = Dictionary(blocks.enumerated().map { index, row in
             (row.id, CGPoint(x: CGFloat(index % columns) * 238 + 119, y: CGFloat(index / columns) * 132 + 66))
-        })
+        }, uniquingKeysWith: { a, _ in a })
         ZoomSurface(size: size, fit: fit) {
             ZStack(alignment: .topLeading) {
                 Canvas { context, _ in
@@ -77,7 +77,7 @@ struct SessionMap: View {
         }
         .background(Color(uiColor: .systemBackground))
         .overlay {
-            if sessions.loaded && blocks.isEmpty { ContentUnavailableView { Label(sessions.errorText ?? phoneText("No sessions"), moss: .grid, size: 48) } }
+            if sessions.loaded && blocks.isEmpty { ContentUnavailableView { Label(phoneText(sessions.errorText ?? "No sessions"), moss: .grid, size: 48) } }
         }
         .navigationTitle("Canvas").navigationBarTitleDisplayMode(.inline)
         .toolbar {

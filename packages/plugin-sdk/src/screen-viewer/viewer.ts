@@ -11,7 +11,7 @@
 //     report for both logs go only to a computer that says it knows them (it sent its own numbers).
 //   * Input. Pointer points are the display's own; keys are the computer's virtual key codes; what is held (buttons, keys) is released
 //     when the view is hidden, loses the focus or closes.
-import type { ScreenControlStats, ScreenInput } from "@waifucave/moss-protocol";
+import type { ScreenControlStats, ScreenInput, ScreenSoundApp, ScreenViewerNote } from "@waifucave/moss-protocol";
 import { clipLines, pasteProblem, type Pasted } from "./clip";
 import { encodeAck, encodeInput, FrameReader, TEXT_MAX, type Config, type Ended, type ScreenFrame } from "./frames";
 import { browserSound, type SoundOut } from "./sound";
@@ -61,13 +61,23 @@ export interface ViewerState {
   stills: boolean;
   /** Why it ended (the computer's message, or ours). */
   message?: string;
-  /** The computer's one plain line for the person, said once when input reached it and it couldn't act on it (control needs Accessibility there). */
+  /** The computer's plain line about what the person just did, or that something is over; it goes by itself. */
   notice?: string;
+  /** The computer's plain line about what holds there now (control needs Accessibility; it is locked). It lasts until that is over, so a view stands it where
+   *  it covers none of the picture. */
+  lasting?: string;
   /** What is on that screen now, when it is not the person's desktop: its lock screen, or another user's session. */
   session?: "locked" | "otherUser";
   /** Whether the computer is heard here; absent when it can't send its sound. */
   sound?: "on" | "off";
+  /** Whose sound is heard, or would be; absent when the computer can only send all of it. */
+  soundFrom?: SoundChoice;
 }
+
+/** Everything the computer plays, whichever app is in front there, or one app. */
+export type SoundOf = "all" | "front" | ScreenSoundApp;
+/** The choice, the apps that play something there now, and `gone` while the chosen app isn't open there: then nothing is heard. */
+export interface SoundChoice { of: SoundOf; apps: ScreenSoundApp[]; gone?: true }
 
 export interface ViewerOptions {
   /** The watched display's size in points: where a pointer is, and what the cursor's points are relative to. */
@@ -160,6 +170,7 @@ export class ScreenViewer {
   /** What plays the computer's sound while it is on, and whether the person wanted it before the computer said that it can. */
   #sound: SoundOut | undefined;
   #wantsSound = false;
+  #soundOf: SoundOf = "all";
   /** The computer takes a paste and sends what is copied there. */
   #clips = false;
   #saidOwn = false;
@@ -167,6 +178,8 @@ export class ScreenViewer {
   /** A paste the person just pressed, whose content the page is about to bring. */
   #pasting: ReturnType<typeof setTimeout> | undefined;
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The lasting line that the brief one on the view said is over. */
+  #over: string | undefined;
   #lastMoveSent = -Infinity;
   #moveTimer: ReturnType<typeof setTimeout> | undefined;
   #pendingMove: { x: number; y: number } | undefined;
@@ -228,7 +241,7 @@ export class ScreenViewer {
       else if (f.kind === "frame") this.#frame(f.key, f.timestamp, f.data);
       else if (f.kind === "event") this.#event(f.event);
       else if (f.kind === "sound") { if (!this.#hidden) this.#sound?.packet(f.data, Number(f.timestamp)); }
-      else if (f.kind === "notice") this.#notice(f.text, f.brief === true);
+      else if (f.kind === "notice") this.#notice(f.text, f.brief === true, f.over === true);
       else if (f.kind === "stats") this.#told(f.stats);
       else if (f.kind === "mark") { if (this.#mark?.id === f.mark.id) this.#mark.at = f.mark.at; }
       else this.#end(f.ended);
@@ -243,15 +256,28 @@ export class ScreenViewer {
       this.#set({ sound: "off" });
       if (this.#wantsSound) this.setSound(true);
     }
+    if (stats.soundFrom !== undefined) {
+      const now: SoundChoice = { of: this.#soundOf, apps: stats.soundFrom.apps, ...(stats.soundFrom.gone === true && typeof this.#soundOf === "object" ? { gone: true as const } : {}) };
+      if (JSON.stringify(now) !== JSON.stringify(this.#state.soundFrom)) this.#set({ soundFrom: now });
+    }
     const session = stats.otherUser === true ? "otherUser" : stats.locked === true ? "locked" : undefined;
     if (session !== this.#state.session) this.#set({ session });
   }
 
-  /** A line for the person; one about what he just did goes by itself. */
-  #notice(notice: string, brief: boolean): void {
+  /** A line for the person: a brief one goes by itself, the other lasts until one says it is over, or another takes its place. */
+  #notice(text: string, brief: boolean, over = false): void {
+    if (!brief) {
+      // (Said again at once: that it was over isn't so either.)
+      const again = text === this.#over;
+      if (again) clearTimeout(this.#noticeTimer);
+      this.#over = undefined;
+      this.#set({ lasting: text, ...(again ? { notice: undefined } : {}) });
+      return;
+    }
     clearTimeout(this.#noticeTimer);
-    this.#noticeTimer = brief ? setTimeout(() => this.#set({ notice: undefined }), NOTICE_BRIEF_MS) : undefined;
-    this.#set({ notice });
+    this.#over = over ? this.#state.lasting : undefined;
+    this.#noticeTimer = setTimeout(() => { this.#over = undefined; this.#set({ notice: undefined }); }, NOTICE_BRIEF_MS);
+    this.#set({ notice: text, ...(over ? { lasting: undefined } : {}) });
   }
 
   /** Hears the computer, or no longer; asked before the computer said that it can be heard, it is done once it does. */
@@ -261,8 +287,27 @@ export class ScreenViewer {
     if (on) this.#sound = (this.#o.player ?? browserSound)();
     else this.#silence();
     if (on && this.#sound === undefined) return;
-    this.#write(encodeInput({ kind: "sound", on }));
+    this.#write(encodeInput(on ? this.#hearing() : { kind: "sound", on: false }));
     this.#set({ sound: on ? "on" : "off" });
+  }
+
+  /** What tells the computer whose sound is wanted. Everything goes by the note every version knows; the others by one that an older MOSS in between leaves
+   *  out, so that it is silent there and never everything. */
+  #hearing(): ScreenViewerNote {
+    const of = this.#soundOf;
+    return of === "all" ? { kind: "sound", on: true } : of === "front" ? { kind: "hear" } : { kind: "hear", app: of.app };
+  }
+
+  /** Hears everything, the app in front or one app from now on, for this session alone. Only where the computer offers it (`soundFrom` in the state). */
+  hear(of: SoundOf): void {
+    const from = this.#state.soundFrom;
+    if (this.#closed || from === undefined) return;
+    const on = this.#state.sound === "on";
+    const same = JSON.stringify(of) === JSON.stringify(this.#soundOf);
+    this.#soundOf = of;
+    if (!same) this.#set({ soundFrom: { of, apps: from.apps } });
+    if (!on) this.setSound(true);
+    else if (!same) this.#write(encodeInput(this.#hearing()));
   }
 
   #silence(): void {

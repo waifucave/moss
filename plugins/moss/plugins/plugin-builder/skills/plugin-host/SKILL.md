@@ -71,6 +71,20 @@ its `start(api)` was given (a call's own `ctx.api` ends with the call). MOSS arm
 host half starts, so `arm` replaces what it had. A plugin with triggers runs in the background on every environment, and
 its OK card says so. The trigger example in plugin-examples is complete.
 
+### Messages in, and others to write to
+
+`api.conversation.send(id, text, { sender, id })` (`conversation.post`) hands a message from outside to a session by its id, or to
+a bot by its own: it joins the running turn or starts one, as your plugin's message from `sender`, never the user's. With an
+`id` it arrives once. `"host": { "start": "each" }` starts the host half with MOSS, so it can watch for such messages.
+A session or bot that doesn't have your plugin (turned off there, or left out by `scope` or `onlyBackends`) is refused, with why.
+With `sessions.names`, `api.sessions.names()` lists those that run here and have it (`id`, `kind`, `name`, `state`, `usedAt`, and `bot` for a bot's conversation and side threads) and
+`api.sessions.watchNames(({ event, session }) => …)` says when one `began` or `ended`; neither reads what is said.
+
+`"session.contacts": [{ "id": "pals", "handler": "contacts" }]` adds others a session can write to: the export's `list({ session })`
+gives rows (`address`, `name`, `status`, `about`) for `ListAgents` and `ListSessions`, and its `send({ session, address, text, id })`
+takes what `SendMessage` sends to `<your id>:<address>`. Only sessions that have your plugin from their own device are asked for,
+and a message to one asks as your tools do. One entry a plugin.
+
 ### Tools that drive a page
 
 One host module may serve the plugin's page (`ui`) and an MCP server (`mcp`) over the same state, so a bot's tool call
@@ -91,7 +105,7 @@ and after each change `api.ui.send("changed", …)` so an open page redraws. Eve
   plugin is removed. Put an app's documents, caches and anything large here (a video editor's project and renders).
 - `api.storage.synced`: a small store (1 MB) synced across the user's environments: `get`, `set`, `delete`, `keys`,
   `watch`. Components read it; only the host half writes it.
-- `api.settings.get(key)`, `watch`, `set`: the manifest's `settings`.
+- `api.settings.get(key)`, `watch`, `set`: the manifest's `settings`. `get(null)` gives them all in one call (with `{ bot }` a bot's too).
 - `api.ui.send(event, data)`: to the plugin's components (`api.host.on` there).
 - `api.points.entries(name)` / `watch` / `call`: entries of a point the plugin declared, and their handlers
   (plugin-ui, "Points": which entries show, and how `call` runs a contributor's export).
@@ -222,9 +236,24 @@ capability the host half uses a token as the path:
   on any error the temp is removed and the error is thrown. Under it are `files.writeBegin(path, { createDirs?,
   executable? })` → `{ handle }`, `files.writePiece(handle, bytes, offset)` (an offset at most the length written so
   far) and `files.writeEnd(handle, { commit })`; a handle is this plugin's alone and ends after ten minutes with no piece.
-- `api.files.path(token)` (host half only) gives the real path, for a program that takes paths (plugin-host,
-  "Programs"). The plugin's own processes (its host, its `stdio` servers, its hook commands) may read the open picks
-  and read and write the save picks and export folders, nothing else of the user's.
+- For a project kept as several files in a folder picked for writing, the host half can call
+  `api.files.folderSave(token, { action: "begin", name: "drawing" })`. If this call is unavailable, tell the person
+  this engine cannot save the project here. If it returns `{ busy: true }`, leave the folder alone. Otherwise keep
+  the returned `handle` in the host half. The engine holds `.drawing-save.lock` until you call
+  `folderSave(token, { action: "release", handle })` in a `finally` block.
+- Use `writeLarge(api, path, bytes, { saveHandle: handle, expectedHash })` for the journal and each replacement.
+  Pass the SHA-256 of the file when opened or last saved, or null when creating a file. Publish
+  `.drawing-save.json` before replacing or removing members. A version 1 journal lists the exact relative paths
+  in `files`, with `oldHash`, `newHash` (SHA-256 in lowercase hex, or null for absence) and the new `text`.
+  To remove a member, set both `newHash` and `text` to null and call
+  `folderSave(token, { action: "remove", handle, member, journalHash })`. The engine checks the journal's
+  SHA-256 and the old file's hash. Once all changes have landed, use `{ action: "finish", handle, journalHash }`
+  to remove that journal. On interruption the editor needs to read and complete the journal when it next opens.
+  If recovery is impossible and the previous version is intact, offer to open it. Only after the person agrees,
+  `{ action: "preserve", handle, journalHash }` moves the record to a unique `.ignored` file. The engine rechecks
+  every previous member before the move.
+- `api.files.path(token)` (host half only) gives the real path for a program that takes paths. The process
+  still needs access under its fence. A host half can save through the grant without running any programs.
 
 ## Programs
 
@@ -289,6 +318,9 @@ folders of the user's it reads, in its manifest (a top-level plugin, with `proce
   reads them (read only); the keychain's files, the tools' credential files and the coding agents' sign-ins
   (`~/.codex/auth.json`, `~/.claude/.credentials.json` …) stay out of reach inside them: read a tool's usage through
   the tool, never its token.
+- `write`: folders it reads, changes and deletes in, at most eight, for files another program must find too (your own data
+  goes into the plugin's data folder). As `read`, and never a folder many programs share (`~/Documents`, `~/Library`,
+  `~/.config`, `~/.ssh`): name your own folder in it. A `stdio` server names its own (`outside: { write }`).
 - The OK card names every program, one line each, and every folder, with a warning: "It runs this program of yours
   outside MOSS's sandbox, with whatever arguments it chooses and your own access (…): codex." and "It reads these
   folders of yours outside its sandbox: ~/.codex.". A change to either list asks for the OK again, a narrowing too,

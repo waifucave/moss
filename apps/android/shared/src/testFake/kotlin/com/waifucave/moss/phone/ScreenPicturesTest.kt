@@ -29,8 +29,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.util.Locale
 import java.util.TimeZone
 
-/** What the computer has, or why its screen can't be had; the last two are what the page's own buttons open. */
-private val KINDS = listOf("two", "one", "hd", "refused", "none", "displays", "more")
+/** What the computer has, or why its screen can't be had; the last three are what the page's own buttons open. */
+private val KINDS = listOf("two", "one", "hd", "refused", "none", "displays", "sound", "more")
 
 /** A computer's screen in both apps, light and dark, drawn as the other pictures are (`PicturesTest`): `remote-screen-<app>-<kind>-<way>-<look>.png`. */
 abstract class ScreenPictures(private val code: Boolean, private val kind: String, private val dark: Boolean, private val way: String, /** The camera's edge, in dp. */ private val left: Int = 0, private val right: Int = 0) {
@@ -71,6 +71,7 @@ abstract class ScreenPictures(private val code: Boolean, private val kind: Strin
         }
         when (kind) {
             "displays" -> compose.onNodeWithContentDescription(if (way == "upright") "Display" else "More").performClick()
+            "sound" -> compose.onNodeWithContentDescription("Sound").performClick()
             "more" -> compose.onNodeWithContentDescription("More").performClick()
         }
         compose.mainClock.advanceTimeBy(1_000)
@@ -94,7 +95,7 @@ class ScreenPicturesUprightTest(code: Boolean, kind: String, dark: Boolean) : Sc
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w915dp-h412dp-land-xxhdpi")
 class ScreenPicturesSideTest(code: Boolean, kind: String, dark: Boolean) : ScreenPictures(code, kind, dark, "side", left = 34) {
-    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(KINDS - "displays") }
+    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(KINDS - "displays" - "sound") }
 }
 
 /** The phone turned the other way: the camera at the page's right, where the buttons are. */

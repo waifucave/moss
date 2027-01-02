@@ -24,7 +24,7 @@ import { providerFor } from "../../../src/runtime-sdk/provider-selection";
 import { SettingsList } from "../../../src/settings-list/service";
 import { UsagePricer } from "../../../src/usage/pricing";
 import { BUNDLED_CHILDREN_DIR, CODE_PLUGINS, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
-import { activeCatalog, installedModelPlugins } from "../../../src/runtime-sdk/model-plugins/index";
+import { activeCatalog, installedModelPlugins, modelProviderKey } from "../../../src/runtime-sdk/model-plugins/index";
 import { bundledModelProviderOf, keychainModelPluginCredentials, modelPluginSlotFor } from "../../../src/runtime-sdk/model-plugins/keychain-tokens";
 import { secretStoreCredentials } from "../../../src/runtime-sdk/model-plugins/plugin-api";
 import { startModelPlugins, type StartedModelPlugins } from "../../../src/runtime-sdk/model-plugins/start";
@@ -223,8 +223,26 @@ describe("startModelPlugins", () => {
     }
   }, 30_000);
 
+  test("a provider's WebSocket turned off in its settings leaves the sessions' catalog at once, for that provider alone, and comes back", async () => {
+    const registry = registryOf(), host = new FakePluginHost({ clock: new FakeClock() });
+    const settings = new PluginSettings({ registry, backend: memoryPluginSettings() });
+    started = await startModelPlugins({ registry, host, settings, home: tempDir("moss-websocket-"), secrets: new DaemonStore() });
+    await started.settled;
+    const takes = () => activeCatalog().providers.filter((p) => p.websocket === "responses").map((p) => p.id).sort();
+    const until = async (n: number) => { for (let i = 0; i < 400 && takes().length !== n; i++) await Bun.sleep(10); return takes(); };
+    const key = modelProviderKey("openai"), other = modelProviderKey("xai");
+    expect(takes()).toEqual(["azure-openai", "codex-oauth", "openai", "xai"]);
+    settings.set(modelPluginId("openai"), "websocket", false);
+    expect(await until(3)).toEqual(["azure-openai", "codex-oauth", "xai"]);
+    // What a running session is replaced by, where it stands idle: OpenAI's, and no other provider's.
+    expect([modelProviderKey("openai") === key, modelProviderKey("xai") === other]).toEqual([false, true]);
+    settings.set(modelPluginId("openai"), "websocket", undefined);
+    expect(await until(4)).toContain("openai");
+    expect(modelProviderKey("openai")).toBe(key);
+  }, 30_000);
+
   test("Bedrock helpers and sessions use the chosen profile on the signed request, and the key stays in the plugin", async () => {
-    const respond = () => bedrockFake.eventStreamResponse(bedrockFake.textTurnFrames("hello"));
+    const respond = (r: { path: string }) => bedrockFake.textTurnFor(r, "hello");
     const fake = await bedrockFake.startBedrockFake({ scenarios: {
       "eu.anthropic.claude-haiku-5-5": respond, "global.anthropic.claude-haiku-5-5": respond,
     } });
@@ -262,7 +280,7 @@ describe("startModelPlugins", () => {
       await started.plugins.refresh();
       expect(started.plugins.providerKey("bedrock")).not.toBe(before);
       expect(await turn()).toBe("hello");
-      expect(fake.requests.map((r) => r.path)).toEqual(["/model/eu.anthropic.claude-haiku-5-5/converse-stream", "/model/global.anthropic.claude-haiku-5-5/converse-stream"]);
+      expect(fake.requests.map((r) => r.path)).toEqual(["/model/eu.anthropic.claude-haiku-5-5/invoke-with-response-stream", "/model/global.anthropic.claude-haiku-5-5/invoke-with-response-stream"]);
       expect(fake.signatures.every((s) => s.verified && s.region === "eu-west-1")).toBe(true);
     } finally { await fake.close(); }
   }, 30_000);

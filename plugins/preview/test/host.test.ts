@@ -9,7 +9,7 @@ import { bytes, chunk, fakeRun, fakeStream, fakeStreams, IPAD, SE, simctlAnswer,
 
 type Download = { state: "absent" | "fetching" | "ready" | "failed"; size: number; got?: number; error?: string };
 
-function make(o: { graceMs?: number; input?: PreviewHostApi["outside"]["spawn"]; download?: Download; run?: ReturnType<typeof fakeRun>; streams?: ReturnType<typeof fakeStreams>; source?: ReturnType<typeof fakeStream> | "fail"; spawn?: (program: string, args?: readonly string[], opts?: { name?: string; restart?: boolean }) => Promise<unknown> } = {}) {
+function make(o: { graceMs?: number; keyRestMs?: number; input?: PreviewHostApi["outside"]["spawn"]; download?: Download; run?: ReturnType<typeof fakeRun>; streams?: ReturnType<typeof fakeStreams>; source?: ReturnType<typeof fakeStream> | "fail"; spawn?: (program: string, args?: readonly string[], opts?: { name?: string; restart?: boolean }) => Promise<unknown> } = {}) {
   const run = o.run ?? fakeRun(simctlAnswer);
   const streams = o.streams ?? fakeStreams();
   const fetched: string[] = [];
@@ -27,6 +27,7 @@ function make(o: { graceMs?: number; input?: PreviewHostApi["outside"]["spawn"];
   };
   const host = new PreviewHost(api, o.spawn !== undefined ? {} : {
     graceMs: o.graceMs ?? 30_000,
+    ...(o.keyRestMs === undefined ? {} : { keyRestMs: o.keyRestMs }),
     startStream: async (r) => {
       started.push(r);
       if (o.source === "fail") throw new Error("the tool didn't start");
@@ -374,8 +375,7 @@ describe("touch and typing", () => {
   test("Enter, Backspace, Tab, Escape and the arrows are sent as the tool's key, by their W3C code", async () => {
     const t = make();
     for (const code of ["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) expect(await t.host.key({ udid: UDID, code })).toEqual({ ok: true });
-    expect(t.run.calls.map((c) => c.args.join(" "))).toEqual(["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].map((code) => `key --udid ${UDID} --code ${code}`));
-    expect(t.run.calls.every((c) => c.program === BAGUETTE)).toBe(true);
+    expect(t.run.calls.filter((c) => c.program === BAGUETTE).map((c) => c.args.join(" "))).toEqual(["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].map((code) => `key --udid ${UDID} --code ${code}`));
   });
 
   test("a key that isn't on the list, or a bad id, is refused and runs nothing", async () => {
@@ -389,7 +389,7 @@ describe("touch and typing", () => {
   test("typed text arrives as baguette's type, whole", async () => {
     const t = make();
     expect(await t.host.type({ udid: UDID, text: "hello world" })).toEqual({ ok: true });
-    expect(t.run.calls[0]).toMatchObject({ program: BAGUETTE, args: ["type", "--udid", UDID, "--text=hello world"] });
+    expect(t.run.calls.find((c) => c.program === BAGUETTE)).toMatchObject({ program: BAGUETTE, args: ["type", "--udid", UDID, "--text=hello world"] });
   });
 
   test("text the tool can't type (not plain ASCII), too much of it, or none is refused in words, and runs nothing", async () => {
@@ -433,6 +433,32 @@ describe("one picture and input process", () => {
     expect(starts).toBe(1);
     expect(commands).toEqual([{ type: "tap", x: 201, y: 437, width: 402, height: 874 }, { type: "key", code: "Enter" }]);
     await t.host.close({ owner });
+    t.streams.release();
+  });
+
+  test("the person's Backspace is pressed once on a slow Mac, a tap after it comes after it, and the simulator is then as it was", async () => {
+    const done: string[] = [];
+    const t = make({ keyRestMs: 20, run: fakeRun((c) => {
+      if (c.args[3] !== "defaults") return simctlAnswer(c);
+      if (c.args[4] !== "read") done.push(c.args[4]!);
+      return c.args[4] === "read" ? { code: 1, stderr: "does not exist" } : {};
+    }), ...held(), input: (async () => {
+      let output!: ReadableStreamDefaultController<Uint8Array>;
+      const stdin = new WritableStream<Uint8Array>({ write(b) {
+        const line = JSON.parse(new TextDecoder().decode(b)) as { type: string; text?: string };
+        done.push(line.text ?? line.type);
+        output.enqueue(new TextEncoder().encode('{"ok":true}\n'));
+      } });
+      return { name: "input", stdin, stdout: new ReadableStream<Uint8Array>({ start(c) { output = c; } }), exited: new Promise(() => {}) };
+    }) as never });
+    expect(await t.host.open({ udid: UDID })).toMatchObject({ liveInput: true });
+    await t.host.type({ udid: UDID, text: "abc1" });
+    expect(done).toEqual(["abc1"]);
+    await Promise.all([t.host.key({ udid: UDID, code: "Backspace" }), t.host.type({ udid: UDID, text: "d" }), t.host.type({ udid: UDID, text: "e f" }), t.host.tap(tap)]);
+    expect(done).toEqual(["abc1", "write", "key", "d", "e f", "tap"]);
+    await Bun.sleep(60);
+    expect(done.at(-1)).toBe("delete");
+    await t.host.close();
     t.streams.release();
   });
 

@@ -72,7 +72,7 @@ type Lines = readonly (readonly [Lives, string])[];
 const LINES: Lines = [
   // ---- a coding session: done where it is kept, through the one door ----
   [{ of: "session", key: "id", chats: true }, "session.interrupt"],
-  [{ of: "session", key: "id" }, "session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.unlinkPr session.setStyle session.setManyAgents session.setCompactAt session.keepAwake session.setPlugin"],
+  [{ of: "session", key: "id" }, "session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.putAway session.sendWaiting session.unlinkPr session.setStyle session.setManyAgents session.setCompactAt session.keepAwake session.setPlugin"],
   [{ of: "session", key: "id", paired: "change a session's mode" }, "session.setConfig"],
   [{ of: "session", key: "id", paired: "change a session's folders" }, "session.addFolder session.removeFolder session.changeFolder"],
   [{ of: "session", key: "id", paired: "start a session", writes: true }, "session.answerProposal"],
@@ -90,10 +90,10 @@ const LINES: Lines = [
   // (What is sent with it is looked at here first; then it goes as its device signed it, within the time a send may take: links/bot-relay.ts.)
   [{ of: "session", key: "id", first: "press", older: "message" }, "session.send"],
   // (A page of this app speaking for the person, which the engine hands to session.send.)
-  [{ of: "here" }, "user.send"],
+  [{ of: "here" }, "user.send session.ping"],
   // (A bot's conversation alone has reactions; the log is written where the bots run.)
   [{ of: "session", key: "id", bot: true }, "session.react"],
-  [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread bot.looks"],
+  [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread"],
   // (A tool's page, shown in the window here: its connector and its approvals are where the session is kept.)
   [{ of: "session", key: "session", chats: true }, "mcpApp.open mcpApp.request"],
   // (The page itself, of a connector that runs on another environment than the session.)
@@ -110,6 +110,7 @@ const LINES: Lines = [
   [{ of: "session", key: "id", older: "work", writes: true }, "session.switchBranch session.createPr"],
   [{ of: "session", key: "id", older: "work", writes: true, paired: "go back in a session" }, "session.goBack"],
   [{ of: "session", key: "id", older: "work", writes: true, paired: "open a page in a session" }, "session.openPage"],
+  [{ of: "session", key: "id", paired: "open a panel of a session" }, "session.pluginPanels session.openPluginPanel"],
   [{ of: "session", key: "id", older: "put", writes: true }, "session.putFile"],
   // (Put together here first: which of a phone's pictures a message may name is known where the phone is linked.)
   [{ of: "session", key: "id", first: "press", older: "put", writes: true }, "session.stageImage"],
@@ -138,6 +139,7 @@ const LINES: Lines = [
   [{ of: "here" }, "session.connectorSignIn"],
   [{ of: "session", all: true }, "session.search"],
   [{ of: "session", key: "id", by: "tree" }, "session.files"],
+  [{ of: "session", key: "id", paired: "change a file", writes: true }, "session.saveFile"],
   [{ of: "session", key: "id", by: "tree", paired: "search a session folder" }, "session.findFiles"],
   [{ of: "here", paired: "create a file in the library" }, "library.create"],
   // ---- starting one ----
@@ -173,9 +175,13 @@ const LINES: Lines = [
   [{ of: "bot", key: "bot" }, "routine.starts"],
   [{ of: "bot", key: "bot", paired: "make a routine", writes: true }, "routine.create"],
   // ---- bots ----
-  [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.remove bot.delete bot.restore bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
-  [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.file bot.move.status"],
+  [{ of: "bot", key: "id", by: "told", paired: "archive a bot", writes: true }, "bot.remove"],
+  [{ of: "bot", key: "id", by: "told", paired: "bring a bot back", writes: true }, "bot.restore"],
+  [{ of: "bot", by: "told", paired: "list archived bots" }, "bot.archived"],
+  [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.delete bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
+  [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.summaries bot.order bot.setOrder bot.home bot.file bot.move.status"],
   [{ of: "bot", key: "bot", by: "told", paired: "read a bot's memory" }, "memory.list memory.read"],
+  [{ of: "bot", key: "bot", by: "told", paired: "see a bot's character" }, "bot.figure bot.figureRead"],
   [{ of: "bot", key: "id", by: "copy" }, "bot.conversation"],
   [{ of: "bot", by: "told" }, "bots.pause"],
   // ---- cards ----
@@ -185,12 +191,12 @@ const LINES: Lines = [
   [{ of: "card", all: true, first: "copy", older: "cards" }, "card.list"],
   // (A plugin's own part asks what waits of its plugin's calls; and the frame is this app's, which a card of another environment has none of.)
   [{ of: "card", by: "copy" }, "card.pending"],
-  [{ of: "here" }, "card.frame"],
+  [{ of: "here" }, "card.frame reviewer.compare"],
   // ---- an environment ----
   [{ of: "environment", key: "computer", older: "settings" }, "settings.choices settings.set"],
   [{ of: "environment", key: "computer", older: "settings", elseHere: true }, "settings.icon"],
-  // (Each environment's list is a record on all of them, so it is read while that one is off.)
-  [{ of: "environment", key: "computer", by: "copy" }, "settings.list"],
+  // (Each environment's list is a record on all of them, so it is read while that one is off; one too long for a record is asked for there.)
+  [{ of: "environment", key: "computer", first: "copy" }, "settings.list"],
   [{ of: "environment", by: "copy" }, "computer.list computer.get"],
   // (A raise there takes the person's answer, signed here for that environment's own card.)
   [{ of: "environment", key: "name", first: "press", older: "settings" }, "computer.setLevel"],
@@ -200,7 +206,10 @@ const LINES: Lines = [
   // What this environment's own sessions hold there, its own names for the others, and its own plugins' tools.
   [{ of: "here" }, "hold.list computer.rename tool.permissions"],
   // (Each keeps its own; one that isn't named is this one.)
-  [{ of: "environment", key: "computer" }, "usage.rows usage.summary usage.plans plugin.logs"],
+  [{ of: "environment", key: "computer" }, "usage.rows usage.summary usage.plans plugin.logs account.status"],
+  [{ of: "environment", key: "computer", writes: true, paired: "sign in or out of the account" }, "account.signIn account.signOut"],
+  [{ of: "environment", key: "computer", paired: "read the settings file" }, "settings.file"],
+  [{ of: "environment", key: "computer", writes: true, paired: "change the settings file" }, "settings.saveFile"],
   // (Whether an agent moves the pointer of the screen this window is on.)
   [{ of: "here" }, "computer.acting"],
   [{ of: "environment", by: "tree" }, "tree.stat tree.read tree.write tree.list tree.remove tree.move tree.writeAt tree.create tree.walk tree.setattr tree.glob tree.grep tree.mkdir tree.readlink tree.symlink tree.watch tree.unwatch"],
@@ -208,24 +217,26 @@ const LINES: Lines = [
   // (Each environment answers for its own pages and screens. The engine at the person's place asks the other one for its own window, links/as-person.ts,
   // and carries a phone's call there; the picture and the input are link streams, passed on to the phone by links/through-here.ts.)
   [{ of: "environment", key: "computer", older: "live" }, "browser.take browser.giveBack browser.watchable browser.stream screen.displays screen.watch screen.stop"],
-  [{ of: "environment", key: "computer" }, "screen.bot screen.take screen.giveBack"],
+  [{ of: "environment", key: "computer" }, "screen.bot screen.work screen.take screen.giveBack browser.point browser.device browser.picture"],
+  // (Each environment tells the others what is at work on it.)
+  [{ of: "environment", by: "told" }, "screen.works"],
   // (This app's own view of them, drawn here.)
   [{ of: "here" }, "screen.remote.displays screen.remote.watch screen.remote.stop"],
-  [{ of: "environment", by: "page" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp browser.point"],
+  [{ of: "environment", by: "page" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp"],
   // (A connector is set up on the environment whose bot asked for it, also from a phone linked to another one. One that isn't named is this one, and what is
   // switched is told to the others as every plugin's switch is.)
   [{ of: "environment", key: "computer" }, "plugin.list plugin.auth.list"],
   [{ of: "environment", key: "computer", writes: true }, "plugin.setEnabled"],
   // ---- the same on every environment, by a copy of it ----
   [{ of: "environment", by: "told" }, "plugin.settings.set plugin.remove plugin.auth.signIn signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.revoke main.get main.handOver notify.mutes notify.setMuted"],
-  [{ of: "environment", by: "told", paired: "manage plugins" }, "plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list"],
+  [{ of: "environment", by: "told", paired: "manage plugins" }, "plugin.get plugin.setScope plugin.setPlace plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list"],
   [{ of: "here", paired: "manage plugin indexes" }, "plugin.index.list plugin.index.add plugin.index.remove plugin.index.search"],
   // ---- this device's own: its windows, its programs, its links ----
-  [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit unlock.about unlock.enter ui.keyTaken computers.atWork computers.screenUse computers.screenCard settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computer.peerFolders.review computers.mountStatus"],
+  [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit unlock.about unlock.enter ui.keyTaken computers.atWork computers.screenUse settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computer.peerFolders.review computers.mountStatus"],
   [{ of: "here" }, "plugin.restart plugin.grant.add plugin.grant.remove plugin.grant.list plugin.review plugin.renameFolder plugin.confirmAdult plugin.dev.list plugin.dev.add plugin.dev.remove plugin.dev.renew plugin.iconSource plugin.ui plugin.shown plugin.layer.api plugin.layer.call plugin.layer.watch plugin.layer.unwatch point.list point.active.list point.active.set command.list command.run"],
-  [{ of: "here" }, "phone.push device.leave device.addBack device.samePhone device.replacesPhone device.pair.begin device.pair.join device.pair.confirm device.pair.cancel device.relay.get device.relay.set account.status account.signIn account.signOut account.delete clock.status link.list device.answerKey.set device.programKey.set device.programKey.reset"],
+  [{ of: "here" }, "phone.push device.leave device.addBack device.samePhone device.replacesPhone device.pair.begin device.pair.join device.pair.confirm device.pair.cancel device.relay.get device.relay.set account.delete clock.status link.list device.answerKey.set device.programKey.set device.programKey.reset"],
   [{ of: "here" }, "setup.state setup.dismiss sandbox.state sandbox.setup cli.path.get cli.path.set home.erase app.open app.where app.capture pair.status pair.quit pair.exiting app.openIn layer.token ui.settings ui.set notify.send notices.list notices.seen notices.dismiss update.status app.unsavedHold update.apply release.status release.bring release.record"],
-  [{ of: "here" }, "card.confirm browser.stream.data browser.report presence.report card.placement host.ready host.exiting host.menu host.surfaces host.status host.tab.frame browser.view.open browser.view.close browser.view.input activity.list picture.list picture.open picture.close screen.permissions screen.ask stream.open stream.write stream.ack stream.end stream.cancel"],
+  [{ of: "here" }, "card.confirm browser.stream.data browser.report presence.report card.placement host.ready host.exiting host.menu host.surfaces host.screenFilled host.status host.tab.frame browser.view.open browser.view.close browser.view.input activity.list picture.list picture.open picture.close screen.permissions screen.ask stream.open stream.write stream.ack stream.end stream.cancel"],
 ];
 
 /** Every call's line. A call named twice is a mistake the tests say. */

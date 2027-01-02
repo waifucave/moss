@@ -20,6 +20,7 @@ export * from "./manifest/parts";
 export * from "./manifest/validate";
 export * from "./manifest/tree";
 export * from "./manifest/labels";
+export { desktopNotifier } from "./manifest/notifier";
 export * from "./manifest/args";
 export * from "./manifest/keys";
 export * from "./manifest/servers";

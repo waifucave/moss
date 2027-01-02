@@ -13,6 +13,8 @@ import { join } from "node:path";
 import { z } from "zod";
 import { KEPT_FILE_MAX, KeptFileId } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
+import { fsWriteIo } from "../../file-writes";
+import { during } from "../../loop-watch";
 
 /** The largest file the library takes, and what it leaves free on the disk. */
 export const KEPT_LEAVES_FREE = 5 * 1024 ** 3;
@@ -41,6 +43,9 @@ export interface Taking {
   name: string; by: "session" | "person"; session?: string; bot?: string;
 }
 export const newKeptId = (): string => `file_${randomBytes(16).toString("hex")}`;
+
+/** How a kept content is looked at and read whole, so a test can fail one as a disk does. */
+export const keptDisk = { stat: (path: string) => stat(path, { bigint: true }), sha: (path: string): Promise<string> => shaOf(path) };
 
 export class KeptStore {
   readonly #kept = new Map<string, Kept>();
@@ -139,19 +144,24 @@ export class KeptStore {
     return whole;
   }
 
+  /** Whether a content lies there in its size; undefined when the disk can't say now, which is no word that it is damaged. */
+  async #sized(k: Kept): Promise<boolean | undefined> {
+    try { return (await keptDisk.stat(this.pathOf(k))).size === BigInt(k.size); } catch (err) { return lost(err) ? false : undefined; }
+  }
+
   /** A record alone doesn't prove we can let the sender discard its copy. Reuse a
    *  previous check only while the same file is still there and unchanged. */
   async #whole(k: Kept): Promise<boolean | undefined> {
     try {
-      const st = await stat(this.pathOf(k), { bigint: true });
+      const st = await keptDisk.stat(this.pathOf(k));
       if (st.size !== BigInt(k.size)) return false;
       const stamp = `${st.ino}:${st.mtimeNs}:${st.ctimeNs}`;
       if (this.#sound.get(k.sha) === stamp) return true;
-      if (await shaOf(this.pathOf(k)) !== k.sha) return false;
+      if (await keptDisk.sha(this.pathOf(k)) !== k.sha) return false;
       this.#sound.set(k.sha, stamp);
       return true;
     } catch (err) {
-      return ["ENOENT", "EIO"].includes((err as { code?: string }).code ?? "") ? false : undefined;
+      return lost(err) ? false : undefined;
     }
   }
 
@@ -240,7 +250,7 @@ export class KeptStore {
   }
 
   #copy(c: Copying, fill?: (part: string) => Promise<void>): Promise<Kept | undefined> {
-    const done = (async () => {
+    const done = during("library: keep a file", async () => {
       const part = join(this.#dir, "incoming", c.id);
       try {
         await mkdir(join(this.#dir, "incoming"), { recursive: true, mode: 0o700 });
@@ -259,7 +269,7 @@ export class KeptStore {
         });
         return undefined;
       } finally { this.#copying.delete(c.id); }
-    })();
+    });
     this.#copying.set(c.id, { of: c, done });
     return done;
   }
@@ -338,7 +348,7 @@ export class KeptStore {
       else { letGo(line.drop); this.#gone.delete(line.drop); }
     }
     for (const sha of this.#damaged) if (!this.#held(sha)) this.#damaged.delete(sha);
-    for (const k of this.#kept.values()) if (!this.#damaged.has(k.sha) && (await stat(this.pathOf(k)).catch(() => undefined))?.size !== k.size) await this.#spoiled(k.sha);
+    for (const k of this.#kept.values()) if (!this.#damaged.has(k.sha) && await this.#sized(k) === false) await this.#spoiled(k.sha);
     // What came in part from another environment goes on; the rest of that folder is begun again.
     for (const name of await readdir(join(this.#dir, "incoming")).catch(() => [])) if (!name.endsWith(".part")) await rm(join(this.#dir, "incoming", name), { force: true }).catch(() => {});
     // One that was let go of and is still there (the engine ended between the two, or the system held the file): gone now. Only what the record itself let go
@@ -347,9 +357,17 @@ export class KeptStore {
     for (const k of left.values()) if (!this.#held(k.sha) && !(await this.#clear(k))) cleared = false;
     if (understood && cleared && lines > 200 && lines > 2 * (this.#kept.size + this.#gone.size)) {
       const now: z.input<typeof Line>[] = [...[...this.#kept.values()].map((kept) => ({ kept })), ...this.gone().map((gone) => ({ gone })), ...[...this.#damaged].map((damaged) => ({ damaged })), ...[...copying.values()].map((c) => ({ copying: c }))];
-      await writeFile(`${file}.new`, now.map((l) => `${JSON.stringify(l)}\n`).join(""), { mode: 0o600 });
-      await rename(`${file}.new`, file);
-      this.#needsNewline = false;
+      // On the drive before it takes the old one's place, so a power cut leaves one of the two whole. Where that can't be, the long one stays.
+      try {
+        await writeFile(`${file}.new`, now.map((l) => `${JSON.stringify(l)}\n`).join(""), { mode: 0o600 });
+        await fsWriteIo.flush!(`${file}.new`, "file");
+        await rename(`${file}.new`, file);
+        this.#needsNewline = false;
+        await fsWriteIo.flush!(this.#dir, "folder").catch((err: unknown) => this.#log(`the record's folder wasn't flushed: ${said(err)}`));
+      } catch (err) {
+        this.#log(`the record wasn't made shorter: ${said(err)}`);
+        await rm(`${file}.new`, { force: true }).catch(() => {});
+      }
     }
     // One whose copy the engine's end cut off: made again while the original is what it was at the sending. An original that isn't there now can be on
     // a disk or an environment that isn't connected yet: it is looked for again at the next start, for a month.
@@ -363,6 +381,11 @@ export class KeptStore {
   #log(line: string): void { this.o.log?.(`library files: ${line}`); }
 }
 
+/** Whether an error says that a content isn't there: ENOENT alone. Every other one is taken as passing (EIO: a drive that dropped out or is slow to come
+ *  back, EACCES and EPERM: a program that holds the file, EMFILE, EBUSY, ELOOP), as it says that the disk didn't answer, not what the file holds, and a
+ *  content marked as damaged stays so until it is sent again. One the disk never reads again stays listed: opening it says the disk's error, and it is
+ *  offered to the main environment again and again, so nothing lets go of it. */
+const lost = (err: unknown): boolean => (err as { code?: string }).code === "ENOENT";
 const said = (err: unknown): string => (err instanceof Error ? (err as { code?: string }).code ?? err.message : String(err));
 
 async function shaOf(path: string): Promise<string> {

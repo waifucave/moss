@@ -8,12 +8,13 @@
 // `bridgeMossParts` is what the daemon passes to `createMossServer`: the gate and the session's bot for the hello,
 // and the five methods, each refused unless the connection is still its session token's live one (review 5: the
 // revoke's close may not have reached the connection yet; a re-mint leaves the session a token, but not this one).
-import { CROSS_SESSION_TOOLS, MOSS_ERR, type ReachableSession } from "@waifucave/moss-protocol";
+import { CROSS_SESSION_TOOLS, MOSS_ERR } from "@waifucave/moss-protocol";
 import { invalidCall, type SessionToolCount } from "../../usage/tool-calls";
 import { bridgeMethodHandlers, MossRpcError, type BridgeGate, type MossConn, type MossHandler } from "../../ipc/moss";
 import type { BridgeMessage } from "../../sessions/send-message";
+import { isMossBridgeTool } from "./own-tools";
 import type { BridgeTokens } from "./tokens";
-import type { BridgeToolDef, GlossaryAnswer } from "./tools";
+import type { BridgeToolDef, GlossaryAnswer, ListedSessions } from "./tools";
 
 /** What the bridge's methods do, for one session; the agent manager provides it. */
 export interface BridgeHandlers {
@@ -24,7 +25,7 @@ export interface BridgeHandlers {
   /** `said`: what the agent's `SendMessage` answers (where it went and what became of it); without it, "Sent.". */
   sendMessage(sessionId: string, m: BridgeMessage): Promise<void | { said: string }>;
   /** `ListSessions`: the sessions this session's `SendMessage` would deliver to (spec §9.5), and no others. */
-  listSessions(sessionId: string): Promise<{ sessions: ReachableSession[] }>;
+  listSessions(sessionId: string): Promise<ListedSessions>;
   glossary(sessionId: string, q: { query?: string | string[]; load?: string | string[] }): Promise<GlossaryAnswer>;
   /** The session's live bridge connection, given on each request it makes (the first is its `bridge.tools`): where the
    *  manager sends `bridge.toolsChanged`. Only a connection that passed the live-token check is ever given. */
@@ -53,8 +54,8 @@ export function bridgeMossParts(tokens: BridgeTokens, h: BridgeHandlers, count?:
       tools: (id) => h.tools(id),
       call: async (id, c) => {
         count?.(id, c.tool, "calls");
-        // Bridge names may be short aliases of a connector, including a built-in spelling.
-        const answer = await observed(id, "other", () => h.call(id, c), r => r.isError);
+        // A connector's or a plugin's tool is never told by its name.
+        const answer = await observed(id, isMossBridgeTool(c.tool) ? c.tool : "other", () => h.call(id, c), r => r.isError);
         if (count && answer.isError && invalidCall(answer.content)) count(id, c.tool, "invalid");
         return answer;
       },

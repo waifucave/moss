@@ -85,6 +85,16 @@ describe("loop watch", () => {
     expect(said).toContain("[loop] in it the main thread worked 2.2 s and waited 0.1 s; this process read 0 pages from the disk and was taken off a processor 0 times");
   });
 
+  test("where the system counts page faults and not the rest (Windows), a block says them and what the process held before and after", () => {
+    const k = clock();
+    const now = { cpu: 0, faults: 100, memory: 847_000_000 };
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, main: () => now.cpu, waits: () => ({ diskPages: now.faults, takenOff: 0, memory: now.memory }), say: (l) => said.push(l) });
+    k.c.t += 7_250; k.c.cpu += 200; now.faults += 21_000; now.memory = 763_000_000;
+    w.tick();
+    expect(said).toContain("[loop] in it the main thread worked 0.0 s and waited 7.3 s; this process took 21000 page faults and its memory went from 847 to 763 MB");
+  });
+
   test("a gap with no named step says so, and a short gap says nothing", () => {
     const k = clock();
     const said: string[] = [];
@@ -228,6 +238,22 @@ describe("loop watch", () => {
     w.tick();
     expect(said[0]).toBe("[loop] the event loop was blocked 1.8 s from 1970-01-01T00:16:40.650Z; this process used 0.7 s of CPU in the time; no named step ran in it; under way in it: long 2.0 s (0.7 s CPU)");
     expect(said.slice(1).filter((l) => !l.startsWith("[loop] the longest block so far: "))).toEqual([]);
+    release();
+    await open;
+  });
+
+  test("a span that goes on is said while it does: after 10 s, a minute and ten minutes, and not again", async () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    let release: () => void = () => {};
+    const open = w.during("copy the plugins", () => new Promise<void>((r) => { release = r; }));
+    for (let at = 0; at < 1_200_000; at += 250) { w.tick(); k.c.t += 250; }
+    expect(said.filter((l) => l.includes("still under way"))).toEqual([
+      "[loop] copy the plugins is still under way after 10.0 s",
+      "[loop] copy the plugins is still under way after 60.0 s",
+      "[loop] copy the plugins is still under way after 600.0 s",
+    ]);
     release();
     await open;
   });

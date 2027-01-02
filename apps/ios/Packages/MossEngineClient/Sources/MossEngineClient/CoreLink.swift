@@ -24,7 +24,9 @@ public struct LinkGroup: Sendable, Equatable {
     public var environments: [LinkComputer]
     /// This phone itself is out of the person's devices.
     public var selfOut: Bool
-    public init(environments: [LinkComputer], selfOut: Bool = false) { self.environments = environments; self.selfOut = selfOut }
+    /// The key this phone's other app has at the environment asked: what an introduction in its place names. Nil from an older MOSS.
+    public var otherApp: String?
+    public init(environments: [LinkComputer], selfOut: Bool = false, otherApp: String? = nil) { self.environments = environments; self.selfOut = selfOut; self.otherApp = otherApp }
 }
 
 /// One of the phone's keys says that another is the same phone's (`SamePhone`).
@@ -69,13 +71,14 @@ public enum LinkItem: Sendable, Equatable {
     case toolActivity(callId: String, icon: MossIcon?, row: ChatMessage? = nil)
     /// A call that drew a page: it ended, and a coding session shows its page there. (A bot sends one with a message of its own.)
     case drew(ChatMessage)
-    /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
-    case turnStarted(messages: [UInt64], at: Int64? = nil)
+    /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued). `tellsSent`: a `delivery` says when the
+    /// model has them; else the start does.
+    case turnStarted(messages: [UInt64], at: Int64? = nil, tellsSent: Bool = false)
     case turnEnded
     /// A failed turn is distinct from an interruption and an ordinary status update.
     case turnFailed(ChatMessage)
     /// What a bot is doing right now, in the engine's words (`turn_step`); `nil`: it has answered.
-    case turnStep(String?)
+    case turnStep(String?, told: Told? = nil)
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it.
     case replyBubble(String, first: Bool, answers: ReplyLink? = nil)
     /// A turn ended by the person's Stop (`stopReason` `aborted`): its "Interrupted" note.
@@ -123,6 +126,7 @@ public enum LinkEvent: Sendable {
     case botSummaryChanged(BotSummary)
     case botOrderChanged(BotOrder)
     case botScreenChanged(bot: String)
+    case screenWorkChanged(ScreenWorker, computer: String, ScreenWork?)
     case botRemoved(id: String)
     case sessionChanged(SessionRow)
     case sessionRemoved(id: String)
@@ -217,7 +221,6 @@ public protocol ConnectionLink: AnyObject, Sendable {
 
     func activities(kind: String) async throws -> [PhoneActivity]
     func routines(bot: String) async throws -> RoutineListing
-    func looks(session: String) async throws -> OwnWorkListing
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
@@ -271,7 +274,9 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func screenDisplays(on: String?) async throws -> ComputerDisplays
     /// `screen.bot` and `screen.giveBack`: what a bot does on an environment's screen, and its screen given back to it.
     func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow?
-    func giveBackScreen(bot: String, on: String?) async throws
+    func giveBackScreen(_ worker: ScreenWorker, on: String?) async throws
+    func screenWorks() async throws -> [ScreenWork]
+    func screenWork(_ worker: ScreenWorker, after: UInt64?, on: String?) async throws -> (now: ScreenWork, picture: ScreenPicture?)?
     /// `notices.list`, `notices.seen` and `notices.dismiss` (an nil id is every notice).
     func notices() async throws -> [EngineNotice]
     func noticesSeen(id: String?) async throws
@@ -280,11 +285,14 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func features() -> [String]
     /// `settings.list`, `settings.choices` and `settings.set`.
     func secretPending() async throws -> [PrivatePrompt]
+    func secretRefuse(request: String) async throws -> Bool
     func secretSubmit(request: String, value: String) async throws -> Bool
     func unlockAbout(card: String) async throws -> UnlockAbout?
-    func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String?
+    func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String?
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
-    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
+    /// The same for a page of settings that is open.
+    func settingsLook() async throws -> [SettingsComputerList]
+    func settingsChoices(computer: String, list: String) async throws -> SettingChoices
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
     /// One of `HostRequest`'s calls, over the core's plain `call`: the params and the answer as JSON.
     func hostCall(method: String, params: String) async throws -> String
@@ -322,11 +330,12 @@ public extension ConnectionLink {
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
-    func looks(session: String) async throws -> OwnWorkListing { throw RepliesNotOffered() }
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays(on: String?) async throws -> ComputerDisplays { throw ScreenNotOffered() }
     func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? { throw ScreenNotOffered() }
-    func giveBackScreen(bot: String, on: String?) async throws { throw ScreenNotOffered() }
+    func giveBackScreen(_ worker: ScreenWorker, on: String?) async throws { throw ScreenNotOffered() }
+    func screenWorks() async throws -> [ScreenWork] { throw ScreenNotOffered() }
+    func screenWork(_ worker: ScreenWorker, after: UInt64?, on: String?) async throws -> (now: ScreenWork, picture: ScreenPicture?)? { throw ScreenNotOffered() }
     /// A link that doesn't know the call keeps nothing.
     func markSeen(session: String, upTo: Int64) async throws {}
     /// A link that doesn't know icons can't keep one.
@@ -341,11 +350,13 @@ public extension ConnectionLink {
     /// A link that doesn't report features or settings reads as an older MOSS.
     func features() -> [String] { [] }
     func secretPending() async throws -> [PrivatePrompt] { [] }
+    func secretRefuse(request: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func secretSubmit(request: String, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
-    func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? { throw PrivateEntryUnavailable() }
+    func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String? { throw PrivateEntryUnavailable() }
     func settingsList(computer: String?) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
-    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
+    func settingsLook() async throws -> [SettingsComputerList] { try await settingsList(computer: nil) }
+    func settingsChoices(computer: String, list: String) async throws -> SettingChoices { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
     func hostCall(method: String, params: String) async throws -> String { throw LinkError.rpc(code: -32601, words: "", dataJSON: nil) }
     func secretSave(name: String, purpose: String, value: String) async throws { throw NotSaved() }
@@ -367,6 +378,8 @@ public protocol CoreLink: AnyObject, Sendable {
     /// Kept in this core's store until that environment has taken it (`sayReplaced`).
     func keepReplaced(computerId: String, _ said: LinkSamePhone) throws
     func sharePhonePairing(_ id: String) throws
+    /// Leaves an introduction that this phone's other app can take its pairing over again with, in place of the key `replaces` it has there.
+    func sharePhonePairingAgain(_ id: String, replaces: String) throws
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink
     /// Pairs again by the key this store has with that environment; refused when that key is out, or by an older MOSS.
@@ -402,6 +415,7 @@ public extension CoreLink {
     func keepReplaced(computerId: String, _ said: LinkSamePhone) throws {}
     func pairedByCode(_ qr: String) throws -> LinkComputer? { nil }
     func sharePhonePairing(_ id: String) throws {}
+    func sharePhonePairingAgain(_ id: String, replaces: String) throws {}
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer { throw PairingError.unreachable }
 }
 
@@ -412,10 +426,17 @@ public extension CoreLink {
 public struct CoreFactory: Sendable {
     public var invitations: @Sendable () throws -> [String] = { [] }
     public var withdrawInvitation: @Sendable (String) throws -> Void = { _ in }
+    /// Whether the store under this prefix keeps a list of paired environments: asked without opening it, which would make keys in an empty one.
+    public var holdsPairing: @Sendable (String) -> Bool = { _ in false }
     /// The environment a pairing code names (its id), read from the code alone; nil when it isn't one.
     public var environmentOfCode: @Sendable (String) -> String? = { _ in nil }
     /// How long a paired environment's link has to come up when its code is read again; one that is only slow stays the pairing it is.
     var linkWait: Duration = .seconds(20)
+    /// How long an environment beside the one in use has to answer, when that one doesn't.
+    var answerWait: Duration = .seconds(8)
+    /// How long it waits between two tries to take one pairing over again, and between two looks for an environment that answers.
+    var againAfter: Duration = .seconds(60)
+    var lookAfter: Duration = .seconds(20)
     public var makeForPrefix: @Sendable (String) throws -> CoreLink
     public var wipePrefix: @Sendable (String) throws -> Void
     public var wipeStore: @Sendable () throws -> Void

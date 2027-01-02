@@ -1,5 +1,4 @@
-import { windowText } from "./window-text";
-import en from "../locales/en.json" with { type: "json" };
+import { chip } from "./chip";
 // The Plugins page's front: what needs the person first, then their plugins, a few of them and the rest behind "Show all", narrowed by the
 // search and by what a plugin brings. And one plugin opened: what it is, where it came from, what its OK lets it do, the tools it gives, its
 // settings (a key only as saved or not, entered in the app's own key dialog), its sign-ins and its log. Removing it and
@@ -21,7 +20,7 @@ const GROUP_OF: Record<InstalledPlugin["state"], InstalledGroup> = {
   running: "on", waiting: "on", off: "off",
 };
 
-/** The registry's reason for a plugin whose `platforms` leave this computer out ("Not for this computer: it supports …"). */
+/** The registry's reason for a plugin whose `platforms` leave this computer out ("Not for this environment: it supports …"). */
 const NOT_HERE = "Not for this environment";
 
 /** A state in words, with its reason when the reason says more ("Waiting for your OK: waiting for your OK" doesn't), and never the state's
@@ -85,19 +84,8 @@ function Labels({ labels, plain }: { labels: readonly string[] | undefined; /** 
   );
 }
 
-/** What a part beside a bot is, in the words of the row's chips (the labels `contributionLabels` gives: packages/plugin-sdk/src/manifest/labels.ts). */
-const chipWords = new Map<string, keyof typeof en.strings>();
-for (const key of Object.keys(en.strings) as (keyof typeof en.strings)[]) {
-  const value = en.strings[key];
-  if (key.startsWith("moss.plugin-index.chip.") && typeof value === "string") chipWords.set(value, key);
-}
-function chip(word: string): string {
-  const key = chipWords.get(word);
-  return key ? windowText(key) : word;
-}
-
 export const PART_WORDS: Readonly<Record<string, string>> = {
-  "island.tab": "Island tab", "island.line": "Island tab", "sidebar.app": "App page", main: "App page", "settings.section": "Settings section",
+  "sidebar.app": "App page", main: "App page", "settings.section": "Settings section",
   status: "Status line", "pill.target": "Pill target", "bot.editor.section": "Editor section", mcpServers: "Tools", skills: "Skills",
   agents: "Agent", hooks: "Hooks", commands: "Commands", locales: "Translation", "app.surface": "App page", "app.background": "Background", panel: "Panel",
 };
@@ -379,11 +367,15 @@ export function Detail(props: DetailProps) {
               </button>
             )
           }
-          {(on || p.state === "stopped") && (
-            <button type="button" className="cl-plugin-index__button" onClick={props.onRestart}>
-              {S.restart}
-            </button>
-          )}
+          {
+            // Off, it keeps its place and does nothing: the page is drawn again a moment after Turn off, and what stands beside it would move from
+            // under a press on its way (one on Remove then reached neither button, or the one that deletes the plugin's data too).
+            (on || p.state === "stopped" || (p.state === "off" && !p.notYet)) && (
+              <button type="button" className="cl-plugin-index__button" disabled={p.state === "off"} onClick={props.onRestart}>
+                {S.restart}
+              </button>
+            )
+          }
           {p.updates && props.onPin && !p.notYet && (
             <button type="button" className="cl-plugin-index__button" onClick={() => props.onPin!(!p.pinned)}>
               {p.pinned ? S.letThrough : S.holdBack}
@@ -527,8 +519,18 @@ export function Detail(props: DetailProps) {
       )}
 
       {!p.notYet && <Section title={S.settings}>
-        {p.settings.length === 0 ? <p className="cl-plugin-index__note">{S.settingsNone}</p> : (
+        {p.settings.length === 0 && p.place === undefined ? <p className="cl-plugin-index__note">{S.settingsNone}</p> : (
           <ul className="cl-plugin-index__indexes">
+            {p.place !== undefined && props.onPlace && (
+              <li className="cl-plugin-index__index cl-plugin-index__setting" data-place={p.place}>
+                <span className="cl-plugin-index__name">{S.runsOn}</span>
+                <SettingEditor
+                  s={{ key: "place", title: S.runsOn, secret: false, control: { kind: "select", value: p.place, options: [{ value: "attached", title: S.runsAttached }, { value: "home", title: S.runsHome }] } }}
+                  onSetting={(_key, value) => props.onPlace!(value as "attached" | "home")}
+                />
+                <span className="cl-plugin-index__setting-note">{S.runsOnDetail}</span>
+              </li>
+            )}
             {p.settings.map((s) => (
               <li key={s.key} className="cl-plugin-index__index cl-plugin-index__setting" data-setting={s.key}>
                 <span className="cl-plugin-index__name">{s.title}</span>

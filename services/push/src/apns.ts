@@ -66,7 +66,9 @@ async function providerToken(config: ApnsConfig, now: number, fresh: boolean): P
 /** The notification body: a count, never content. A count of 0 only clears the badge. */
 export interface Sealed { kid: string; nonce: string; ciphertext: string }
 
-export function apnsPayload(badge: number, sealed?: Sealed): Record<string, unknown> {
+export function apnsPayload(badge: number, sealed?: Sealed, quiet = false): Record<string, unknown> {
+  // The system sets the number by itself; the app is woken, where it may be, to take away what doesn't wait any more.
+  if (quiet) return { ...(sealed ? { sealed } : {}), aps: { badge, "content-available": 1 } };
   if (badge === 0) return { aps: { badge: 0 } };
   return {
     ...(sealed ? { sealed } : {}),
@@ -83,12 +85,12 @@ export function apnsPayload(badge: number, sealed?: Sealed): Record<string, unkn
 export const APNS_TOKEN_RE = /^(?:[0-9a-f]{2}){32,100}$/;
 
 // Keeps its old spelling on purpose: clients that keep the old name speak this value on the wire.
-export async function sendApns(config: ApnsConfig, target: ApnsTarget, badge: number, now: number, sealed?: Sealed): Promise<SendOutcome> {
+export async function sendApns(config: ApnsConfig, target: ApnsTarget, badge: number, now: number, sealed?: Sealed, quiet = false): Promise<SendOutcome> {
   // An app with no topic configured is nothing to push to: not sent, and the target stays (it is not the token's fault).
   const topic = config.topics[target.app];
   if (typeof topic !== "string" || topic === "") return { ok: false, gone: false, status: 0, reason: "not_configured" };
   const origin = target.env === "sandbox" ? config.sandboxOrigin : config.productionOrigin;
-  const body = JSON.stringify(apnsPayload(badge, sealed));
+  const body = JSON.stringify(apnsPayload(badge, sealed, quiet));
   let outcome: SendOutcome = { ok: false, gone: false, status: 0, reason: "not sent" };
   for (const fresh of [false, true]) {
     const response = await fetch(`${origin}/3/device/${target.token}`, {
@@ -97,9 +99,11 @@ export async function sendApns(config: ApnsConfig, target: ApnsTarget, badge: nu
         authorization: `bearer ${await providerToken(config, now, fresh)}`,
         "apns-topic": topic,
         "apns-push-type": "alert",
-        "apns-priority": badge === 0 ? "5" : "10",
+        "apns-priority": quiet || badge === 0 ? "5" : "10",
         "apns-expiration": String(Math.floor(now / 1000) + 24 * 3600),
-        "apns-collapse-id": "clover-updates",
+        // (A quiet one never takes the place of an alert that is on its way. A sealed alert takes nobody's: what it is about is the phone's
+        // to know, and the app puts a newer one about the same thing in the older one's place.)
+        ...(quiet ? { "apns-collapse-id": "moss-quiet" } : sealed ? {} : { "apns-collapse-id": "clover-updates" }),
         "content-type": "application/json",
       },
       body,

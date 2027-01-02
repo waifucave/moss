@@ -5,6 +5,7 @@ import { chmod, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } fr
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { CODING_METHODS, CODING_TEXT_MAX, type CodingProject, type CodingTextOf } from "@waifucave/moss-protocol";
+import { inUseSaid, whileHeld } from "../../files-pieced/held";
 import { ContractError } from "../../contracts/common";
 import { handler, requireUser, type MethodHandler } from "../../rpc/handler";
 import { projectRootsOffLoop } from "../../runtime-sdk/project-keys";
@@ -47,10 +48,10 @@ async function write(path: string, text: string, first: number): Promise<void> {
   try {
     await writeFile(next, text, { mode: kept ?? first });
     if (kept !== undefined) await chmod(next, kept);
-    await rename(next, real);
+    await whileHeld(real, () => rename(next, real), { doing: "project text: replacing", from: next });
   } catch (err) {
     await rm(next, { force: true });
-    throw err;
+    throw inUseSaid(err, basename(real), "this environment");
   }
 }
 

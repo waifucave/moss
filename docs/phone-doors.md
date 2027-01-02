@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 243 calls, among them `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.create`, `routine.edit`, `routine.remove` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 265 calls, among them `bot.figure` and `bot.figureRead` (a bot's character, below), `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.create`, `routine.edit`, `routine.remove` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -26,12 +26,11 @@ These are open to a paired phone today and were not changed by the later doors:
   `bots.pause`, `bot.markRead`), put the bots in the person's own order (`bot.setOrder`), and read every bot's conversation, every session's history, diffs, outputs and context
   (`bot.conversation`, `session.history`, `session.diff`, `session.outputs`, `session.context`, …).
 - Run any plugin's command (`command.run`).
-- Watch the person's browser: `browser.stream` is on the phone's list, so a phone can have the computer send a browser tab to it live, as
-  video, by the tab's id. The call does not ask whose tab it is (the protocol's definition, `packages/protocol/src/browser.ts`; what the
+- Watch the person's browser: `browser.picture` gives the newest picture of a tab (an agent's own, or a frame that is there anyway; one is taken where there is
+  none, and every few seconds while a device asks and none came by itself; `loading` where the page the tab went to has none yet), which is all a phone asks for while it only watches; `browser.stream` has the computer send the tab live, as video, from the moment the person takes it
+  over. Both name the tab by its id, and who may ask for one may ask for the other. The call does not ask whose tab it is (the protocol's definition, `packages/protocol/src/browser.ts`; what the
   desktop app does with the request is the app's side, which this page does not vouch for).
-- Switch the model of a session or a bot (`session.setModel`), to any model the computer offers, with any effort. A phone cannot start a bot or
-  session that was never there, but it can make every message after that run on the dearest model the person has signed in to, so it can
-  run up the person's provider bill.
+- Switch the model of a session or a bot (`session.setModel`) to any model the environment offers. Choosing an expensive model can increase the person’s provider bill.
 - Have a bot read a file and relay it. A phone can message any bot (`session.send`) and read the bot's conversation (`bot.conversation`); a
   bot's file reads have no path limits by design, so it can open every file in the person's home but MOSS's secrets
   and the files the engine guards. "Read ~/Documents/taxes.pdf and tell me what is in it" therefore moves a file's contents to the phone by messaging alone, with no
@@ -41,6 +40,9 @@ These are open to a paired phone today and were not changed by the later doors:
 - Change the main computer (`main.set`): a call from outside the terminal raises a card for it, which the same phone can answer.
 - Rename devices (`device.rename`) and revoke them (`device.revoke`), its own and any other paired device's but this computer's own: a revoke
   from outside the terminal raises a card for it, applied when the card is approved (`devices/rpc.ts`), which the same phone (never another phone), or a computer, can answer.
+- Bring in the phone's other app, and pair it again in place of the key it has: the paired app signs for it and nobody is asked. A lost phone could hold both apps anyway, and
+  removing the phone ends both, with every introduction either of them signed. `device.environments` tells each app the other one's id (`otherApp`), which the second form names
+  ([a phone's two apps](claude/devices-and-environments.md)).
 
 ## What was added for phones
 
@@ -50,6 +52,8 @@ These are open to a paired phone today and were not changed by the later doors:
   dropped), so the app learns. At most 5 bots per device in any 24 hours (`PHONE_BOT_CREATES_PER_DAY`): a person makes a few bots a day at
   most, and five leaves room for a bad afternoon of trying names while bounding what a lost phone can fill the list with. The count is kept
   in `transcripts/.phone-bot-creates.json`, so a restart does not forget it. The desktop's own create has no cap.
+- Choose a bot’s effort and speed in its conversation settings (`settings.set`). The choices come from its model. A speed selects a model variant.
+- Archive a bot after confirming its name (`bot.remove`), list archived bots (`bot.archived`) and bring one back (`bot.restore`). These calls require a paired phone with an answer key. Permanent deletion stays on the desktop.
 - Change what a bot should do afterwards (`bot.instructions.set`): the bot's instructions, whole, and nothing else of the bot.
 - Send a file (`session.stageFile`) or a picture (`session.stagePicture`) to a bot's conversation or a coding session on this computer, in
   chunks of 512 KiB (the phone link ends a stream at 1 MiB a frame). One file is at most 50 MiB and 10 go in a message; one picture at most
@@ -73,6 +77,14 @@ These are open to a paired phone today and were not changed by the later doors:
   refused. The answer's VALUE is never matched against a label: it goes to the model as the phone sent it (a cut label, over 200 units, is
   passed on as sent).
 
+- Draw a bot's character where its face stands (`bot.figure {bot}`, `bot.figureRead {bot, sha256, offset?}`). A plugin says which character a bot has
+  (its `figures` entry); the first call lists what it is made of, each file with its size and SHA-256: the one page that draws it, and the files of that
+  character's own folder, inside its plugin's or, for one the person brought in, inside what the plugin that draws it shares with its own pages. The
+  second answers at most 512 KiB of a file on the list last given for that bot, by its hash. The phone names no path; a hash that isn't on the list is
+  refused, and so is a file that changed since, a link, and everything once the plugin is off. Both are the person's own from a phone still paired with an
+  answer key at the call, and nobody else's: no other role has them, and another computer can't make them for a phone. An engine without them has no such
+  call, and the app shows the face.
+
 - Choose a session's icon (`session.setIcon`: a short name, `^[a-z][a-z0-9-]{0,31}$`, or `null` to clear it): the person's own call (never a bot, a plugin or
   another session). The icon is one record on the signed icons stream, so it shows the same on every computer and phone, and a copy of a
   session another computer runs can carry one too; every `SessionView` has it as `icon`, and `session_changed` follows a change. The phone owns
@@ -87,12 +99,16 @@ These are open to a paired phone today and were not changed by the later doors:
   of none; a card one raises reaches it as any card does, a question does not. A side chat only reads, so it has no level and no mode to
   choose. Beginning one is a phone's too, from the
   session's menu, about an answer that is held (its words quoted over the question) or with `/btw`: the chat is made as the first question is sent
-  (`session.sideChat {id}`), held to what `agent.start` holds a phone to (the registry's record of it at the call); renaming and deleting one, and
-  sending an answer on to the session, stay on the person's computers.
+  (`session.sideChat {id}`), held to what `agent.start` holds a phone to (the registry's record of it at the call). Renaming one and, after "Delete?", deleting it are a phone's too;
+  sending an answer on to the session stays on the person's computers.
 - Go on from an answer in a new session, as the desktop does with "Branch off" (`session.branch {id, place, seq?}`): in the session's own folder or in a
   worktree of its own, held to what `agent.start` holds a phone to, and made on the environment that keeps the session. What an agent can do is read from
   `agent.backends` (`branches`: any finished answer, or the last one only; absent: it can't copy its conversation). The new session names the one it goes on
   from (`branchOf`), and stands under it in the list. An engine from before this refuses it, and the app shows its words.
+- Read the card an agent left as it ended its turn (`closing` in the session's view: where things stand and, with a question, up to four short answers),
+  and put it away (`session.putAway {id, card}`), done on the environment that keeps the session. An answer on it is no call of its own: the phone sends its
+  words as the person's message (`session.send`, signed as any). With a question it counts in `needsYou.questions`, and `session.openQuestions` doesn't
+  have it. An engine without it sends no `closing`.
 - What a coding session's message box does on the desktop, by the same calls: read what its agent takes after a `/`, whether a message joins the
   running turn, and the person's own messages still waiting (`session.offers {id}`, which changes nothing); take one of those back
   (`session.takeBack {id, seq}`) or send it now (`session.sendWaiting {id, seq}`); and make the conversation short (`session.compact {id}`). Each is done
@@ -172,6 +188,15 @@ An entry that is a key (a provider's, or a field a plugin's own settings declare
 field's place in its key store or refuses, and never gives it back. An engine that knows this names `settings.secret` in its hello; to one that doesn't,
 the phone sends no key and says that MOSS has to be updated there. The fields of the connectors a person sets up by hand (`SET_UP` in
 `registry/connector-list.ts`) are listed while they are off too, since they can't be switched on before; any other plugin's only while it is on.
+An environment whose settings don't fit its record (60 KB) shows first as its copy, with the entry `settings.partial`. The engine the phone is linked to asks that
+environment for the whole list (`settings-list/whole.ts`) and says `settings_changed` when it is in: read `settings.list` again on that event. Away or older, the copy stays.
+Only a page of settings is given whole lists, at most 2 MiB of them in one answer: both apps read the list with `look: true` while one is open (`settingsLook`), a
+bot's settings and a connector's page too. An app from before that doesn't say so. The engine knows its Settings by `reads.list`, which they read after the list, and
+nothing else on a phone reads. Its page for a connector on another environment, and a bot's settings on Android, don't read it: those keep the copy until the app is updated.
+An environment with more than 512 entries gives them all to a page that says `whole: true` beside `look`, as both apps do from the version that reads them; any other reader gets
+512 with the entry `settings.partial`. Where a whole list would be too much for one answer, the page gets those 512, and the copy where not even they fit.
+What needs the phone's own environment alone asks for it by name (`ownSettings`).
+
 The phone reaches nothing else of Settings through these three; what Settings does beside the list is the next section.
 A fourth call only shows: `settings.icon` gives the own icon (a PNG of at most 48 KB) of an app that stands in the list under OpenSky, or whose
 card is open. It takes that entry's id and nothing else, so a phone learns of no other app.
@@ -189,11 +214,16 @@ does too, always on the environment it is linked to (none of these names another
   `tool.setAvailability`, `tool.takeBackRule`.
 - Private files: `reads.list`, `reads.deny`, `reads.remove`.
 - What MOSS's coding agent is told and noted: `coding.list`, `coding.get`, `coding.set`.
-- Unlocking an environment's screen: `unlock.about` (whether its card has a field for the password, and the key it is sealed to) and `unlock.enter`, sent
-  once on the live link before the card's own answer; the phone core seals the password to the environment it opens.
+- Unlocking an environment's screen: `unlock.about` (whether its card has a field for the password, whether "Always allow" can go without one, and the key it
+  is sealed to) and `unlock.enter`, sent once on the live link before the card's own answer; the phone core seals the password to the environment it opens.
+  Whether it is kept is the answer's to say, so the switch an older phone still shows keeps nothing. An older phone draws the three answers it is sent and asks
+  for the password with both yeses; with an older engine a phone draws that engine's two.
 - A bot at work on an environment's screen: `screen.bot` (what it does there, in which app, and the newest picture it took itself, made smaller; nothing is
   captured for it), `screen.take` (through the phone's own `screen.watch`: the bot's acts on that screen and its apps are refused and it is told) and
   `screen.giveBack`. The phone gone, or its watch ended, gives the screen back too. `screen_bot_changed` says what changed, without the picture.
+- A computer in use, by a bot or by a coding session (the screen its thinking bubble closes round): `screen.works` (all of them, on every environment, without pictures), `screen.work` (one, with
+  `computer`, and its newest picture) and `screen_work_changed`, which tells of the other environments too. `screen.take` and `screen.giveBack` take a `session` in place of
+  a `bot`. The phone gets no text of the session with it, and a bot, an agent or a plugin is refused the picture.
 - Saved secrets: `secret.saved` (names, purposes and last use), `secret.save`, `secret.remove`. No answer holds a value.
 - A provider's first key and browser sign-in use separate typed calls to `plugin.auth.signIn`. The browser request carries
   `browser: true` and no key. The environment still finishes the callback. A service whose callback needs its local browser must finish there.
@@ -215,7 +245,7 @@ gets no new controls. This describes the engine, independently of which phone bu
 
 With `deleteSession`, the phone asks “Delete?” and names the session, what goes with it and what stays. Only a yes sends
 `session.delete` with that ID and `confirm: true`. The current pairing is checked again. Only a listed coding session of the
-person is eligible. A private chat, a bot’s conversation, an unlisted child or a side chat cannot be selected. If another
+person is eligible and, with `deleteSideChats`, a side chat of one, after the same question. A private chat, a bot’s conversation or an unlisted child cannot be selected. If another
 environment keeps the session it must confirm deletion first. The desktop’s stop and cleanup run there and the usual
 `session_removed` events drop the affected rows. Nothing runs later simply because an offline environment came back.
 
@@ -243,6 +273,27 @@ operation. The phone releases the watch when it leaves the picture.
 - With `fileSearch`, `session.findFiles` takes the session ID, literal query and mode `name`, `content` or `both`. It searches the
   session folder through the same protected reads as browsing. Lines are one-based. Pass `next` back as `cursor` on the same connection.
   The search skips binary content and marks a partial search when text exceeds 8 MiB or a folder could not be read.
+- With `saveFile`, `session.saveFile` writes back a file read through `session.files`: the session ID, the path under its folder, the whole
+  file (at most 512 KiB) and the size and time it had when it was opened (`was`). A file that changed since is not written over and the answer
+  says `changed`, or `gone` when it isn't there; without `was` what is there now is replaced, which the phone sends only after the person chose
+  it. The access is that of `session.files`: no link, no private file, nothing outside the session's folder.
+- With `browserPoint`, `browser.point` reads the parts of a page the phone watches, with a picture of it, and then the words of the part or area the
+  person chose. With `browserDevice`, `browser.device` shows the tab they watch as a phone's or a tablet's page of a chosen size, until they choose
+  none, stop watching, or a window of that environment shows the tab. Neither runs a script of the phone's.
+- With `settingsFile`, `settings.file` reads an environment's settings file and `settings.saveFile` writes it back, whole, with the size and time it had
+  when it was opened (`was`), as `session.saveFile` does: `changed` is said and nothing is written, until the person chose to replace it. What reads as a
+  key in the file is never sent. A sign stands in its place, and left as it is, the value stays. A text the environment couldn't read as its settings is
+  not written (`invalid`, with where). A saved change counts at once, as one made in the person's editor at the computer.
+- With `account`, `account.status` says who an environment is signed in as, `account.signOut` signs it out and `account.signIn` opens the sign-in page in
+  that environment's own browser: the page comes back there, so the phone is told no address. Each takes an environment's name. The account is never deleted
+  from a phone.
+- With `otherAgents`, `others.look` lists what Claude Code, Codex and OpenCode have set up on the linked environment and `others.take` takes over what the
+  person ticked, by the ids of that list. What runs or connects waits for its own card, as at the computer.
+- With `onePicks`, `point.active.list` and `point.active.set` read and pick which of several plugins fills a place only one can.
+- With `pluginPanels`, `session.pluginPanels` lists the panels plugins add beside a coding session, and `session.openPluginPanel` draws one on the
+  environment that runs the session, out of sight and in the size the phone gives. The phone watches and takes it as a browser tab. No agent sees it.
+- `plugin.grant.list` lists the files and folders the person picked for a plugin, and `plugin.grant.remove` takes one back. Picking one stays with the
+  computer, whose file chooser it is.
 - With `libraryCreate`, `library.create` takes a name and a format (`docx`, `xlsx`, `pptx`, `whiteboard`, `datapage` or `svg`).
   Only the environment supplies the bytes. A new name in its Library prevents replacement. Open the returned ID with `library.read`.
 - `archive.list` and `archive.history` page over older conversations. The phone receives only message words and pagination, never raw model
@@ -254,14 +305,14 @@ operation. The phone releases the watch when it leaves the picture.
   person to approve its HTTPS address before the environment saves it or contacts it. Removal asks when installed plugins rely on it.
   `plugin.install` takes an index, package,
   built-in part or connector URL. The existing installation card still decides. `plugin.update` lists or asks on a card. Removing an index
-  and `plugin.auth.signOut` use the card form. `plugin.pin`, `plugin.setScope`, `plugin.setComputers` and `plugin.setOptedOut`
+  and `plugin.auth.signOut` use the card form. `plugin.pin`, `plugin.setScope`, `plugin.setPlace`, `plugin.setComputers` and `plugin.setOptedOut`
   are named changes. `session.connectorSignIn` starts the environment's own connector flow.
 
 ## What a phone still cannot do
 
-Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers, whether it starts things by itself); set a bot's user layer;
+Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers, whether it sets routines by itself, its local network); set more of a bot's user layer than that;
 pair another device or read and write the general folder tree. It can read a session's folder through `session.files`.
-Bot deletion, plugin logs, key renewal, main handover and the desktop browser's internal controls stay off the phone list.
+Bot and account deletion, erasing an environment, the full plugin logs, key renewal, main handover and the desktop browser's internal controls stay off the phone list.
 The remote role's list is the whole of it, and a test fails if a call is added to or taken from it.
 
 ## A lost phone
@@ -273,7 +324,7 @@ a person holding a paired, unlocked phone can:
 - read every bot's conversation, every session's history, diffs and files it names, and message any of them;
 - have any bot read any file in the home it can open and relay what is in it into the conversation the phone reads (exfiltration by
   messaging alone, bound by nothing below);
-- watch the person's browser, live, tab by tab (`browser.stream`);
+- watch the person's browser, in pictures or live, tab by tab (`browser.picture`, `browser.stream`);
 - run up the person's provider cost: change the model of a session or a bot to the dearest one (`session.setModel`), start coding sessions
   (`agent.start`) and send to bots, with no limit on how many messages;
 - start coding sessions in any folder of the home, make up to five bots a day, and send files and pictures within the limits below;

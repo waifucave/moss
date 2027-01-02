@@ -50,7 +50,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.ModelGroup
@@ -96,7 +95,7 @@ fun ModelEffortChip(model: String, effort: String?, onClick: () -> Unit, modifie
         NameText(model, MossType.line.copy(fontWeight = FontWeight.Medium), c.text, Modifier.weight(1f, fill = false))
         if (shown != null) {
             Spacer(Modifier.width(6.dp))
-            Text(shown, style = MossType.line, color = c.secondary, maxLines = 1, softWrap = false)
+            FadingText(shown, style = MossType.line, color = c.secondary, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -118,10 +117,11 @@ fun LevelButton(level: PermissionLevel?, computer: String?, chat: Boolean = fals
 /** What is drawn over the composer for the open control: the slider's panel above it, or a bottom sheet. Nothing when none is open. */
 @Composable
 fun ControlsOverlay(model: ConversationModel, open: String?, onOpen: (String?) -> Unit, composerHeight: Dp) {
+    // Confirm returns to the level list immediately. A write belongs to the conversation, across sheet changes.
+    val scope = rememberCoroutineScope()
     when (open) {
         Controls.SLIDER -> {
             val offers = model.offers
-            val scope = rememberCoroutineScope()
             val group = ModelGroup.groupOf(offers?.model, ModelGroup.groups(offers?.models.orEmpty()))
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .38f))
@@ -138,10 +138,9 @@ fun ControlsOverlay(model: ConversationModel, open: String?, onOpen: (String?) -
                 }
             }
         }
-        Controls.MODEL -> ModelSheet(model) { onOpen(null) }
-        Controls.LEVEL -> LevelSheet(model, onConfirm = { onOpen(Controls.CONFIRM) }) { onOpen(null) }
+        Controls.MODEL -> ModelSheet(model, scope) { onOpen(null) }
+        Controls.LEVEL -> LevelSheet(model, scope, onConfirm = { onOpen(Controls.CONFIRM) }) { onOpen(null) }
         Controls.CONFIRM -> {
-            val scope = rememberCoroutineScope()
             ConfirmSheet(model.isChat, { scope.launch { model.setPermission(PermissionLevel.Automatic, confirmed = true) } }) { onOpen(Controls.LEVEL) }
         }
     }
@@ -181,10 +180,11 @@ fun EffortSlider(efforts: List<String>, selected: String?, onSelect: (String) ->
 
 /** A bottom sheet over a dimmed screen: a handle, a title and Done, and the content scrolling under them. A tap outside it closes it. */
 @Composable
-internal fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, /** Between its head and what scrolls. */ under: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     val c = MossTheme.colors
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        SheetOverFaces()
         Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).testTag(tag)) {
             if (title != null) {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -192,6 +192,7 @@ internal fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, con
                     TextButton(onClick = onDismiss) { Text(phoneText("Done"), style = MossType.body, color = c.text, fontWeight = FontWeight.SemiBold) }
                 }
             }
+            under()
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp), content = content)
         }
     }
@@ -199,9 +200,8 @@ internal fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, con
 
 /** The model and the intelligence (the effort) to choose between; a model with faster modes offers them as a speed. */
 @Composable
-private fun ModelSheet(model: ConversationModel, onDismiss: () -> Unit) {
+private fun ModelSheet(model: ConversationModel, scope: kotlinx.coroutines.CoroutineScope, onDismiss: () -> Unit) {
     val c = MossTheme.colors
-    val scope = rememberCoroutineScope()
     val offers = model.offers
     val groups = ModelGroup.groups(offers?.models ?: emptyList())
     val here = ModelGroup.groupOf(offers?.model, groups)
@@ -316,9 +316,8 @@ internal fun RowLine() = HorizontalDivider(Modifier.padding(start = 54.dp), colo
  * or a value from a newer one) says it follows its computer's level and cannot be changed here. Fully automatic asks once first.
  */
 @Composable
-private fun LevelSheet(model: ConversationModel, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+private fun LevelSheet(model: ConversationModel, scope: kotlinx.coroutines.CoroutineScope, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val c = MossTheme.colors
-    val scope = rememberCoroutineScope()
     val current = PermissionLevel.of(model.level)
     BottomSheet(null, "level-sheet", onDismiss) {
         LevelsTop(model.isChat)
@@ -357,7 +356,7 @@ internal fun ConfirmSheet(chat: Boolean, confirm: () -> Unit, back: () -> Unit) 
                     Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(CircleShape).background(c.inverse)
                         .clickable(role = Role.Button) { confirm(); back() }.testTag("confirm-yes"),
                     contentAlignment = Alignment.Center,
-                ) { Text(phoneText("Switch to fully automatic"), style = MossType.body, color = c.onInverse, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
+                ) { FadingText(phoneText("Switch to fully automatic"), style = MossType.body.copy(fontWeight = FontWeight.SemiBold), color = c.onInverse, maxLines = 2, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(CircleShape).background(c.softButton).clickable(role = Role.Button, onClick = back).testTag("confirm-no"),
                     contentAlignment = Alignment.Center,

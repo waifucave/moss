@@ -1,7 +1,7 @@
 // The download area's files, read from the release's own artifact table (scripts/release/artifacts.ts), so a name the
 // release scripts change is the name this page links. Only installers are listed: the mac zip and the .yml files are
 // for the apps' own updater.
-import { installersOf, INSTALLER_ROWS, installerName, type AppKey, type InstallerKind, type ReleaseOs } from "../../../scripts/release/artifacts";
+import { ANDROID_CHECKSUMS, androidApkName, installersOf, INSTALLER_ROWS, installerName, type AppKey, type InstallerKind, type ReleaseOs } from "../../../scripts/release/artifacts";
 import { WINGET_PACKAGE } from "../../../scripts/winget";
 import { CASKS } from "../../../scripts/release/package-managers";
 
@@ -38,6 +38,9 @@ const SYSTEMS: readonly { key: ReleaseOs; name: string; detail: string }[] = [
   { key: "linux-arm64", name: "Linux, arm64", detail: "Ubuntu 26.04 LTS, current Fedora" },
 ];
 
+/** A size as a download says it. */
+export const sizeSaid = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);
+
 const LABEL: Record<InstallerKind, string> = { dmg: "Disk image (.dmg)", zip: "Zip", exe: "Installer (.exe)", deb: ".deb", rpm: ".rpm", AppImage: "AppImage" };
 
 const APPS: readonly { app: AppKey; name: string; what: string }[] = [
@@ -70,3 +73,31 @@ export function downloads(version: string, repository: string): DownloadApp[] {
 export function allInstallerNames(version: string): string[] {
   return (["mac", "win", "linux-x64", "linux-arm64"] as const).flatMap((os) => installersOf(version, os)).filter((n) => !n.endsWith(".zip"));
 }
+
+/** Where one of the phone apps is got: an address is empty while there is none. */
+export interface PhoneDownload {
+  app: AppKey;
+  name: string;
+  what: string;
+  /** TestFlight or the App Store. */
+  apple: string;
+  play: string;
+  apk: { name: string; url: string };
+}
+
+const PHONE_WHAT: Record<AppKey, string> = { moss: "Your bots, in your pocket.", code: "Your coding sessions, in your pocket." };
+
+export function phoneDownloads(version: string, repository: string, phones: { apple: Record<AppKey, string>; play: Record<AppKey, string> }): PhoneDownload[] {
+  return APPS.map(({ app, name }) => {
+    const file = androidApkName(app, version);
+    return { app, name, what: PHONE_WHAT[app], apple: phones.apple[app], play: phones.play[app], apk: { name: file, url: releaseUrl(repository, version, file) } };
+  });
+}
+
+/** The files a released page offers and `sizes` doesn't know: the desktop apps' installers, the phones' APKs, or both. */
+export function withoutSize(version: string, repository: string, sizes: Record<string, number>, offered: { desktop: boolean; phones: boolean }): string[] {
+  return [...(offered.desktop ? downloads(version, repository).flatMap((a) => a.systems.flatMap((s) => s.files.map((f) => f.name))) : []), ...(offered.phones ? APPS.map((a) => androidApkName(a.app, version)) : [])]
+    .filter((n) => !(sizes[n]! > 0));
+}
+
+export const androidChecksums = (version: string, repository: string): string => releaseUrl(repository, version, ANDROID_CHECKSUMS);

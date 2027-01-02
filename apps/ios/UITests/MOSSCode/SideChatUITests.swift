@@ -15,9 +15,19 @@ final class SideChatUITests: XCTestCase {
         XCTAssertTrue(other.waitForExistence(timeout: 10))
         other.tap()
         XCTAssertTrue(app.descendants(matching: .any)["You: Why does the test wait at all?"].firstMatch.waitForExistence(timeout: 15))
+        // Its name can be changed, as at the computer.
+        app.buttons["side-chat-more"].tap()
+        app.buttons["side-chat-rename"].firstMatch.tap()
+        let name = app.alerts.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.typeText(" again")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "identifier == 'side-chats-title' AND label CONTAINS 'again'")).firstMatch.waitForExistence(timeout: 10))
         app.buttons["Done"].firstMatch.tap()
         // The session's menu lists them too.
         app.buttons["session-more"].tap()
+        XCTAssertTrue(app.buttons["More"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["More"].firstMatch.tap()
         let all = app.buttons["Side chats"].firstMatch
         XCTAssertTrue(all.waitForExistence(timeout: 10))
         all.tap()
@@ -44,6 +54,8 @@ final class SideChatUITests: XCTestCase {
     func testTheFirstOneIsBegunFromTheMenu() {
         let app = launch("c2")
         app.buttons["session-more"].tap()
+        XCTAssertTrue(app.buttons["More"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["More"].firstMatch.tap()
         let entry = app.buttons["Side chats"].firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
         entry.tap()
@@ -53,6 +65,31 @@ final class SideChatUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["You: How long does it take?"].firstMatch.waitForExistence(timeout: 15), app.debugDescription)
         app.buttons["side-chats-back"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'side-chat-side'")).firstMatch.waitForExistence(timeout: 10))
+    }
+
+    /// Its menu deletes it, after the question every session has; the others are listed again.
+    func testASideChatIsDeletedAfterTheQuestion() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-open", "c1", "-scenario", "sideChats", "-stillMotion"]
+        app.launch()
+        let waits = app.buttons["side-chat-waits"]
+        XCTAssertTrue(waits.waitForExistence(timeout: 30))
+        waits.tap()
+        let back = app.buttons["side-chats-back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 15))
+        back.tap()
+        let other = app.buttons["side-chat-side2"]
+        XCTAssertTrue(other.waitForExistence(timeout: 10))
+        other.tap()
+        let more = app.buttons["side-chat-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        more.tap()
+        app.buttons["side-chat-delete"].firstMatch.tap()
+        let ask = app.alerts["Delete?"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 10))
+        ask.buttons["Delete"].tap()
+        XCTAssertTrue(app.buttons["side-chat-side1"].waitForExistence(timeout: 10))
+        XCTAssertFalse(other.exists)
     }
 
     func testAnAnswerIsHeldAndAskedAbout() {

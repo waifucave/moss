@@ -7,6 +7,8 @@ import UIKit
 /// A tap, a one-finger drag and a two-finger pan, reported as `TabGesture`s.
 struct TabTouchSurface: UIViewRepresentable {
     var active: Bool
+    /// A drag is said to begin where the finger came down, not where it was first seen to move.
+    var fromStart = false
     var onGesture: (TabGesture, CGSize) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -43,7 +45,9 @@ struct TabTouchSurface: UIViewRepresentable {
         @objc func dragged(_ r: UIPanGestureRecognizer) {
             let p = r.location(in: r.view)
             switch r.state {
-            case .began: report(.dragBegan(p), r.view)
+            case .began:
+                let moved = parent?.fromStart == true ? r.translation(in: r.view) : .zero
+                report(.dragBegan(CGPoint(x: p.x - moved.x, y: p.y - moved.y)), r.view)
             case .changed: report(.dragMoved(p), r.view)
             case .ended, .cancelled, .failed: report(.dragEnded(p), r.view)
             default: break
@@ -74,11 +78,17 @@ struct TabKeyboard: UIViewRepresentable {
 
     func updateUIView(_ v: KeyInputView, context: Context) {
         v.onText = onText; v.onReturn = onReturn; v.onBackspace = onBackspace
-        if active, !v.isFirstResponder { DispatchQueue.main.async { _ = v.becomeFirstResponder() } }
-        if !active, v.isFirstResponder { _ = v.resignFirstResponder() }
+        v.wants(active)
     }
 
     final class KeyInputView: UIView, UIKeyInput {
+        private var wanted = false
+        /// Takes the keyboard, or lets it go. When its turn comes it looks again: by then a question may have opened, whose fields have the keyboard.
+        func wants(_ on: Bool) {
+            wanted = on
+            if on, !isFirstResponder { DispatchQueue.main.async { [weak self] in if let self, self.wanted { _ = self.becomeFirstResponder() } } }
+            if !on, isFirstResponder { _ = resignFirstResponder() }
+        }
         var onText: (String) -> Void = { _ in }
         var onReturn: () -> Void = {}
         var onBackspace: () -> Void = {}

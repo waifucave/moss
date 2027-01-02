@@ -136,13 +136,19 @@ enum EffortWord {
 struct ModelEffortLabel: View {
     let model: String
     let effort: String?
+    /// On a row of its own, at the largest text sizes: as large as the person reads, over two lines.
+    var own = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            label
-                .fadesWhenLong(wrapLines: 1, alwaysFade: true)
-                .lineLimit(1)
-                .dynamicTypeSize(...ComposerMetrics.fieldCap)
+            Group {
+                if own { label.fadesWhenLong(wrapLines: 2) } else {
+                    label
+                        .fadesWhenLong(wrapLines: 1, alwaysFade: true)
+                        .lineLimit(1)
+                        .dynamicTypeSize(...ComposerMetrics.fieldCap)
+                }
+            }
                 .padding(.leading, 2).padding(.trailing, 6).frame(minHeight: 44)
                 .contentShape(.rect)
         }
@@ -347,7 +353,7 @@ struct EffortOverlay: View {
     }
 
     private var noteLine: String? {
-        let lines = [ModelEffortSheet.explanation(shown ?? effort), note].compactMap { $0 }
+        let lines = [ModelEffortSheet.explanation(shown ?? effort), note.map { phoneText($0) }].compactMap { $0 }
         return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 
@@ -532,7 +538,7 @@ struct ModelEffortSheet: View {
     }
 
     private var noteLine: String? {
-        let lines = [EffortWord.costsMore(offers.effort) ? EffortWord.costsMoreLine : nil, model.changeNote].compactMap { $0 }
+        let lines = [EffortWord.costsMore(offers.effort) ? EffortWord.costsMoreLine : nil, model.changeNote.map { phoneText($0) }].compactMap { $0 }
         return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 }
@@ -615,7 +621,7 @@ struct PermissionSheet: View {
                 }
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 if let note {
-                    Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                    Text(phoneText(note)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                         .padding(.top, 14).padding(.horizontal, 12)
                         .accessibilityIdentifier("permission-note")
                 }

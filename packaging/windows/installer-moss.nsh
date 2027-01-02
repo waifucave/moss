@@ -5,13 +5,14 @@
 ;
 ; Before electron-builder's own check for running programs: an uninstall with MOSS Code installed stops the engine and the host
 ; (`autostart stop`) and hands login start to MOSS Code (`autostart refresh --leaving <this folder>`); the last app's uninstall removes
-; it (`autostart remove`); an upgrade stops the engine and keeps login start (`autostart stop`).
+; it (`autostart remove`) and what the sandbox's setup made in Windows (sandbox-remove.nsh); an upgrade stops the engine and keeps login start (`autostart stop`).
 
 ; electron-builder includes these itself only when customCheckAppRunning is not defined; its own check (_CHECK_APP_RUNNING) needs them.
 !include "getProcessInfo.nsh"
 ; The folder of this file, for unpack-and-move.nsh.
 !define MOSS_NSH_DIR "${__FILEDIR__}"
 Var pid
+!include "${MOSS_NSH_DIR}\one-copy.nsh"
 
 ; The hook's paths are its own variables, never a $R register: electron-builder's flag tests (${isUpdated} writes $R9 "true"/"false")
 ; and its other macros use those freely. The other app's command is used only by the uninstaller (a variable never referenced fails the
@@ -19,6 +20,7 @@ Var pid
 Var mossCoreSelf
 !ifdef BUILD_UNINSTALLER
   Var mossCoreOther
+  !include "${MOSS_NSH_DIR}\sandbox-remove.nsh"
 !endif
 
 ; One line in the home's log (%USERPROFILE%\.moss\logs\installer-hooks.log), only when the home exists (never created here).
@@ -59,11 +61,20 @@ Var mossCoreSelf
   WriteRegStr HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
   WriteRegStr HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}" "FriendlyAppName" "${PRODUCT_NAME}"
   WriteRegStr HKCU "Software\Classes\*\OpenWithList\${APP_EXECUTABLE_FILENAME}" "" ""
+  ; Where the other app is installed too, what both carry is kept once (one-copy.nsh): started, not waited for.
+  ${If} ${FileExists} "$LOCALAPPDATA\Programs\@waifucavemoss-desktop\resources\daemon\moss-core.exe"
+    !insertmacro mossOneCopyStart "$LOCALAPPDATA\Programs\@waifucavemoss-desktop\resources\daemon\moss-core.exe"
+  ${EndIf}
 !macroend
 
 !macro customUnInstall
   ; What an install that was ended midway left beside the program's folder.
   RMDir /r "$INSTDIR.unpacking"
+  ; The setup's own copy and any update already downloaded, kept for the next update: most of a gigabyte, and nothing of the person's.
+  ; Not when an update runs this uninstaller: the new setup runs from that folder.
+  ${IfNot} ${isUpdated}
+    RMDir /r "$LOCALAPPDATA\@waifucavemoss-moss-updater"
+  ${EndIf}
   DeleteRegKey HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}"
   DeleteRegKey HKCU "Software\Classes\*\OpenWithList\${APP_EXECUTABLE_FILENAME}"
 !macroend
@@ -74,6 +85,8 @@ Var mossCoreSelf
   ${If} ${FileExists} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
     StrCpy $PowerShellPath "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
   ${EndIf}
+  ; A running engine one-copy is ended before anything here touches a file.
+  !insertmacro mossOneCopyEnd
   !ifndef BUILD_UNINSTALLER
     !include "${MOSS_NSH_DIR}\unpack-and-move.nsh"
   !endif
@@ -96,6 +109,7 @@ Var mossCoreSelf
       ${Else}
         !insertmacro mossCli "$mossCoreSelf" "autostart remove" "autostart remove"
         !insertmacro mossEngineGone
+        !insertmacro mossSandboxGone
       ${EndIf}
     !else
       !insertmacro mossCli "$mossCoreSelf" "autostart stop" "autostart stop"

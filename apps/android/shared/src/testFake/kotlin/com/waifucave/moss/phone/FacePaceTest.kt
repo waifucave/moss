@@ -1,7 +1,10 @@
 package com.waifucave.moss.phone
 
 import com.waifucave.moss.phone.ui.faceFrameIntervalNanos
+import androidx.compose.ui.geometry.Rect
 import com.waifucave.moss.phone.ui.FaceClock
+import com.waifucave.moss.phone.ui.FaceCover
+import com.waifucave.moss.phone.ui.faceSleepMillis
 import com.waifucave.moss.phone.ui.FaceMood
 import com.waifucave.moss.phone.ui.LivingFace
 import com.waifucave.moss.phone.ui.LivingFaces
@@ -40,6 +43,35 @@ class FacePaceTest {
                 assertEquals("$hz Hz $mood over ten seconds", expected * 10, count)
             }
         }
+    }
+
+    /** Between two pictures the face sleeps: it asks the display for about as many frames as it draws, and draws as many as before. */
+    @Test fun aFaceAsksForNoMoreFramesThanItDraws() {
+        for (hz in listOf(60, 90, 120)) for ((mood, rate) in listOf(FaceMood.idle to 30, FaceMood.asleep to 15)) {
+            val clock = FaceClock(0); val frame = 1_000_000_000L / hz
+            var asked = 0; var drawn = 0; var now = 0L
+            while (now < 10_000_000_000L) {
+                asked++
+                if (clock.advance(now, faceFrameIntervalNanos(mood))) drawn++
+                val awake = now + faceSleepMillis(clock.until(now)) * 1_000_000L
+                now = maxOf(now + frame, (awake + frame - 1) / frame * frame)
+            }
+            println("FACE_COST $hz Hz $mood: asked for $asked frames in ten seconds, drew $drawn")
+            assertEquals("$hz Hz $mood draws as before", rate * 10.0, drawn.toDouble(), 2.0)
+            assertTrue("$hz Hz $mood asked for $asked", asked <= drawn * 5 / 4)
+        }
+    }
+
+    @Test fun aBotWithNothingToDoMovesCalmlyWhileThePhoneSavesItsBattery() {
+        assertEquals(1_000_000_000L / 15, faceFrameIntervalNanos(FaceMood.idle, saving = true))
+        for (mood in FaceMood.entries - FaceMood.idle) assertEquals(mood.name, faceFrameIntervalNanos(mood), faceFrameIntervalNanos(mood, saving = true))
+    }
+
+    @Test fun aFaceIsCoveredByAPageOverAllOfItOnly() {
+        val face = Rect(160f, 60f, 232f, 132f)
+        assertTrue(FaceCover.covers(face, Rect(0f, 0f, 412f, 915f)))
+        assertFalse("a sheet at half height leaves it in sight", FaceCover.covers(face, Rect(0f, 450f, 412f, 915f)))
+        assertFalse("a part of it still shows", FaceCover.covers(face, Rect(0f, 90f, 412f, 915f)))
     }
 
     @Test fun measureMixedPanel() {

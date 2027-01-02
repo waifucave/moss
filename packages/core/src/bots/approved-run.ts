@@ -29,6 +29,7 @@ import { openEnv } from "../fence/open-env";
 import { OPEN_SPAWNER, type FencedRun, type FencedSpawner } from "../fence/spawn";
 import { sessionFileStem } from "../sessions/ids";
 import { botPaths } from "./paths";
+import { writeAll } from "../sessions/durable-io";
 
 /** The most of a run's output the bot's message carries: the Bash tool's inline size (the agent runtime's `INLINE_CAP`). */
 export const OUTPUT_MAX = 30_000;
@@ -273,7 +274,7 @@ const CUT_HALF = Math.floor((OUTPUT_MAX - CUT_LINE_ROOM) / 2);
 /** The start and the end of a long output, with a line between: at most `OUTPUT_MAX` characters in all. */
 function cutOutput(head: string, tail: string, total: number): string {
   if (total <= OUTPUT_MAX) return head;
-  return `${head.slice(0, CUT_HALF)}\n… (${total - 2 * CUT_HALF} characters left out here) …\n${tail.slice(-CUT_HALF)}`;
+  return `${head.slice(0, CUT_HALF)}\n(${total - 2 * CUT_HALF} characters left out here)\n${tail.slice(-CUT_HALF)}`;
 }
 
 export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
@@ -293,7 +294,9 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
       src = openSync(log, "r");
       dst = openSync(path, "wx", 0o600);
       const buf = Buffer.alloc(1 << 20);
-      for (let n = readSync(src, buf, 0, buf.length, null); n > 0; n = readSync(src, buf, 0, buf.length, null)) writeSync(dst, buf, 0, n);
+      for (let n = readSync(src, buf, 0, buf.length, null); n > 0; n = readSync(src, buf, 0, buf.length, null)) {
+        writeAll(n, (at) => writeSync(dst!, buf, at, n - at));
+      }
       return path;
     } catch (err) {
       o.log?.(`[approvals] the output of ${job.taskId} couldn't be copied for its bot: ${err instanceof Error ? err.message : String(err)}`);
@@ -330,7 +333,10 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
           try { writeSync(fd, `\n[moss: the log reached ${LOG_CAP / 1048576} MB; later output is dropped]\n`); } catch { /* the log is best kept */ }
           return;
         }
-        try { writeSync(fd, bytes); written += bytes.length; } catch { /* as above */ }
+        try {
+          writeAll(bytes.length, (at) => writeSync(fd!, bytes, at, bytes.length - at));
+          written += bytes.length;
+        } catch { /* as above */ }
       };
       const scratch = scratchOf(job.bot);
       if (scratch !== undefined) { try { mkdirNoLinks(scratch); } catch { /* TMPDIR falls back to the cwd's own */ } }
@@ -385,7 +391,9 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
         const head = first.toString("utf8");
         const tail = last.toString("utf8");
         const file = copyOut(job, log);
-        return { output: `${head.slice(0, CUT_HALF)}\n… (the middle is left out here) …\n${tail.slice(-CUT_HALF)}`, ...(file === undefined ? {} : { file }) };
+        const start = head.slice(0, CUT_HALF), end = tail.slice(-CUT_HALF);
+        const omitted = size - Buffer.byteLength(start) - Buffer.byteLength(end);
+        return { output: `${start}\n(${omitted} bytes left out here)\n${end}`, ...(file === undefined ? {} : { file }) };
       } catch {
         return { output: "" };
       } finally {

@@ -1,0 +1,38 @@
+diff --git a/crates/text/src/fonts.rs b/crates/text/src/fonts.rs
+index c0eea0b..428956e 100644
+--- a/crates/text/src/fonts.rs
++++ b/crates/text/src/fonts.rs
+@@ -372,6 +372,10 @@ fn bundled_default_face() -> Arc<Face> {
+     Arc::new(Face { id: 0, info, bytes: OnceLock::new(), file_meta: OnceLock::new(), shaper: OnceLock::new() })
+ }
+ 
++/// MOSS: the Japanese face of the page, once for the documents' text and the interface.
++#[cfg(target_arch = "wasm32")]
++pub static JAPANESE_FACE: &[u8] = include_bytes!("../../../assets/moss-fonts/NotoSansJP.ttf");
++
+ fn db() -> &'static RwLock<Db> {
+     static DB: OnceLock<RwLock<Db>> = OnceLock::new();
+     DB.get_or_init(|| {
+@@ -382,6 +386,10 @@ fn db() -> &'static RwLock<Db> {
+                 push(&mut db, info_from(n, FaceData::Static(b), "bundled"));
+             }
+         }
++        #[cfg(target_arch = "wasm32")]
++        for info in read_faces_bytes(JAPANESE_FACE) {
++            push(&mut db, info_from(info, FaceData::Static(JAPANESE_FACE), "bundled"));
++        }
+         RwLock::new(db)
+     })
+ }
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -449,1 +449,8 @@
++    #[cfg(target_arch = "wasm32")]
++    {
++        fonts.font_data.insert("moss-jp".into(), Arc::new(FontData::from_static(effectcraft_text::fonts::JAPANESE_FACE)));
++        for stack in fonts.families.values_mut() {
++            stack.push("moss-jp".into());
++        }
++    }
+     craft_ui::fonts::load(ctx, fonts);

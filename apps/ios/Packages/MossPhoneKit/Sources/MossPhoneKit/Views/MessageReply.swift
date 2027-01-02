@@ -68,6 +68,7 @@ struct MessageActions: ViewModifier {
     @State private var offset: CGFloat = 0
     @State private var crossed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reportAnswer) private var reportAnswer
 
     private var words: String {
         if message.text.isEmpty { return message.file?.name ?? message.files.first?.name ?? "" }
@@ -78,6 +79,10 @@ struct MessageActions: ViewModifier {
     private func reply(_ piece: HeldPiece? = nil) { if model.keepsReplies(to: message.id) { model.open(threadOf: message.id, answer: true, on: piece?.on) } else { model.reply = MessageQuote(piece?.words ?? words) } }
 
     func body(content: Content) -> some View {
+        #if DEBUG
+        let _ = CalmWatch.drew("actions")
+        #endif
+        let mark = model.mark(of: message.id)
         if model.kind == .bot, [.user, .bot, .agent].contains(message.role), !words.isEmpty {
             content
                 .offset(x: reduceMotion ? 0 : offset)
@@ -104,11 +109,11 @@ struct MessageActions: ViewModifier {
             content
                 .contentShape(Rectangle())
                 .contextMenu {
-                    if model.canWriteAnew(message) { Button(phoneText("Edit"), moss: .edit) { model.writeAnew(message) } }
+                    if mark.writesAnew { Button(phoneText("Edit"), moss: .edit) { model.writeAnew(message) } }
                     Button(phoneText("Copy"), moss: .copy) { UIPasteboard.general.string = words }
                 }
-                .accessibilityActions { if model.canWriteAnew(message) { Button("Edit") { model.writeAnew(message) } } }
-        } else if model.kind == .codingSession, model.branches == .answer || model.asksBeside || board?.pins != nil, [.bot, .agent].contains(message.role), !words.isEmpty {
+                .accessibilityActions { if mark.writesAnew { Button("Edit") { model.writeAnew(message) } } }
+        } else if model.kind == .codingSession, model.branches == .answer || model.asksBeside || board?.pins != nil || reportAnswer != nil, [.bot, .agent].contains(message.role), !words.isEmpty {
             // The marks stand under the last answer only; a held one has what can be done from any.
             content
                 .contentShape(Rectangle())
@@ -116,12 +121,14 @@ struct MessageActions: ViewModifier {
                     Button(phoneText("Copy"), moss: .copy) { UIPasteboard.general.setItems([Markdown.copied(words)]) }
                     pinAction
                     if model.asksBeside { Button(phoneText(SideAsk.about), moss: .chat) { model.opens = .ask(about: words) } }
-                    if model.canBranch(message) { Button(phoneText(Branches.title), moss: .branch) { model.branch(from: message) } }
+                    if mark.branches { Button(phoneText(Branches.title), moss: .branch) { model.branch(from: message) } }
+                    if let reportAnswer { Button(phoneText(AnswerReport.title), moss: .flag) { reportAnswer(words) } }
                 }
                 .accessibilityActions {
                     pinAction
                     if model.asksBeside { Button(phoneText(SideAsk.about)) { model.opens = .ask(about: words) } }
-                    if model.canBranch(message) { Button(phoneText(Branches.title)) { model.branch(from: message) } }
+                    if mark.branches { Button(phoneText(Branches.title)) { model.branch(from: message) } }
+                    if let reportAnswer { Button(phoneText(AnswerReport.title)) { reportAnswer(words) } }
                 }
         } else { content }
     }

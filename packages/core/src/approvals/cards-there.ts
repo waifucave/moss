@@ -27,11 +27,11 @@ const Phones = z.object({ phones: z.record(CardId, z.array(DeviceId).max(64)).op
 /** What it says when they changed. */
 export const CardsChanged = Phones.extend({ type: z.literal("cards_changed") });
 const List = z.object({ cards: z.array(z.unknown()).max(10_000) });
-const Got = z.object({ outcome: CardOutcome.optional(), option: z.string().max(64).optional(), device: z.string().max(64).optional() });
+const Got = z.object({ outcome: CardOutcome.optional(), resolvedAt: z.number().int().nonnegative().optional(), option: z.string().max(64).optional(), device: z.string().max(64).optional() });
 const Answered = z.object({ accepted: z.boolean(), reason: z.string().max(500).optional() });
 
 export interface CardLinks {
-  host: Pick<DurableSessionHost, "get" | "keptHere" | "watch">;
+  host: Pick<DurableSessionHost, "get" | "keptHere" | "watch"> & Partial<Pick<DurableSessionHost, "setRemoteCards">>;
   /** This computer's device: the one whose key its own apps sign with. */
   device: string;
   /** The person's other environments whose link is up. */
@@ -157,7 +157,12 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
       }
     } catch (err) {
       links.log?.(`cards: ${computer}'s couldn't be read: ${err instanceof Error ? err.message : String(err)}`);
-    } finally { this.#reading.delete(key(computer)); }
+    } finally {
+      this.#reading.delete(key(computer));
+      // A reconnect or card change may have requested a fresh list while a read
+      // on the old connection was still pending. A failed read must not consume it.
+      if (now.again && this.#links === links) void this.#read(computer);
+    }
   }
 
   /** What is shown of one environment's cards, after its list, its sessions or the pairing changed. */
@@ -171,14 +176,20 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
       return its && this.o.broker.get(card.id) === undefined && !this.#gone.has(card.id);
     }).slice(0, SHOWN_MAX);
     const ids = new Set(now.map((c) => c.id));
-    for (const [id, s] of this.#shown) if (s.computer === computer && !ids.has(id)) void this.#close(id, s, paired);
+    let changed = false;
+    for (const [id, s] of this.#shown) if (s.computer === computer && !ids.has(id)) {
+      changed = true;
+      void this.#close(id, s, paired);
+    }
     for (const card of now) {
       const phones = this.#phones.get(computer)?.[card.id] ?? [], known = this.#shown.get(card.id);
       if (known !== undefined) { known.phones = phones; continue; }
       const shown: Shown = { card, computer, name: this.#names.get(computer) ?? computer, phones };
+      changed = true;
       this.#shown.set(card.id, shown);
       this.#emit({ type: "requested", card: this.#seen(shown) });
     }
+    if (changed) links.host.setRemoteCards?.([...this.#shown.values()].flatMap(({ card }) => card.session ?? []));
   }
 
   /** It is closed where it was raised: so it is here, with what that environment says of its end. */
@@ -189,7 +200,7 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
     if (this.#gone.size > GONE_MAX) this.#gone.delete(this.#gone.keys().next().value!);
     if (ask) try {
       const got = Got.parse(await this.#links!.call(s.computer, "card.get", { id }));
-      if (got.outcome !== undefined) Object.assign(record, { outcome: got.outcome, ...(got.option === undefined ? {} : { optionId: got.option }), ...(got.device === undefined ? {} : { device: got.device }) });
+      if (got.outcome !== undefined) Object.assign(record, { outcome: got.outcome, ...(got.resolvedAt === undefined ? {} : { resolvedAt: got.resolvedAt }), ...(got.option === undefined ? {} : { optionId: got.option }), ...(got.device === undefined ? {} : { device: got.device }) });
     } catch { /* Away again, or it keeps the card no longer: it is closed all the same. */ }
     this.#emit({ type: "resolved", cardId: id, outcome: record.outcome!, ...(record.optionId === undefined ? {} : { optionId: record.optionId }), ...(record.device === undefined ? {} : { device: record.device }) });
   }
@@ -241,5 +252,5 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
     return () => { off(); this.#listeners.delete(fn); };
   }
 
-  close(): void { for (const off of this.#offs.splice(0)) off(); this.#listeners.clear(); this.#marks.clear(); this.#links = undefined; }
+  close(): void { for (const off of this.#offs.splice(0)) off(); this.#listeners.clear(); this.#marks.clear(); this.#links?.host.setRemoteCards?.([]); this.#links = undefined; }
 }

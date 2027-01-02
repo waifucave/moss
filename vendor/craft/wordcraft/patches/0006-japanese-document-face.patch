@@ -1,0 +1,8 @@
+diff --git a/crates/fonts/build.rs b/crates/fonts/build.rs
+--- a/crates/fonts/build.rs
++++ b/crates/fonts/build.rs
+@@ -16,1 +16,4 @@
++    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
++        src.push_str(r#"    CraftFont { family: "Noto Sans JP", style: "Regular", scripts: &["Jpan", "Latn"], bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/moss-fonts/NotoSansJP.ttf")) },"#);
++    }
+     if let Some(dir) = std::env::var_os("CRAFT_FONTS_DIR").map(PathBuf::from) {

@@ -65,6 +65,9 @@ const REGISTRY_EVENTS = new Set(["computer_changed", "computer_removed", "lease_
 export interface SettingsComputersNode {
   registry: {
     self(): ComputerView;
+    codingStart?(): Level;
+    effectiveBotLevel?(): Level;
+    setCodingStart?(level: Level, proof?: "terminal" | "confirmed"): void;
     list(): ComputerView[];
     setLevel(name: string, level: Level, proof?: { via: "terminal" } | { via: "confirmed" }): Promise<void>;
   };
@@ -81,7 +84,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions extends Pick<SettingsSources, "telemetry" | "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "unlockKept" | "forgetUnlock" | "whileLocked" | "setWhileLocked" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "helperLimit" | "setHelperLimit" | "talks" | "setTalks" | "smallWindow" | "setSmallWindow" | "attachedPointer" | "setAttachedPointer" | "pluginChoices"> {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "zone" | "jobs" | "reviewWay" | "setReviewWay" | "telemetry" | "browserProxy" | "setBrowserProxy" | "botLan" | "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "unlockKept" | "forgetUnlock" | "unlockWho" | "takeUnlock" | "questionWho" | "takeQuestion" | "whileLocked" | "setWhileLocked" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "helperLimit" | "setHelperLimit" | "talks" | "setTalks" | "smallWindow" | "setSmallWindow" | "attachedPointer" | "setAttachedPointer" | "pluginChoices"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -89,6 +92,8 @@ export interface SettingsListWiringOptions extends Pick<SettingsSources, "teleme
   dispatch(method: string, params: unknown): Promise<unknown>;
   /** `KeptThere.carry`, once the sessions are up. */
   carry?: SettingsListOptions["carry"];
+  /** `list.changed` to another environment, once the sessions are up. */
+  tell?: SettingsListOptions["tell"];
   /** Every plugin this engine has. */
   plugins(): readonly PluginRecord[];
   attach(): string | undefined;
@@ -144,7 +149,7 @@ export function remembered<T>(ask: () => Promise<T>, late: () => void, waitMs = 
 export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWiring {
   let links: SettingsLinks | undefined;
   let stream: RecordStream<string> | undefined;
-  let offLink: Unsubscribe | undefined;
+  let offLink: Unsubscribe | undefined, offWatch: Unsubscribe | undefined;
   let starting = false;
   // The stored keys, from each plugin's own sign-ins: asked again only when a sign-in changed.
   type Keys = { pluginId: string; index: number; name: string }[];
@@ -184,18 +189,24 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     ...(o.apps && o.setApp ? { apps: o.apps, setApp: o.setApp } : {}), ...(o.appIcon ? { appIcon: o.appIcon } : {}), ...(o.ownBrowser && o.setOwnBrowser ? { ownBrowser: o.ownBrowser, setOwnBrowser: o.setOwnBrowser } : {}), ...(o.pluginChoices ? { pluginChoices: o.pluginChoices } : {}),
     ...(o.whileLocked && o.setWhileLocked ? { whileLocked: o.whileLocked, setWhileLocked: o.setWhileLocked } : {}),
     ...(o.unlockKept && o.forgetUnlock ? { unlockKept: o.unlockKept, forgetUnlock: o.forgetUnlock } : {}),
+    ...(o.unlockWho && o.takeUnlock ? { unlockWho: o.unlockWho, takeUnlock: o.takeUnlock } : {}),
+    ...(o.questionWho && o.takeQuestion ? { questionWho: o.questionWho, takeQuestion: o.takeQuestion } : {}),
     ...(o.telemetry ? { telemetry: o.telemetry } : {}),
     alerts: o.alerts,
     ...(o.coding ? { coding: o.coding } : {}),
     toolType: o.toolType, setToolType: o.setToolType, agentsPerBot: o.agentsPerBot, setAgentsPerBot: o.setAgentsPerBot, helperLimit: o.helperLimit, setHelperLimit: o.setHelperLimit, talks: o.talks, setTalks: o.setTalks, smallWindow: o.smallWindow, setSmallWindow: o.setSmallWindow,
+    ...(o.browserProxy && o.setBrowserProxy ? { browserProxy: o.browserProxy, setBrowserProxy: o.setBrowserProxy } : {}), ...(o.botLan ? { botLan: o.botLan } : {}),
     attachedPointer: o.attachedPointer, setAttachedPointer: o.setAttachedPointer, ...(o.keyTaken === undefined ? {} : { keyTaken: o.keyTaken }),
+    ...(o.zone ? { zone: o.zone } : {}),
+    ...(o.jobs ? { jobs: o.jobs } : {}),
+    ...(o.reviewWay && o.setReviewWay ? { reviewWay: o.reviewWay, setReviewWay: o.setReviewWay } : {}),
     ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
     ...(o.offline && o.setOffline ? { offline: o.offline, setOffline: o.setOffline } : {}),
     ...(o.localModel && o.setLocalModel ? { localModel: o.localModel, setLocalModel: o.setLocalModel } : {}),
     ...(o.localFiles && o.setLocalFiles ? { localFiles: o.localFiles, setLocalFiles: o.setLocalFiles } : {}),
     self() {
       const s = node().registry.self();
-      return { name: s.name, device: s.device, os: s.os, level: s.level };
+      return { name: s.name, device: s.device, os: s.os, level: s.level, codingStart: node().registry.codingStart?.() ?? s.level, heldBot: node().registry.effectiveBotLevel?.() === "read-only" };
     },
     mainName: () => o.node()?.registry.list().find((c) => c.isMain)?.name,
     call: (method, params) => {
@@ -229,7 +240,12 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       }
       return o.dispatch(method, params);
     },
-    setLevel: (level, proof) => node().registry.setLevel(node().registry.self().name, level, { via: proof }),
+    setCodingStart: async (level, proof) => {
+      const registry = node().registry;
+      if (!registry.setCodingStart) throw new Error("This environment cannot change the starting level.");
+      registry.setCodingStart(level, proof);
+    },
+    setLevel: (level, proof) => node().registry.setLevel(node().registry.self().name, level, proof ? { via: proof } : undefined),
     attach: () => o.attach(),
     setAttach: (mode) => o.setAttach(mode),
     pluginsWithSettings: () => pluginFacts().settings,
@@ -287,7 +303,8 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       const v = links?.transport.links().find((l) => l.peer === device && l.up);
       return v === undefined ? undefined : (v.features ?? []);
     },
-    ...(o.carry ? { carry: o.carry } : {}),
+    ...(o.carry ? { carry: o.carry } : {}), ...(o.tell ? { tell: o.tell } : {}),
+    linkName: (device) => links?.registry.get(device)?.computer,
     request: async (device, method, params) => {
       if (links === undefined) throw new Error("no links");
       const link = await links.transport.connect(device);
@@ -338,6 +355,13 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
           isPairedComputer: (device) => { const d = l.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
           peerFeatures: (device) => l.transport.links().find((v) => v.peer === device && v.up)?.features,
         });
+        offWatch?.();
+        // (A link taken over by an engine that started again is a new one too, with no down between: it says since when it is up.)
+        const since = new Map(l.transport.links().map((v) => [v.peer, v.since]));
+        offWatch = l.transport.watch((v) => {
+          if (!v.up || v.since !== since.get(v.peer)) list.away(v.peer);
+          since.set(v.peer, v.since);
+        });
         // Yield one loop turn before building this environment's record so start-up handlers don't pile into one tick.
         await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
         if (links !== l) return;
@@ -366,6 +390,8 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       list.invalidate();
       offLink?.();
       offLink = undefined;
+      offWatch?.();
+      offWatch = undefined;
       stream?.close();
       stream = undefined;
       links = undefined;

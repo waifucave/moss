@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.engine
 
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phonecore.CoreException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -9,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 
 /**
@@ -118,6 +120,13 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         when (v) { null -> null; is JsonElement -> k to v; is String -> k to JsonPrimitive(v); is Number -> k to JsonPrimitive(v); is Boolean -> k to JsonPrimitive(v); else -> error("unsupported parameter") }
     }.toMap())
 
+    private suspend fun change(method: String, params: JsonObject): JsonElement? = try {
+        call(method, params)
+    } catch (e: EngineRpcError) {
+        if (e.words.isBlank() || e.code == -32603L || e.code == -32700L) throw e
+        throw EnvironmentRefused(clean(e.words))
+    }
+
     private fun size(o: JsonElement?) = o["limit"].long()?.let { CompactSize(it, o["room"].long() ?: 0) }
     override suspend fun context(id: String): ContextReport {
         val o = call("session.context", p("id" to id, "parts" to true))
@@ -139,17 +148,17 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         }
         return ContextReport(o["tokens"].long(), o["window"].long(), o["measured"].bool() != false, parts, size(o["place"]), o["compacting"].str())
     }
-    override suspend fun setStyle(id: String, style: String) { check(call("session.setStyle", p("id" to id, "style" to style))["ok"].bool() == true) }
-    override suspend fun setMany(id: String, on: Boolean) { check(call("session.setManyAgents", p("id" to id, "on" to on))["ok"].bool() == true) }
-    override suspend fun setCompactAt(id: String, size: Long?) { check(call("session.setCompactAt", p("id" to id, "size" to JsonPrimitive(size)))["ok"].bool() == true) }
+    override suspend fun setStyle(id: String, style: String) { check(change("session.setStyle", p("id" to id, "style" to style))["ok"].bool() == true) }
+    override suspend fun setMany(id: String, on: Boolean) { check(change("session.setManyAgents", p("id" to id, "on" to on))["ok"].bool() == true) }
+    override suspend fun setCompactAt(id: String, size: Long?) { check(change("session.setCompactAt", p("id" to id, "size" to JsonPrimitive(size)))["ok"].bool() == true) }
     override suspend fun suggestions(id: String) = call("session.nextMessages", p("id" to id))["messages"].arr().mapNotNull { it.str()?.let(clean) }
     override suspend fun branches(id: String): BranchList {
         val o = call("session.branches", p("id" to id))
         return BranchList(o["current"].str(), branchesOf(o))
     }
     override suspend fun switchBranch(id: String, branch: String, create: Boolean) =
-        clean(requireNotNull(call("session.switchBranch", p("id" to id, "branch" to branch, "create" to create))["branch"].str()))
-    override suspend fun changeFolder(id: String, folder: String) { check(call("session.changeFolder", p("id" to id, "folder" to folder))["ok"].bool() == true) }
+        clean(requireNotNull(change("session.switchBranch", p("id" to id, "branch" to branch, "create" to create))["branch"].str()))
+    override suspend fun changeFolder(id: String, folder: String) { check(change("session.changeFolder", p("id" to id, "folder" to folder))["ok"].bool() == true) }
     override suspend fun points(id: String) = call("session.points", p("id" to id))["points"].arr().mapNotNull {
         FilePoint(it["id"].str() ?: return@mapNotNull null, clean(it["text"].str().orEmpty()), it["at"].long() ?: 0)
     }
@@ -162,7 +171,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             }, o["largeTotal"].long() ?: 0, o["large"].arr().mapNotNull { it.str()?.let(clean) })
     }
     override suspend fun goBack(id: String, point: String, now: String) =
-        requireNotNull(call("session.goBack", p("id" to id, "point" to point, "now" to now))["files"].long())
+        requireNotNull(change("session.goBack", p("id" to id, "point" to point, "now" to now))["files"].long())
     override suspend fun servers(id: String): DevServers {
         val o = call("session.servers", p("id" to id))
         return DevServers(o["servers"].arr().mapNotNull {
@@ -170,7 +179,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         }, Decode.text(o["notice"])?.let(clean))
     }
     override suspend fun openPage(id: String, url: String, tab: String?) =
-        requireNotNull(call("session.openPage", p("id" to id, "url" to url, "tab" to tab))["tab"]["id"].str())
+        requireNotNull(change("session.openPage", p("id" to id, "url" to url, "tab" to tab))["tab"]["id"].str())
 
     private fun info(o: JsonElement?): TurnInfo {
         val group = o["manyAgents"]
@@ -183,7 +192,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun turnInfo(id: String) = info(call("session.get", p("id" to id))["session"])
     override suspend fun dismissQuestion(id: String, seq: Long) {
-        check(call("session.read", p("id" to id, "dismissQuestion" to seq))["ok"].bool() == true)
+        check(change("session.read", p("id" to id, "dismissQuestion" to seq))["ok"].bool() == true)
     }
     private fun pr(o: JsonElement?): PullRequest? {
         val n = o["number"].long() ?: return null
@@ -200,12 +209,12 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             o["canCreatePr"].bool() == true, o["prs"].arr().mapNotNull(::pr))
     }
     override suspend fun createPr(id: String, title: String?, body: String?, base: String?, draft: Boolean) =
-        requireNotNull(pr(call("session.createPr", p("id" to id, "title" to title, "body" to body, "base" to base, "draft" to draft))["pr"]))
+        requireNotNull(pr(change("session.createPr", p("id" to id, "title" to title, "body" to body, "base" to base, "draft" to draft))["pr"]))
     override suspend fun unlinkPr(id: String, url: String) {
-        check(call("session.unlinkPr", p("id" to id, "url" to url))["ok"].bool() == true)
+        check(change("session.unlinkPr", p("id" to id, "url" to url))["ok"].bool() == true)
     }
     override suspend fun markSeen(id: String, path: String, mark: String, seen: Boolean) {
-        check(call("session.markSeen", p("id" to id, "path" to path, "mark" to mark, "seen" to seen))["ok"].bool() == true)
+        check(change("session.markSeen", p("id" to id, "path" to path, "mark" to mark, "seen" to seen))["ok"].bool() == true)
     }
     override suspend fun diffLines(id: String, path: String, base: String?, target: String?, from: Long, to: Long) =
         requireNotNull(call("session.diffLines", p("id" to id, "path" to path, "base" to base, "target" to target,
@@ -230,19 +239,19 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun startPrivate(computer: String, model: String?, effort: String?): String {
         check("private" in controls.value.features)
-        val session = requireNotNull(call("agent.startPrivate", p("computer" to computer, "model" to model, "effort" to effort))["session"].str())
+        val session = requireNotNull(change("agent.startPrivate", p("computer" to computer, "model" to model, "effort" to effort))["session"].str())
         controls.value = controls.value.copy(privateChats = controls.value.privateChats + session)
         return session
     }
     override suspend fun closePrivate(id: String) {
         check(id in controls.value.privateChats)
-        check(call("session.closePrivate", p("id" to id))["ok"].bool() == true)
+        check(change("session.closePrivate", p("id" to id))["ok"].bool() == true)
         controls.value = controls.value.copy(privateChats = controls.value.privateChats - id)
     }
     override suspend fun panelOrder() = call("plugin.settings.get", p("id" to "moss/panel"))["settings"].arr()
         .firstOrNull { it["key"].str() == "sections" }?.let { it["value"].str().orEmpty() }
     override suspend fun setPanelOrder(order: String) {
-        check(call("plugin.settings.set", p("id" to "moss/panel", "key" to "sections", "value" to order, "noSecret" to true))["applied"].bool() == true)
+        check(change("plugin.settings.set", p("id" to "moss/panel", "key" to "sections", "value" to order, "noSecret" to true))["applied"].bool() == true)
     }
     private fun projectOf(o: JsonElement?) = ProjectInfo(requireNotNull(o["id"].str()), clean(requireNotNull(o["name"].str())),
         clean(o["computer"].str().orEmpty()), clean(o["root"].str().orEmpty()), o["pinned"].bool() == true,
@@ -268,16 +277,16 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             if (before.folders != after.folders) put("folders", JsonArray(after.folders.map { JsonPrimitive(it) }))
             if (before.pinned != after.pinned) put("pinned", JsonPrimitive(after.pinned))
         }
-        check(call("projects.edit", p("id" to before.id, "patch" to JsonObject(patch)))["ok"].bool() == true)
+        check(change("projects.edit", p("id" to before.id, "patch" to JsonObject(patch)))["ok"].bool() == true)
     }
     override suspend fun moveToProject(session: String, project: String?) {
-        check(call("projects.moveSession", p("session" to session, "project" to JsonPrimitive(project)))["ok"].bool() == true)
+        check(change("projects.moveSession", p("session" to session, "project" to JsonPrimitive(project)))["ok"].bool() == true)
     }
     override suspend fun openMember(project: String, session: String) {
-        check(call("projects.openSession", p("project" to project, "session" to session))["ok"].bool() == true)
+        check(change("projects.openSession", p("project" to project, "session" to session))["ok"].bool() == true)
     }
     override suspend fun tellProject(id: String, text: String, message: String): Pair<Long, List<String>> {
-        val o = call("projects.tell", p("id" to id, "text" to text, "clientMessageId" to message))
+        val o = change("projects.tell", p("id" to id, "text" to text, "clientMessageId" to message))
         return requireNotNull(o["told"].long()) to o["missed"].arr().map { m ->
             clean(listOfNotNull(m["title"].str(), m["environment"].str(), m["words"].str() ?: m["why"].str()).joinToString(" · "))
         }
@@ -289,7 +298,36 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     override suspend fun note(project: String?, name: String?) =
         clean(requireNotNull(call("coding.get", p("project" to project, "note" to name))["text"].str()))
     override suspend fun saveNote(project: String?, name: String?, text: String?) {
-        check(call("coding.set", p("project" to project, "note" to name, "text" to JsonPrimitive(text)))["ok"].bool() == true)
+        check(change("coding.set", p("project" to project, "note" to name, "text" to JsonPrimitive(text)))["ok"].bool() == true)
+    }
+    /** `browser.picture`. */
+    suspend fun tabPicture(id: String, after: Long?, on: String?): TabStill? {
+        val answer = try { call("browser.picture", p("id" to id, "after" to after, "computer" to on)) } catch (e: EngineRpcError) {
+            // An engine that has no such call, or that says so of another environment, is told apart. Anything else (out of reach, a slip) passes: it is asked again.
+            throw when (e.code) { -32004L -> TabGone(); -32601L, -32600L, -32602L, -32010L, -32001L -> TabPicturesNotOffered(); else -> e }
+        }
+        val image = answer["image"]
+        if (image["number"].long() == null && answer["loading"].bool() == true) throw TabPageLoading()
+        return TabStill(image["number"].long() ?: return null, java.util.Base64.getDecoder().decode(image["data"].str() ?: return null))
+    }
+    override suspend fun pointAt(tab: String, on: String?): PageReading {
+        val o = call("browser.point", p("id" to tab, "computer" to on))
+        fun number(e: JsonElement?) = requireNotNull((e as? JsonPrimitive)?.doubleOrNull)
+        val width = number(o["width"]); val height = number(o["height"])
+        require(width > 0 && height > 0)
+        return PageReading(clean(o["title"].str().orEmpty()), clean(o["url"].str().orEmpty()), width, height,
+            o["parts"].arr().map { PagePart(PageArea(number(it["x"]), number(it["y"]), number(it["width"]), number(it["height"])), it["kind"].str().orEmpty(), clean(it["name"].str().orEmpty())) },
+            java.util.Base64.getDecoder().decode(requireNotNull(o["picture"]["data"].str())))
+    }
+    override suspend fun pointed(tab: String, of: PageChoice, on: String?): PartWords {
+        val what = when (of) { is PageChoice.Part -> JsonPrimitive(of.index); is PageChoice.Marked -> p("x" to of.at.x, "y" to of.at.y, "width" to of.at.width, "height" to of.at.height) }
+        val o = try { call("browser.point", p("id" to tab, "of" to what, "computer" to on)) } catch (e: EngineRpcError) {
+            throw if ("The page has changed." in e.words) PageChanged() else e
+        }
+        return PartWords(requireNotNull(o["words"].str()), o["place"].str().orEmpty())
+    }
+    override suspend fun showAs(tab: String, stream: String, device: PageDevice?, on: String?) {
+        check(change("browser.device", p("id" to tab, "stream" to stream, "device" to device?.let { p("kind" to it.kind.name, "width" to it.width, "height" to it.height) }, "computer" to on))["ok"].bool() == true)
     }
     private fun routineOf(o: JsonElement?) = CodingRoutine(requireNotNull(o["id"].str()), clean(requireNotNull(o["computer"].str())),
         clean(o["name"].str().orEmpty()), clean(o["schedule"].str().orEmpty()), clean(o["root"].str().orEmpty()),
@@ -310,20 +348,23 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         val details = p("name" to row.name, "schedule" to row.schedule, "instructions" to row.instructions, "root" to row.root,
             "backend" to row.backend, "model" to if (row.id == null) row.model else JsonPrimitive(row.model),
             "effort" to if (row.id == null) row.effort else JsonPrimitive(row.effort))
-        val answer = if (row.id == null) call("coderoutines.create", JsonObject(details + ("computer" to JsonPrimitive(row.computer))))
+        // Why one is refused (a schedule it can't read, a folder that isn't there) is the environment's own sentence.
+        val answer = try {
+            if (row.id == null) call("coderoutines.create", JsonObject(details + ("computer" to JsonPrimitive(row.computer))))
             else call("coderoutines.edit", p("computer" to row.computer, "id" to row.id, "patch" to details))
+        } catch (e: EngineRpcError) { throw if (e.words.isBlank()) e else EnvironmentRefused(clean(e.words)) }
         check(answer["routine"]["id"].str() != null)
     }
     override suspend fun pauseRoutine(row: CodingRoutine, paused: Boolean) {
-        val answer = call("coderoutines.edit", p("computer" to row.computer, "id" to row.id, "patch" to p("paused" to paused)))
+        val answer = change("coderoutines.edit", p("computer" to row.computer, "id" to row.id, "patch" to p("paused" to paused)))
         check(answer["routine"]["state"].str() == if (paused) "paused" else "active")
     }
-    override suspend fun runRoutine(row: CodingRoutine) = requireNotNull(call("coderoutines.runNow", routineKey(row))["session"].str())
+    override suspend fun runRoutine(row: CodingRoutine) = requireNotNull(change("coderoutines.runNow", routineKey(row))["session"].str())
     override suspend fun openRun(computer: String, session: String) {
-        check(call("coderoutines.openRun", p("computer" to computer, "session" to session))["ok"].bool() == true)
+        check(change("coderoutines.openRun", p("computer" to computer, "session" to session))["ok"].bool() == true)
     }
-    override suspend fun stopRoutine(row: CodingRoutine) { check(call("coderoutines.stop", routineKey(row))["ok"].bool() == true) }
-    override suspend fun deleteRoutine(row: CodingRoutine) { check(call("coderoutines.delete", routineKey(row))["ok"].bool() == true) }
+    override suspend fun stopRoutine(row: CodingRoutine) { check(change("coderoutines.stop", routineKey(row))["ok"].bool() == true) }
+    override suspend fun deleteRoutine(row: CodingRoutine) { check(change("coderoutines.delete", routineKey(row))["ok"].bool() == true) }
 
     override suspend fun search(query: String): HistoryHits {
         val o = call("session.search", p("query" to query, "limit" to 50))
@@ -350,60 +391,79 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             clean(s["title"].str().orEmpty()), clean(listOfNotNull(s["backend"].str(), s["folder"].str()).joinToString(" · "))) },
             o["failed"].arr().mapNotNull { it.str()?.let(clean) })
     }
-    override suspend fun adopt(choice: String) = requireNotNull(call("agent.adoptOutside", p("token" to choice))["session"].str())
+    override suspend fun adopt(choice: String) = requireNotNull(change("agent.adoptOutside", p("token" to choice))["session"].str())
     private fun decimal(o: JsonElement?) = (o as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.takeIf { it.isFinite() }
-    override suspend fun plans(computer: String?): PlansRead {
-        val o = call("usage.plans", p("computer" to computer))
+    override suspend fun plans(computer: String?, opened: Boolean): PlansRead {
+        val o = call("usage.plans", p("computer" to computer, "opened" to true.takeIf { opened }))
         fun read(rows: JsonElement?) = rows.arr().mapNotNull { r ->
             PlanAmount(clean(r["source"].str().orEmpty()), clean(r["plan"].str().orEmpty()), clean(r["window"].str().orEmpty()),
                 decimal(r["usedPercent"]) ?: return@mapNotNull null, r["resetsAt"].long(), r["readAt"].long(), r["note"].str()?.let(clean))
         }
-        return PlansRead(read(o["readings"]), read(o["last"]), o["unread"].arr().mapNotNull { it.str()?.let(clean) })
+        return PlansRead(read(o["readings"]), read(o["last"]), o["unread"].arr().mapNotNull { it.str()?.let(clean) }, o["waits"].arr().mapNotNull { w ->
+            PlanWait(clean(w["source"].str() ?: return@mapNotNull null), clean(w["computer"].str().orEmpty()), w["why"].str() ?: return@mapNotNull null, w["nextAt"].long())
+        })
     }
     private fun amounts(rows: JsonElement?) = rows.arr().map { r ->
         TokenAmount(clean(r["key"].str() ?: r["model"].str() ?: r["source"].str().orEmpty()), r["inputTokens"].long() ?: 0,
-            r["outputTokens"].long() ?: 0, decimal(r["costUsd"]), r["at"].long())
+            r["outputTokens"].long() ?: 0, decimal(r["costUsd"]), r["at"].long(),
+            r["speed"].let { s -> s["answers"].long()?.let { AnswerSpeed(decimal(s["tokensPerSecond"]), s["firstWordMs"].long(), it) } }, decimal(r["reportedUsd"]), r["inPlan"].bool() == true)
     }
-    override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?) =
-        amounts(call("usage.summary", p("computer" to computer, "from" to from, "to" to to, "groupBy" to by, "bot" to bot,
+    override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?, session: String?) =
+        amounts(call("usage.summary", p("computer" to computer, "from" to from, "to" to to, "groupBy" to by, "bot" to bot, "session" to session,
             "timeZone" to java.util.TimeZone.getDefault().id.takeIf { by == "day" }))["groups"])
     override suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?): UsagePage {
         val o = call("usage.rows", p("computer" to computer, "since" to from, "until" to to, "cursor" to cursor, "limit" to 50))
         return UsagePage(amounts(o["rows"]), o["next"].str())
     }
     override val terminalText = kotlinx.coroutines.flow.MutableStateFlow<Map<String, TerminalText>>(emptyMap())
-    private fun terminalData(o: JsonElement?): TerminalText {
-        val data = o["data"].str().orEmpty().takeLast(128000)
-            .replace(Regex("\\u001b\\[[0-?]*[ -/]*[@-~]"), "").replace("\r\n", "\n").replace('\r', '\n')
-        return TerminalText(clean(data), o["exited"].obj() != null, o["exited"]["code"].long(), o["pipes"].bool() == true)
+    /** The size an agent's terminal has, whoever looks at it (core computers/agent-terminals.ts). */
+    private val AGENTS_SIZE = 100 to 30
+    /** The screen of each terminal this phone looks at, and the size it was given from here. */
+    private val screens = mutableMapOf<String, TerminalScreen>()
+    private val sizes = mutableMapOf<String, Pair<Int, Int>>()
+    private fun screenOf(tab: String) = TerminalScreen(clean).also { s -> (sizes[tab] ?: AGENTS_SIZE).let { (cols, rows) -> s.resize(cols, rows) } }
+    private fun shown(tab: String, screen: TerminalScreen, old: TerminalText, o: JsonElement?) {
+        val look = screen.look()
+        val exited = o["exited"].obj()
+        val now = TerminalText(look.text, exited != null || old.ended, exited["code"].long() ?: old.exitCode, old.pipes || o["pipes"].bool() == true, look)
+        terminalText.value = ((terminalText.value - tab).toList().takeLast(31) + (tab to now)).toMap()
+        screens.keys.retainAll(terminalText.value.keys)
     }
     @Synchronized fun terminalEvent(o: JsonElement?) {
         val tab = o["terminalId"].str() ?: return
-        val old = terminalText.value[tab] ?: TerminalText()
-        val got = terminalData(o)
-        val current = got.copy(data = (old.data + got.data).takeLast(128000), pipes = old.pipes || got.pipes)
-        terminalText.value = ((terminalText.value - tab).toList().takeLast(31) + (tab to current)).toMap()
+        val screen = screens.getOrPut(tab) { screenOf(tab) }
+        screen.write(o["data"].str().orEmpty())
+        shown(tab, screen, terminalText.value[tab] ?: TerminalText(), o)
     }
+    /** Nothing of a terminal stays when the link ends: it is joined again. */
+    @Synchronized fun forgetTerminals() { screens.clear(); terminalText.value = emptyMap() }
     override suspend fun openTerminal(id: String, computer: String, cols: Int, rows: Int) =
-        requireNotNull(call("terminal.open", p("session" to id, "computer" to computer, "cols" to cols, "rows" to rows))["terminalId"].str())
+        requireNotNull(change("terminal.open", p("session" to id, "computer" to computer, "cols" to cols, "rows" to rows))["terminalId"].str()).also { sized(it, cols, rows) }
+    /** Only a terminal opened from here takes this phone's size. */
+    @Synchronized private fun sized(tab: String, cols: Int, rows: Int) { sizes[tab] = cols to rows; screens[tab]?.resize(cols, rows) }
     override suspend fun joinTerminal(id: String, tab: String) {
-        val kept = terminalData(call("terminal.join", p("session" to id, "terminalId" to tab)))
-        synchronized(this) { terminalText.value = ((terminalText.value - tab).toList().takeLast(31) + (tab to kept)).toMap() }
+        val kept = call("terminal.join", p("session" to id, "terminalId" to tab))
+        synchronized(this) {
+            val screen = screenOf(tab).also { screens[tab] = it }
+            screen.write(kept["data"].str().orEmpty())
+            shown(tab, screen, TerminalText(), kept)
+        }
     }
     override suspend fun pauseTerminal(id: String, tab: String) {
         call("terminal.join", p("session" to id, "terminalId" to tab, "watch" to false))
     }
-    override suspend fun runLine(id: String, line: TerminalLine) = requireNotNull(call("terminal.runLine",
+    override suspend fun runLine(id: String, line: TerminalLine) = requireNotNull(change("terminal.runLine",
         p("session" to id, "seq" to line.seq, "at" to line.at, "line" to line.text))["terminalId"].str())
     override suspend fun writeTerminal(id: String, tab: String, text: String, paste: Boolean) {
         check(call("terminal.write", p("session" to id, "terminalId" to tab, "data" to text, "paste" to paste))["ok"].bool() == true)
     }
     override suspend fun resizeTerminal(id: String, tab: String, cols: Int, rows: Int) {
         check(call("terminal.resize", p("session" to id, "terminalId" to tab, "cols" to cols, "rows" to rows))["ok"].bool() == true)
+        if (synchronized(this) { tab in sizes }) sized(tab, cols, rows)
     }
     override suspend fun closeTerminal(id: String, tab: String) {
-        check(call("terminal.close", p("session" to id, "terminalId" to tab))["ok"].bool() == true)
-        synchronized(this) { terminalText.value = terminalText.value - tab }
+        check(change("terminal.close", p("session" to id, "terminalId" to tab))["ok"].bool() == true)
+        synchronized(this) { terminalText.value = terminalText.value - tab; screens.remove(tab); sizes.remove(tab) }
     }
     override suspend fun previews(id: String, callId: String, after: Long) =
         call("session.toolPreview", p("id" to id, "call" to callId, "after" to after))["items"].arr().take(8).mapNotNull { image ->
@@ -431,8 +491,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     override suspend fun plugin(id: String): PluginInfo {
         val item = requireNotNull(call("plugin.get", p("id" to id))["plugin"].obj())
         return PluginInfo(clean(item["version"].str().orEmpty()), clean(Decode.text(item["description"]).orEmpty()),
-            item["scope"].str().orEmpty(), item["pinned"].bool() == true, item["capabilities"].arr().mapNotNull { it.str()?.let(clean) },
-            item["computers"].obj().orEmpty().mapValues { (_, v) -> v.arr().mapNotNull { it.str() } })
+            item["scope"].str().orEmpty(), item["pinned"].bool() == true, listOf("capabilities", "networkHosts", "helperPermissions").flatMap { item[it].arr() }.mapNotNull { it.str()?.let(clean) },
+            item["computers"].obj().orEmpty().mapValues { (_, v) -> v.arr().mapNotNull { it.str() } }, item["place"].str())
     }
     private fun pluginResult(o: JsonElement?) = when {
         o["card"].str() != null || o["more"].arr().any { it["card"].str() != null } -> PluginResult.Card
@@ -445,9 +505,9 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun addIndex(url: String): PluginResult {
         check("indexApproval" in controls.value.features && validIndexAddress(url))
-        return pluginResult(call("plugin.index.add", p("url" to url)))
+        return pluginResult(change("plugin.index.add", p("url" to url)))
     }
-    override suspend fun removeIndex(url: String) = pluginResult(call("plugin.index.remove", p("url" to url, "card" to true)))
+    override suspend fun removeIndex(url: String) = pluginResult(change("plugin.index.remove", p("url" to url, "card" to true)))
     override suspend fun install(source: PluginSourceChoice): PluginResult {
         val from = when (source) {
             is PluginSourceChoice.Indexed -> p("from" to "index", "id" to source.id, "index" to source.index)
@@ -455,33 +515,40 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             is PluginSourceChoice.BuiltIn -> p("from" to "part", "id" to source.id)
             is PluginSourceChoice.Connector -> p("from" to "wrap", "kind" to "mcp-url", "value" to source.address)
         }
-        return pluginResult(call("plugin.install", p("source" to from)))
+        return pluginResult(change("plugin.install", p("source" to from)))
     }
-    override suspend fun upgrades() = call("plugin.update", p("list" to true))["offered"].arr().mapNotNull {
-        PluginUpgrade(it["id"].str() ?: return@mapNotNull null, clean(it["to"].str().orEmpty()), clean(it["why"].str().orEmpty()))
+    override suspend fun upgrades(): List<PluginUpgrade> {
+        val result = call("plugin.update", p("list" to true))
+        fun rows(key: String) = result[key].arr().mapNotNull {
+            PluginUpgrade(it["id"].str() ?: return@mapNotNull null, clean(it["to"].str().orEmpty()), clean(it["why"].str().orEmpty()), failed = key == "failed")
+        }
+        return rows("offered") + rows("failed")
     }
     override suspend fun updatePlugin(id: String): PluginResult {
-        val result = call("plugin.update", p("id" to id, "card" to true))
-        return when {
-            result["updated"].arr().isNotEmpty() -> PluginResult.Applied
-            result["offered"].arr().any { it["why"].str()?.contains("card") == true } -> PluginResult.Card
-            else -> PluginResult.Waiting
-        }
+        val result = change("plugin.update", p("id" to id, "card" to true))
+        if (result["updated"].arr().any { it["id"].str() == id }) return PluginResult.Applied
+        val failed = result["failed"].arr().firstOrNull { it["id"].str() == id }
+        val offer = result["offered"].arr().firstOrNull { it["id"].str() == id }
+        val why = (failed ?: offer)["why"].str()
+        if (failed == null && why?.endsWith("waiting for your yes on its card") == true) return PluginResult.Card
+        if (!why.isNullOrBlank()) throw EnvironmentRefused(clean(why))
+        return PluginResult.Waiting
     }
-    override suspend fun pinPlugin(id: String, pinned: Boolean) = pluginResult(call("plugin.pin", p("id" to id, "pinned" to pinned)))
-    override suspend fun pluginScope(id: String, scope: String?) = pluginResult(call("plugin.setScope", p("id" to id, "scope" to JsonPrimitive(scope))))
-    override suspend fun pluginComputers(id: String, target: String, computers: List<String>) = pluginResult(call("plugin.setComputers",
+    override suspend fun pinPlugin(id: String, pinned: Boolean) = pluginResult(change("plugin.pin", p("id" to id, "pinned" to pinned)))
+    override suspend fun pluginScope(id: String, scope: String?) = pluginResult(change("plugin.setScope", p("id" to id, "scope" to JsonPrimitive(scope))))
+    override suspend fun pluginPlace(id: String, place: String) = pluginResult(change("plugin.setPlace", p("id" to id, "place" to place)))
+    override suspend fun pluginComputers(id: String, target: String, computers: List<String>) = pluginResult(change("plugin.setComputers",
         p("id" to id, "target" to target, "computers" to JsonArray(computers.map { JsonPrimitive(it) }))))
     override suspend fun optOut(id: String, computer: String, out: Boolean) =
-        pluginResult(call("plugin.setOptedOut", p("id" to id, "computer" to computer, "out" to out)))
+        pluginResult(change("plugin.setOptedOut", p("id" to id, "computer" to computer, "out" to out)))
     override suspend fun signOut(id: String, index: Int) =
-        pluginResult(call("plugin.auth.signOut", p("id" to id, "index" to index, "card" to true)))
+        pluginResult(change("plugin.auth.signOut", p("id" to id, "index" to index, "card" to true)))
     override suspend fun connectorSignIn(id: String, plugin: String) {
-        check(call("session.connectorSignIn", p("id" to id, "plugin" to plugin))["ok"].bool() == true)
+        check(change("session.connectorSignIn", p("id" to id, "plugin" to plugin))["ok"].bool() == true)
     }
     override suspend fun resend(id: String): Long {
         check(controls.value.features.isNotEmpty())
-        return requireNotNull(call("session.resend", p("session" to id))["seq"].long())
+        return requireNotNull(change("session.resend", p("session" to id))["seq"].long())
     }
     override suspend fun findFiles(id: String, query: String, mode: FileSearchMode, cursor: String?): FileSearchPage {
         check("fileSearch" in controls.value.features)
@@ -496,7 +563,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun createFile(name: String, kind: NewLibraryFile): CreatedFile {
         check("libraryCreate" in controls.value.features)
-        val o = call("library.create", p("name" to name, "extension" to kind.extension))
+        val o = change("library.create", p("name" to name, "extension" to kind.extension))
         return CreatedFile(requireNotNull(o["id"].str()), clean(requireNotNull(o["name"].str())))
     }
     private fun folder(o: JsonElement?): CodeFolder? {
@@ -520,7 +587,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         }, o["more"].bool() == true)
     }
     override suspend fun cloneRepo(computer: String, repo: String) =
-        requireNotNull(call("agent.clone", p("computer" to computer, "repo" to repo))["clone"].str())
+        requireNotNull(change("agent.clone", p("computer" to computer, "repo" to repo))["clone"].str())
     override suspend fun cloneStatus(computer: String, clone: String): CloneStatus {
         val o = call("agent.cloneStatus", p("computer" to computer, "clone" to clone))
         return when (o["state"].str()) {
@@ -532,7 +599,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         }
     }
     override suspend fun stopClone(computer: String, clone: String) {
-        check(call("agent.cloneStop", p("computer" to computer, "clone" to clone))["ok"].bool() == true)
+        check(change("agent.cloneStop", p("computer" to computer, "clone" to clone))["ok"].bool() == true)
     }
     suspend fun startWorktree(request: StartRequest): String {
         require(!request.chat)
@@ -678,14 +745,15 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         }.toMap(), o["making"].arr().mapNotNull { it.str() })
     }
     suspend fun stopTask(id: String, task: String?): Int =
-        requireNotNull(call("session.stopTask", p("id" to id, "task" to task))["stopped"].long()).toInt()
-    suspend fun clearTasks(id: String) { call("session.clearTasks", p("id" to id)) }
+        requireNotNull(change("session.stopTask", p("id" to id, "task" to task))["stopped"].long()).toInt()
+    suspend fun clearTasks(id: String) { change("session.clearTasks", p("id" to id)) }
+    suspend fun putAway(id: String, card: String) { change("session.putAway", p("id" to id, "card" to card)) }
     suspend fun answerProposal(id: String, proposal: String, start: Boolean): String? =
-        call("session.answerProposal", p("id" to id, "proposal" to proposal, "start" to start))["session"].str()
+        change("session.answerProposal", p("id" to id, "proposal" to proposal, "start" to start))["session"].str()
     suspend fun pins(id: String): List<AnswerPin> = (call("session.pins", p("id" to id))["pins"] as JsonArray).mapNotNull {
         AnswerPin(it["seq"].long() ?: return@mapNotNull null, clean(it["text"].str() ?: return@mapNotNull null))
     }
-    suspend fun pin(id: String, seq: Long, on: Boolean) { call("session.pin", p("id" to id, "seq" to seq, "on" to on)) }
+    suspend fun pin(id: String, seq: Long, on: Boolean) { change("session.pin", p("id" to id, "seq" to seq, "on" to on)) }
     suspend fun outputs(id: String): SessionOutputs {
         val o = call("session.outputs", p("id" to id, "limit" to 100))
         return SessionOutputs((o["items"] as JsonArray).mapNotNull {
@@ -708,6 +776,17 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             result["target"].str(), result["targets"].arr().mapNotNull { it.str() })
     }
 
+    suspend fun saveFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved {
+        // Why it is refused (the folder's own environment may allow no change at its level) is the environment's own sentence.
+        val o = try {
+            call("session.saveFile", p("id" to id, "path" to path, "data" to java.util.Base64.getEncoder().encodeToString(bytes),
+                "was" to was?.let { p("size" to it.size, "modified" to it.modified) }))
+        } catch (e: EngineRpcError) { throw if (e.words.isBlank()) e else EnvironmentRefused(clean(e.words)) }
+        // It may still wait for the person's answer to a card there, and be written after it.
+        catch (_: CoreException.Timeout) { return FileSaved.Unanswered }
+        return if (o["saved"].bool() == true) FileSaved.Yes(FileStamp(requireNotNull(o["size"].long()), requireNotNull(o["modified"].long())))
+            else FileSaved.Not(gone = when (o["why"].str()) { "gone" -> true; "changed" -> false; else -> error("not saved") })
+    }
     suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage {
         val result = call("session.files", p("id" to id, "path" to path, "offset" to offset))
         val entries = (result["entries"] as? JsonArray)?.mapNotNull { item ->
@@ -749,13 +828,6 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         return CodeDirectory(computers, details, edges, linksAvailable = pairs is JsonArray)
     }
 
-    suspend fun looks(session: String): OwnWorkListing {
-        val answer = call("bot.looks", p("id" to session))
-        return OwnWorkListing(answer["looks"].arr().mapNotNull { l ->
-            OwnWorkLook(l["at"].long() ?: return@mapNotNull null, l["outcome"].str() ?: return@mapNotNull null, l["found"].str()?.let(clean), l["said"].str()?.let(clean))
-        }, answer["next"].long())
-    }
-
     suspend fun routines(bot: String): RoutineListing {
         val answer = call("routine.list", p("bot" to bot))
         val listed = answer["routines"] as? JsonArray
@@ -770,7 +842,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 item["triggers"].arr().firstOrNull { it["type"].str() == "schedule" }?.get("summary").str()?.let(clean),
                 item["lately"]["runs"].long()?.toInt(), item["lately"]["brought"].long()?.toInt(),
                 item["once"].bool() == true, RoutineThread.of(item["thread"].str()), item["zone"].str()?.let(clean),
-                item["triggers"].arr().singleOrNull()?.get("type").str(), item["computer"].str()?.let(clean))
+                item["triggers"].arr().singleOrNull()?.get("type").str(), item["computer"].str()?.let(clean),
+                item["made"]["by"].str(), item["made"]["at"].long())
         }, answer["away"].arr().mapNotNull { it.str()?.let(clean) })
     }
 

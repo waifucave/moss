@@ -1,5 +1,6 @@
 import SwiftUI
 import QuartzCore
+import UIKit
 
 /// The part of a scroll view a person can actually see: its visible rect less the bars over it (the navigation bar, the
 /// composer), in the scroll content's coordinates, and only while the surface is presented (settled in its place, the app
@@ -75,6 +76,8 @@ private struct CardViewportReader: ViewModifier {
     @Environment(\.cardsCovered) private var coveredAbove
     @State private var surface = UUID().uuidString
     @State private var visible: CGRect = .zero
+    /// The layout told last: a place that was put away and comes back as it was hears no change of it, and tells it again itself.
+    @State private var told: CardsModel.SurfaceLayout?
     /// A drag or its deceleration is in progress: the person is moving it, and looking.
     @State private var userScrolling = false
     @State private var framing: Task<Void, Never>?
@@ -96,6 +99,7 @@ private struct CardViewportReader: ViewModifier {
                                                                 width: max(0, v.width - i.leading - i.trailing), height: max(0, v.height - i.top - i.bottom)))
             } action: { _, new in
                 visible = new.visible
+                told = new
                 model.layout(surface, new, userScrolling: userScrolling)
             }
             .onScrollPhaseChange { _, p in
@@ -112,7 +116,10 @@ private struct CardViewportReader: ViewModifier {
                 framing?.cancel()
                 framing = model.frames(for: surface, from: ticket) { await FrameClock.presented() }
             }
-            .onAppear { model.surface(surface, inFront: inFront) }
+            .onAppear {
+                model.surface(surface, inFront: inFront)
+                if let told { model.layout(surface, told, userScrolling: false) }
+            }
             .onDisappear { framing?.cancel(); model.surfaceGone(surface) }
     }
 }
@@ -138,4 +145,22 @@ private struct SeenInViewport: ViewModifier {
         guard !surface.isEmpty, viewport.height > 1, frame.height > 0 else { return }
         if viewport.insetBy(dx: -1, dy: -1).contains(frame) { seen(surface) }
     }
+}
+
+/// Reads by itself, when asked, whether the mark at the end of a card's words stands in what their scroll view shows. Nothing of it is a view's state.
+@MainActor final class CardEye {
+    fileprivate(set) weak var mark: UIView?
+    var seesIt: Bool {
+        guard let mark, mark.window != nil, mark.bounds.height > 0,
+              let scroll = sequence(first: mark.superview, next: { $0?.superview }).lazy.compactMap({ $0 as? UIScrollView }).first else { return false }
+        // What the bars take of a page is no part of it; nothing lies over the words' own scroll view.
+        let at = mark.convert(mark.bounds, to: scroll), shown = scroll.bounds.inset(by: scroll.adjustedContentInset)
+        return shown.height > 1 && at.minY >= shown.minY - 1 && at.maxY <= shown.maxY + 1
+    }
+}
+final class CardEyeView: UIView {}
+struct CardEyeMark: UIViewRepresentable {
+    let eye: CardEye
+    func makeUIView(context: Context) -> UIView { let v = CardEyeView(); v.isUserInteractionEnabled = false; eye.mark = v; return v }
+    func updateUIView(_ v: UIView, context: Context) { eye.mark = v }
 }

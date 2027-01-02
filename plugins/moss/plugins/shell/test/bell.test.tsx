@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Bell, waitedWords } from "../client/Bell";
+import { Bell, waitedWords, waitingPlace } from "../client/Bell";
 
 afterEach(cleanup);
 const now = Date.now();
@@ -12,6 +12,18 @@ const mount = (o: Partial<Parameters<typeof Bell>[0]> = {}) => { const onGo = mo
 const rows = () => [...document.querySelectorAll(".cl-bell__row")].map((e) => [...e.children].map((c) => c.textContent));
 
 describe("the bell while a card waits", () => {
+  test("a plugin the person added has its row, and a press asks it in Settings; a session's leads to the session", () => {
+    const { onGo } = mount({ waiting: [{ id: "card:card_1", open: "card:card_1", title: "Turn on a plugin?", since: now - 60_000 }, ...ROWS] });
+    fireEvent.click(screen.getByRole("button", { name: "Needs you (3)" }));
+    fireEvent.click(screen.getByText("Turn on a plugin?"));
+    expect(onGo.mock.calls).toEqual([["card:card_1"]]);
+    const cards = [{ id: "card_1", kind: "plugin-ok" }, { id: "card_2", kind: "change", subject: "device-add" }, { id: "card_3", kind: "change", subject: "computer-level" }];
+    expect(["card:card_1", "card:card_2", "card:card_3", "s_1"].map((o) => waitingPlace(o, cards))).toEqual([
+      { route: "settings", params: { section: "plugins", card: "card_1" } }, { route: "settings", params: { section: "devices", card: "card_2" } },
+      { route: "settings", params: { card: "card_3" } }, { route: "agent", params: { session: "s_1" } },
+    ]);
+  });
+
   test("its list holds the sessions that wait; a press goes to one, a side chat's to the side chat, and closes it", () => {
     const { onGo } = mount();
     const bell = screen.getByRole("button", { name: "Needs you (2)" });
@@ -33,6 +45,15 @@ describe("the bell while a card waits", () => {
       expect(rows()).toEqual([]);
     }
     frame.remove();
+  });
+
+  test("open when its last request is answered elsewhere, the next request doesn't bring the list up by itself", () => {
+    const { rerender, onGo } = mount();
+    fireEvent.click(screen.getByRole("button", { name: "Needs you (2)" }));
+    rerender(<Bell waiting={[]} notices={false} overSidebar onGo={onGo} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    rerender(<Bell waiting={ROWS} notices={false} overSidebar onGo={onGo} />);
+    expect([screen.getByRole("button", { name: "Needs you (2)" }).getAttribute("aria-expanded"), rows()]).toEqual(["false", []]);
   });
 
   test("with the sidebar hidden a press goes to the one that waited longest, not the one in front", () => {

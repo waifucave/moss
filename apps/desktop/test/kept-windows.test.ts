@@ -83,6 +83,18 @@ describe("what the windows had open", () => {
     expect(readFileSync(file, "utf8")).not.toMatch(/one|two/);
   });
 
+  test("a receipt clears the shared draft only with matching words and file identities", () => {
+    const file = at(), a = open(file);
+    const first = a.placed(join(dir, "first.csv"))!, second = a.placed(join(dir, "second.csv"))!;
+    a.keepBox("s1", "draft", [second]);
+    a.sentBox("s1", "draft", [first]);
+    a.sentBox("s1", "other", [second]);
+    expect(a.here(MAIN).boxes.s1?.fileIds).toEqual([second]);
+    a.sentBox("s1", "draft", [second]);
+    expect(a.here(MAIN).boxes.s1).toBeUndefined();
+    expect(open(file).here(MAIN).boxes.s1).toBeUndefined();
+  });
+
   test("an emptied box is gone from the file at once, not with the next late write", () => {
     const file = at(), a = open(file);
     a.keepBox(NEW_BOX, "A present for Sam", []);
@@ -113,7 +125,7 @@ describe("what the windows had open", () => {
     a.flush();
     rmSync(gone);
     const b = open(file);
-    expect(b.here(MAIN).boxes["s1"]).toEqual({ words: "", files: 2 });
+    expect(b.here(MAIN).boxes["s1"]).toEqual({ words: "", files: 2, fileIds: [b.placed(notes)!, b.placed(gone)!] });
     expect(b.files("s1").map((f) => [f.file.name, new TextDecoder().decode(f.file.data)])).toEqual([["notes.csv", "a,b"]]);
     expect(b.files("s2")).toEqual([]);
   });

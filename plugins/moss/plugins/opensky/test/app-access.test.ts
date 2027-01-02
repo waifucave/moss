@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RUNTIME_DIR } from "../scripts/fetch-runtime";
+import { QUESTION_REQUEST, QUESTIONS_META, QuestionAsked } from "../../../../../packages/core/src/approvals/system-question";
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess } from "../../../../../packages/core/src/approvals/app-access";
 import { ASIDE_TAKES } from "../../../../../packages/core/src/approvals/screen-use";
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice, type ScreenAccess } from "../../../../../packages/core/src/approvals/browser-choice";
@@ -161,10 +162,21 @@ describe("OpenSky's question, through MOSS", () => {
     expect(none.broker.cards()).toHaveLength(0);
   });
 
+  row("what OpenSky says of a question of macOS is what MOSS reads, and OpenSky takes both of MOSS's answers", async () => {
+    const access = await import(join(RUNTIME_DIR, "src", "access.mjs")) as Record<string, any>;
+    expect([access.QUESTION_REQUEST, access.QUESTIONS_META]).toEqual([QUESTION_REQUEST, QUESTIONS_META]);
+    expect(access.hostTakes({ experimental: { [ACCESS_META]: { version: ACCESS_VERSION, question: true } } })).toMatchObject({ question: true });
+    const question = { id: 33, pid: 41, program: "com.apple.coreservices.uiagent", words: "“claude” is an app downloaded from the Internet.", buttons: ["Cancel", "Open"] };
+    const sent = access.accessElicitation(access.accessRequest({ kind: "question", id: "system-question", name: "a question of the system", system: "mac", action: "answer_question", session: "b_alpha", question, wants: "Open", why: "I need it." }))._meta[ACCESS_META];
+    expect(QuestionAsked.parse(sent)).toMatchObject({ session: "b_alpha", question, wants: "Open", why: "I need it." });
+    expect(access.questionAnswer({ result: { action: "accept", content: { press: true } } })).toMatchObject({ press: true });
+    expect(access.questionAnswer({ result: { action: "accept", content: { say: "The person has a card." } } })).toMatchObject({ say: "The person has a card." });
+  });
+
   row("what OpenSky says of a browser that can't be used, and of a person at it, is what MOSS reads", async () => {
     const { ACCESS_META: theirs, FREE_NOTICE, accessElicitation, accessRequest, hostTakes } = await import(join(RUNTIME_DIR, "src", "access.mjs")) as Record<string, any>;
     expect(theirs).toBe(ACCESS_META);
-    expect(hostTakes({ experimental: { [ACCESS_META]: { version: ACCESS_VERSION, ...BROWSER_CHOICE_TAKES, ...ASIDE_TAKES, ...LOOK_TAKES } } })).toEqual({ blocked: true, busy: true, aside: true, stopped: true, look: true, connect: false });
+    expect(hostTakes({ experimental: { [ACCESS_META]: { version: ACCESS_VERSION, ...BROWSER_CHOICE_TAKES, ...ASIDE_TAKES, ...LOOK_TAKES } } })).toEqual({ blocked: true, busy: true, aside: true, stopped: true, look: true, connect: false, question: false });
     const about = { id: "com.google.Chrome", name: "Google Chrome", system: "mac", action: "", session: "b_alpha" };
     const sent = (o: object) => accessElicitation(accessRequest({ ...about, ...o }))._meta[ACCESS_META];
     for (const why of ["refused", "permissions", "reopen", "unavailable"]) expect(BlockedQuestion.parse(sent({ kind: "blocked", why }))).toMatchObject({ why, session: "b_alpha", name: "Google Chrome" });

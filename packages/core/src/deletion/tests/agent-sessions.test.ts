@@ -2,8 +2,8 @@
 // every agent session it ever had, its side chats' and its agents' too, a chat's with its versions, a bot's. Another conversation's stay,
 // also where one was copied from the other. What can't be removed is said to be there still.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, join, relative } from "node:path";
 import type { Options } from "@waifucave/clover-agent-sdk";
 import { World, waitFor } from "../../agents/tests/world";
@@ -104,6 +104,18 @@ describe("deleting a conversation takes what the agent runtime keeps of it", () 
     expect(left(w.home)).toEqual([]);
   });
 
+  test("a session resumed over an update: the folder the older MOSS left goes with it too, and another session's in the same project stays", async () => {
+    const w = world();
+    saved(w.home, uuid(1));
+    const temp = runtimeSessionTemp({ cwd: w.home, sessionId: uuid(1), brand: buildCoreBrand(undefined, w.home) })!;
+    const who = `moss-${process.getuid?.() ?? userInfo().username}`;
+    const old = (n: number) => join(realpathSync(process.env.MOSS_TMPDIR!), who, who, "-Users-somebody-project", uuid(n));
+    for (const n of [1, 2]) { mkdirSync(join(old(n), "scratchpad"), { recursive: true }); writeFileSync(join(old(n), "scratchpad", "plan.txt"), "plan"); }
+    await removeSavedSession(w.home, uuid(1));
+    expect([temp, old(1), old(2)].map(existsSync)).toEqual([false, false, true]);
+    expect(left(w.home)).toEqual([]);
+  });
+
   test("a chat goes with its other versions, whichever of them is deleted", async () => {
     for (const first of ["agent_chat", "agent_later"]) {
       const w = world();
@@ -133,6 +145,23 @@ describe("deleting a conversation takes what the agent runtime keeps of it", () 
       await deleteSession(deps, first === "agent_one" ? "agent_copy" : "agent_one");
       expect(left(w.home)).toEqual([]);
     }
+  });
+
+  test("one copied from another whose record can't be read now: the saved sessions both name stay", async () => {
+    const w = world();
+    w.open("agent_one");
+    await w.host.stop("agent_one", "stopped");
+    w.ran("agent_one", uuid(1), uuid(2));
+    const again = new DurableSessionHost({ home: w.home, clock: w.clock, approvals: new FakeApprovalBroker({ clock: w.clock }), warn: () => {}, computer: "Studio" });
+    cleanups.push(() => again.close());
+    again.duplicate("agent_one", "agent_copy", "One (copy)");
+    const log = sessionLogPath(w.home, undefined, "agent_one");
+    renameSync(log, `${log}-aside`);
+    symlinkSync(log, log);
+    await deleteSession({ ...w.deps, host: again }, "agent_copy");
+    expect(left(w.home)).toEqual([uuid(1), uuid(2)]);
+    rmSync(log);
+    renameSync(`${log}-aside`, log);
   });
 
   test("a stop in the middle: the journal holds what only its record named, and the next start removes it", async () => {

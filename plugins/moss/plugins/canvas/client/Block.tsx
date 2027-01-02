@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { fitOpenCard, OPEN_GROW, type OpenRoom, type Rect } from "./layout";
 import type { BackendLook } from "./look";
 import type { Reaction } from "./message";
-import { MossIcon, SessionIdentity, BotFace } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, MossIcon, SessionIdentity, BotFace } from "@waifucave/moss-plugin-sdk/ui";
 import type { Block } from "./model";
 import { S } from "./strings";
 
@@ -108,7 +108,7 @@ export function BlockView(p: BlockViewProps) {
       data-block={b.id}
       {...(p.heard !== undefined && p.heard > 0 ? { "data-heard": p.heard } : {})}
       style={style}
-      onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); close(); } }}
+      onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229 && open) { e.stopPropagation(); close(); } }}
     >
       {b.motion === "running" && !b.needsYou && (
         <span
@@ -206,7 +206,7 @@ function More(p: BlockViewProps) {
             onClick={(e) => {
               if (!byPerson(e) || b.bot === undefined) return;
               setError(undefined);
-              void p.onOpenInMoss(b.bot).catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+              void p.onOpenInMoss(b.bot).catch((err: unknown) => setError(errorWords(err)));
             }}
           >
             {S.openInMoss} <MossIcon name="open" size={12} />
@@ -218,7 +218,7 @@ function More(p: BlockViewProps) {
   }
   return (
     <div className="cv-more">
-      <p className="cv-last">{p.line === undefined ? S.readingLine : p.line === null ? S.noLine : p.line}</p>
+      <p className="cv-last" dir="auto">{p.line === undefined ? S.readingLine : p.line === null ? S.noLine : p.line}</p>
       {b.messageable && b.session !== undefined && <Composer session={b.session} title={b.title} onSend={p.onSend} />}
       <div className="cv-actions">
         <button type="button" className="cv-button" onClick={() => b.session !== undefined && p.onOpenTab(b.session)}>
@@ -229,11 +229,15 @@ function More(p: BlockViewProps) {
   );
 }
 
+/** A reply typed in a block and not sent, by session: closing the block (a press elsewhere, Escape) doesn't lose it. */
+const unsent = new Map<string, string>();
+
 /** The block's composer: the person's own words to this session, sent from inside their own key press or click
  *  (`useUserSend`, through `onSend`), one send per press: a held Enter's repeats, a press while one is on its way and an
  *  event the page makes itself send nothing. */
 export function Composer({ session, title, onSend }: { session: string; title: string; onSend(session: string, text: string): Promise<void> }) {
-  const [text, setText] = useState("");
+  const [text, setWords] = useState(() => unsent.get(session) ?? "");
+  const setText = (words: string) => { if (words === "") unsent.delete(session); else unsent.set(session, words); setWords(words); };
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const busy = useRef(false);
@@ -248,9 +252,9 @@ export function Composer({ session, title, onSend }: { session: string; title: s
     setError(undefined);
     // Called here, inside the press: the app counts it as the person's only then.
     void onSend(session, words).then(
-      // What the person typed while it was on its way stays: only the words sent are cleared.
-      () => setText((now) => (now.trim() === words ? "" : now)),
-      (err: unknown) => setError(err instanceof Error ? err.message : String(err)),
+      // What the person typed while it was on its way stays: only the words sent are cleared, in a block closed meanwhile too.
+      () => { if (unsent.get(session)?.trim() === words) unsent.delete(session); setWords((now) => (now.trim() === words ? "" : now)); },
+      (err: unknown) => setError(errorWords(err)),
     ).finally(() => {
       busy.current = false;
       setSending(false);

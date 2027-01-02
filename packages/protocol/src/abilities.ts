@@ -10,11 +10,11 @@ export const PHONE_LACKS = {
   disk: { why: "It takes a file by its place on the disk of the environment it is pressed at. A phone sends the bytes (session.stageFile).", calls: "session.putFile" },
   picture: { why: "It moves a view in a window of that environment's own app. A phone watches and takes over the same page or screen as a live picture (browser.stream, screen.watch).", calls: "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp" },
   page: { why: "It is read by the engine itself, for a connector or a session kept on another environment; no window or phone calls it.", calls: "mcpApp.read" },
-  key: { why: "It shows a key, once, to paste at that computer. No key is ever sent to a phone.", calls: "routine.webhookKey" },
-  forGood: { why: "A bot can only be deleted at a computer, on the card that says what goes.", calls: "bot.delete" },
-  program: { why: "It is what a plugin wrote for whoever mends it, read at a computer.", calls: "plugin.logs" },
+  key: { why: "It shows a key, once, to paste at that environment. No key is ever sent to a phone.", calls: "routine.webhookKey" },
+  forGood: { why: "A bot can only be deleted on an environment, on the card that says what goes.", calls: "bot.delete" },
+  program: { why: "It is what a plugin wrote for whoever mends it, read on an environment.", calls: "plugin.logs" },
   /** Nothing about a phone stands against these. This list only gets shorter. */
-  later: { why: "The phones have no page for it yet.", calls: "bot.edit bot.remove bot.restore bot.pluginSettings bot.setUserLayer bot.archived bot.home bot.file bot.move.status signins.renewHere models.setDefault main.handOver" },
+  later: { why: "The phones have no page for it yet.", calls: "bot.edit bot.pluginSettings bot.setUserLayer bot.home bot.file bot.move.status signins.renewHere models.setDefault main.handOver" },
 } as const;
 export type PhoneLack = keyof typeof PHONE_LACKS;
 

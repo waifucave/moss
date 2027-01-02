@@ -161,6 +161,13 @@
         "confidence": "inferred",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -299,6 +306,13 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it; a host may cap differently): https://developers.openai.com/api/docs/models/gpt-5.6-sol (read 2026-09-27): \"128,000 max output tokens\" — OpenAI's own model page; Codex serves the same underlying model",
         "confidence": "inferred",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
       },
       "promptCache": {
         "value": {
@@ -439,6 +453,13 @@
         "confidence": "inferred",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -555,6 +576,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row.",
           "confidence": "declared",
           "observedAt": "2026-09-06T00:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -579,6 +609,13 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it; a host may cap differently): https://developers.openai.com/api/docs/models/gpt-6-astra (read 2026-09-27): \"128,000 max output tokens\" — OpenAI's own model page; Codex serves the same underlying model",
         "confidence": "inferred",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
       },
       "promptCache": {
         "value": {
@@ -697,6 +734,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row. 0.0.108: a faster mode of the base row runs the SAME model id on the wire, so the two rows share this domain (the base's key and the variant's).",
           "confidence": "declared",
           "observedAt": "2026-09-06T00:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -737,6 +783,13 @@
       },
       "canonicalModelId": "gpt-6-astra",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -852,6 +905,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row. 0.0.108: a faster mode of the base row runs the SAME model id on the wire, so the two rows share this domain (the base's key and the variant's).",
           "confidence": "declared",
           "observedAt": "2026-09-06T00:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -892,6 +954,13 @@
       },
       "canonicalModelId": "gpt-6-astra",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1030,6 +1099,13 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it; a host may cap differently): https://developers.openai.com/api/docs/models/gpt-6-luna (read 2026-09-27): \"128,000 max output tokens\" — OpenAI's own model page; Codex serves the same underlying model",
         "confidence": "inferred",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
       },
       "promptCache": {
         "value": {
@@ -1188,6 +1264,13 @@
       },
       "canonicalModelId": "gpt-6-luna",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1326,6 +1409,13 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it; a host may cap differently): https://developers.openai.com/api/docs/models/gpt-6-sol (read 2026-09-27): \"128,000 max output tokens\" — OpenAI's own model page; Codex serves the same underlying model",
         "confidence": "inferred",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
       },
       "promptCache": {
         "value": {
@@ -1484,6 +1574,13 @@
       },
       "canonicalModelId": "gpt-6-sol",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1598,6 +1695,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row.",
           "confidence": "declared",
           "observedAt": "2026-09-06T00:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -1629,6 +1735,13 @@
         "sourceRef": "codex-rs models-manager/models.json (openai/codex a6baf88, 2026-10-07): gpt-6.1-sol supports_parallel_tool_calls=true (true on every bundled model) — the vendor's own client sends parallel tool calls to this backend.",
         "confidence": "declared",
         "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
       },
       "promptCache": {
         "value": {
@@ -1747,6 +1860,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row. 0.0.108: a faster mode of the base row runs the SAME model id on the wire, so the two rows share this domain (the base's key and the variant's).",
           "confidence": "declared",
           "observedAt": "2026-09-06T00:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -1794,6 +1916,13 @@
       },
       "canonicalModelId": "gpt-6.1-sol",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1909,6 +2038,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row. 0.0.108: a faster mode of the base row runs the SAME model id on the wire, so the two rows share this domain (the base's key and the variant's).",
           "confidence": "declared",
           "observedAt": "2026-09-06T00:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -1956,6 +2094,13 @@
       },
       "canonicalModelId": "gpt-6.1-sol",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2077,6 +2222,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row.",
           "confidence": "declared",
           "observedAt": "2026-10-29T12:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -2101,6 +2255,13 @@
         "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json (openai/codex 126a0ee, 2026-10-26, \"Add GPT-6.1 Terra to model catalogs\"; read 2026-10-29): gpt-6.1-terra supports_parallel_tool_calls=true — the vendor's own client sends parallel tool calls to this backend.",
         "confidence": "declared",
         "observedAt": "2026-10-29T12:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
       },
       "promptCache": {
         "value": {
@@ -2226,6 +2387,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row. 0.0.108: a faster mode of the base row runs the SAME model id on the wire, so the two rows share this domain (the base's key and the variant's).",
           "confidence": "declared",
           "observedAt": "2026-10-29T12:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -2266,6 +2436,13 @@
       },
       "canonicalModelId": "gpt-6.1-terra",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2380,6 +2557,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row.",
           "confidence": "declared",
           "observedAt": "2026-11-18T12:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -2404,6 +2590,13 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it): https://developers.openai.com/api/docs/models/gpt-6.2-astra (read 2026-11-18): maximum output tokens 128,000.",
         "confidence": "inferred",
         "observedAt": "2026-11-18T12:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
       },
       "promptCache": {
         "value": {
@@ -2522,6 +2715,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row. 0.0.108: a faster mode of the base row runs the SAME model id on the wire, so the two rows share this domain (the base's key and the variant's).",
           "confidence": "declared",
           "observedAt": "2026-11-18T12:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -2562,6 +2764,13 @@
       },
       "canonicalModelId": "gpt-6.2-astra",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2677,6 +2886,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row. 0.0.108: a faster mode of the base row runs the SAME model id on the wire, so the two rows share this domain (the base's key and the variant's).",
           "confidence": "declared",
           "observedAt": "2026-11-18T12:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -2717,6 +2935,13 @@
       },
       "canonicalModelId": "gpt-6.2-astra",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2831,6 +3056,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row.",
           "confidence": "declared",
           "observedAt": "2026-11-18T12:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -2855,6 +3089,13 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it): https://developers.openai.com/api/docs/models/gpt-6.2-sol (read 2026-11-18): maximum output tokens 128,000.",
         "confidence": "inferred",
         "observedAt": "2026-11-18T12:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
       },
       "promptCache": {
         "value": {
@@ -2973,6 +3214,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row. 0.0.108: a faster mode of the base row runs the SAME model id on the wire, so the two rows share this domain (the base's key and the variant's).",
           "confidence": "declared",
           "observedAt": "2026-11-18T12:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -3013,6 +3263,13 @@
       },
       "canonicalModelId": "gpt-6.2-sol",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -3128,6 +3385,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row. 0.0.108: a faster mode of the base row runs the SAME model id on the wire, so the two rows share this domain (the base's key and the variant's).",
           "confidence": "declared",
           "observedAt": "2026-11-18T12:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -3168,6 +3434,13 @@
       },
       "canonicalModelId": "gpt-6.2-sol",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -3282,6 +3555,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row.",
           "confidence": "declared",
           "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -3306,6 +3588,13 @@
         "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it): https://developers.openai.com/api/docs/models/gpt-6.3-astra (read 2026-12-23): 128,000 max output tokens.",
         "confidence": "inferred",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
       },
       "promptCache": {
         "value": {
@@ -3424,6 +3713,15 @@
           "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. §2.5 for the narrowness: two endpoints can both use `/v1/responses` while issuing UNRELATED encrypted payloads, so this backend shares NO domain with `openai/*` despite the shared HTTP shape. WS-13 §8.2: \"OpenAI-compatible\" is never the capability test, so this key shares NO domain with any other row. A faster mode of the base row runs the SAME model id on the wire, so the two rows share this domain.",
           "confidence": "declared",
           "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z",
+          "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json — supports_reasoning_effort_updates is true on this wire model. ReasoningEffortOverride defaults on in features/src/lib.rs. See https://github.com/openai/codex/blob/main/codex-rs/core/tests/suite/reasoning_effort_override.rs for tail placement."
         }
       },
       "unsupportedParameters": [],
@@ -3464,6 +3762,13 @@
       },
       "canonicalModelId": "gpt-6.3-astra",
       "modelFamily": "gpt",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://github.com/openai/codex/blob/main/codex-rs/protocol/src/models.rs — Codex records developer-role input messages in history. See also https://github.com/openai/codex/blob/main/codex-rs/core/src/session/mod.rs."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",

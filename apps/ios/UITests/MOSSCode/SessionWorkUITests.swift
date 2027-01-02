@@ -60,6 +60,34 @@ final class SessionWorkUITests: XCTestCase {
         }
     }
 
+    /// Several panels are open at once: a press goes from one to the other, and each is as it was left.
+    func testSeveralPanelsStandSideBySide() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-open", "c3", "-scenario", "work", "-panels", "files,overview,plugin", "-stillMotion"]
+        app.launch()
+        let board = app.buttons["Task board"].firstMatch, files = app.buttons["Files"].firstMatch
+        XCTAssertTrue(board.wait(for: \.isHittable, toEqual: true, timeout: 40))
+        XCTAssertTrue(app.navigationBars["Task board"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["tab-picture"].firstMatch.waitForExistence(timeout: 20))
+        files.tap()
+        XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 10))
+        // A folder that was opened is still open after another panel was looked at.
+        let folder = app.collectionViews.buttons.matching(NSPredicate(format: "label == 'Sources'")).firstMatch
+        XCTAssertTrue(folder.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        folder.tap()
+        XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 10))
+        board.tap()
+        XCTAssertTrue(app.navigationBars["Task board"].waitForExistence(timeout: 10))
+        files.tap()
+        XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 10))
+        // Its menu closes it; the one beside it comes.
+        files.press(forDuration: 1)
+        app.buttons["Close tab"].firstMatch.tap()
+        XCTAssertTrue(files.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Done"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    }
+
     func testChooseWorktree() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
@@ -298,6 +326,9 @@ extension XCTestCase {
             }
             try workShot("agents-step", look: suffix)
             app.buttons["session-more"].firstMatch.tap()
+            let further = app.buttons["More"].firstMatch
+            XCTAssertTrue(further.waitForExistence(timeout: 10))
+            further.tap()
             let overview = app.buttons["Overview"].firstMatch
             XCTAssertTrue(overview.waitForExistence(timeout: 10))
             overview.tap()
@@ -345,12 +376,14 @@ extension XCTestCase {
             XCTAssertTrue(output.label.contains("12 passed"))
             app.buttons["Done"].firstMatch.tap()
             app.buttons["session-more"].tap()
+            app.buttons["More"].firstMatch.tap()
             app.buttons["Background tasks"].firstMatch.tap()
             try shot("tasks", app.buttons["Clear finished"].firstMatch)
             app.buttons["Clear finished"].firstMatch.tap()
             XCTAssertTrue(app.buttons["Clear finished"].firstMatch.waitForNonExistence(timeout: 10))
             app.buttons["Done"].firstMatch.tap()
             app.buttons["session-more"].tap()
+            app.buttons["More"].firstMatch.tap()
             app.buttons["Overview"].firstMatch.tap()
             try shot("overview", app.buttons["Reorder"].firstMatch)
         }

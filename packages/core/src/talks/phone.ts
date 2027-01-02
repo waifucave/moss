@@ -1,4 +1,4 @@
-// A phone owns the microphone and speaker. Only the environment's built-in voice plugin
+// A phone owns the microphone and speaker. Only the environment's active voice provider
 // can use these two streams. A phone is never given a stream id, a plugin id or a send-as-user call.
 import { TALK_METHODS as M, type OpenTalk } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
@@ -151,7 +151,7 @@ class PhoneTalk {
   }
 }
 
-export function phoneTalkMethods(talks: Talks, streams: () => StreamHub | undefined, candidates: () => readonly string[]): Record<string, MossHandler> {
+export function phoneTalkMethods(talks: Talks, streams: () => StreamHub | undefined, candidates: () => readonly string[], fallback?: (preferred: string, actual: string) => void): Record<string, MossHandler> {
   const owners = new WeakMap<MossConn, PhoneTalk>();
   const check = (conn: MossConn): string => {
     if (conn.role !== "remote" || !isPhoneCaller(conn.caller) || !conn.caller.device) throw over();
@@ -163,12 +163,13 @@ export function phoneTalkMethods(talks: Talks, streams: () => StreamHub | undefi
     if (current?.talk.id !== id) throw over();
     return current;
   };
-  // Discover the authorised talk provider from its registered microphone endpoint.
-  // Never pick an arbitrary third-party listener or silently choose between two providers.
-  const available = (hub?: StreamHub): string | undefined => {
+  // Settings orders the declared providers, with the bundled one first by default.
+  let lastFallback: string | undefined;
+  const available = (hub?: StreamHub) => {
     if (!hub || !talks.on) return undefined;
-    const matches = candidates().filter((pluginId) => talks.mayUse(pluginId) && hub.accepts({ pluginId, side: "ui" }, MIC));
-    return matches.length === 1 ? matches[0] : undefined;
+    const providers = candidates();
+    const plugin = providers.find(pluginId => talks.mayUse(pluginId) && hub.accepts({ pluginId, side: "ui" }, MIC));
+    return plugin ? { plugin, preferred: providers[0]! } : undefined;
   };
   return {
     [M.phoneReady.name]: (c, raw) => handler(M.phoneReady, () => {
@@ -176,12 +177,18 @@ export function phoneTalkMethods(talks: Talks, streams: () => StreamHub | undefi
       return { on: talks.on, available: available(streams()) !== undefined };
     })(raw, { caller: c.caller }),
     [M.phoneOpen.name]: (c, raw) => handler(M.phoneOpen, ({ session }) => {
-      const device = check(c), hub = streams(), plugin = available(hub);
-      if (!hub || !plugin) throw new ContractError("refused", "Voice is unavailable on the linked environment.");
+      const device = check(c), hub = streams(), selected = available(hub);
+      if (!hub || !selected) throw new ContractError("refused", "Voice is unavailable on the linked environment.");
+      const { plugin, preferred } = selected;
       const talk = talks.open({ session, conn: c.connId, device, plugin, window: "phone-" + c.connId, phone: true });
       const current = new PhoneTalk(hub, talks, c, talk);
       try { current.start(); } catch (error) { current.end(); throw error; }
       owners.set(c, current);
+      // Readiness probes never announce a handoff. A successful return to
+      // the selected voice ends the episode, so a later failure is heard.
+      const key = plugin === preferred ? undefined : preferred + "#" + plugin;
+      if (key !== undefined && key !== lastFallback) fallback?.(preferred, plugin);
+      lastFallback = key;
       return { id: talk.id, rate: 24000 as const, until: talk.until };
     })(raw, { caller: c.caller }),
     [M.phoneWrite.name]: (c, raw) => handler(M.phoneWrite, async ({ id, pcm }) => {

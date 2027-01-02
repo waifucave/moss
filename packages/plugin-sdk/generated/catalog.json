@@ -1,6 +1,6 @@
 {
-  "catalog": 1,
-  "pluginApi": "1.0.0",
+  "catalog": 2,
+  "pluginApi": "1.1.0",
   "capabilities": [
     {
       "name": "conversation.read",
@@ -10,8 +10,8 @@
     },
     {
       "name": "conversation.post",
-      "lets": "Leave any bot a note, which only the bot reads, or send any bot a message (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's",
-      "ok": "leaves notes and sends messages to any of your bots",
+      "lets": "Leave any bot or session a note, which only it reads, or send it a message, one from outside too, with who wrote it (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's",
+      "ok": "leaves notes and sends messages to any of your bots and sessions",
       "warns": false
     },
     {
@@ -34,7 +34,7 @@
     },
     {
       "name": "computers.read",
-      "lets": "Read the computer registry: each computer's folders, level and state",
+      "lets": "Read the environment registry: each environment's folders, level and state",
       "ok": "sees your environments, their folders and levels",
       "warns": false
     },
@@ -52,7 +52,7 @@
     },
     {
       "name": "devices.manage",
-      "lets": "On the user's own press in its frame: show a pairing code or enter one, see the step and the other device's name of any pairing on this computer, and ask to remove a device; adding a device or removing one is a sealed card the user answers, which the part cannot answer and, for an add, cannot even confirm",
+      "lets": "On the user's own press in its frame: show a pairing code or enter one, see the step and the other device's name of any pairing on this environment, and ask to remove a device; adding a device or removing one is a sealed card the user answers, which the part cannot answer and, for an add, cannot even confirm",
       "ok": "starts a pairing and asks to remove your devices when you press its controls, and sees how each pairing is going and the other device's name (adding or removing a device still asks on MOSS's own card, which shows the four words itself: the plugin never sees them)",
       "warns": true
     },
@@ -94,8 +94,8 @@
     },
     {
       "name": "screen.remote",
-      "lets": "Read and write the streams of a screen session the person started on another of their computers (`streams.fromEngine`, `streams.intoEngine` on `screen.remote/<session>/<viewer>`, the viewer token its own window was given): the picture of that computer's display, and the clicks and keys sent to it",
-      "ok": "watches the screens of your other computers and clicks and types on them for you",
+      "lets": "Read and write the streams of a screen session the person started on another of their environments (`streams.fromEngine`, `streams.intoEngine` on `screen.remote/<session>/<viewer>`, the viewer token its own window was given): the picture of that environment's display, and the clicks and keys sent to it",
+      "ok": "watches the screens of your other environments and clicks and types on them for you",
       "warns": true
     },
     {
@@ -112,13 +112,13 @@
     },
     {
       "name": "browser",
-      "lets": "Drive the MOSS Browser on this computer. A host half: only the session whose tool call it serves, while that call is open, on that session's own tab, out of sight. A component the user can see: a live view for the person over every owner's tab here, the person's own signed-in tabs included; it lists them (address and title), shows, hides and hears them, and pictures the one its own view holds (live or paused), freely; it runs DevTools, navigates, opens or closes a tab, or pictures another, only right after the user's own press in it. A background part: nothing, not even the tab events. Never the person's other browsers",
-      "ok": "drives the MOSS Browser: a bot's own tab as its tool; its page sees every MOSS Browser tab on this computer, its address, title and picture, ones you opened yourself included, with no asking, and opens, closes and acts in tabs when you press its controls, signed in wherever you signed in there",
+      "lets": "Drive the MOSS Browser on this environment. A host half: only the session whose tool call it serves, while that call is open, on that session's own tab, out of sight. A component the user can see: a live view for the person over every owner's tab here, the person's own signed-in tabs included; it lists them (address and title), shows, hides and hears them, and pictures the one its own view holds (live or paused), freely; it runs DevTools, navigates, opens or closes a tab, or pictures another, only right after the user's own press in it. A background part: nothing, not even the tab events. Never the person's other browsers",
+      "ok": "drives the MOSS Browser: a bot's own tab as its tool; its page sees every MOSS Browser tab on this environment, its address, title and picture, ones you opened yourself included, with no asking, and opens, closes and acts in tabs when you press its controls, signed in wherever you signed in there",
       "warns": true
     },
     {
       "name": "terminal",
-      "lets": "Open terminals on the user's computers from a component (never on one at read-only), and resize, read and close its own: what a terminal runs is only what the user types or pastes into it, which the app hands over itself; no call of the plugin's writes to one",
+      "lets": "Open terminals on the user's environments from a component (never on one at read-only), and resize, read and close its own: what a terminal runs is only what the user types or pastes into it, which the app hands over itself; no call of the plugin's writes to one",
       "ok": "opens terminals on your environments that run what you type in them, as you, outside MOSS's sandbox, and sees what they show",
       "warns": true
     },
@@ -137,7 +137,7 @@
     {
       "name": "plugins.install",
       "lets": "Install plugins from the indexes and npm for the user to OK: each lands found, with its sealed OK card, and nothing it installs runs before that OK",
-      "ok": "downloads other plugins from the indexes and npm onto your computer, each waiting for your OK on its own card",
+      "ok": "downloads other plugins from the indexes and npm onto your environment, each waiting for your OK on its own card",
       "warns": true
     },
     {
@@ -225,6 +225,12 @@
       "warns": false
     },
     {
+      "name": "sessions.names",
+      "lets": "See which of the user's bots' and code sessions on this environment have the plugin: each one's id, name, kind, its bot, whether it is working, idle or has ended and when it was last used, and hear when one begins or ends; nothing of what is said or done in it",
+      "ok": "sees which of your bots' and code sessions there are, by name, and when each begins and ends, but nothing said in them",
+      "warns": false
+    },
+    {
       "name": "sessions.start",
       "lets": "Start a session with a coding agent, on the user's own press, in a folder the user picked in the app's own dialog or one of the folders the user used recently (never a path the plugin names), with no words of the plugin's unless it also holds user.send; read the names of the folders the user used recently, with no click",
       "ok": "starts sessions with a coding agent, in a folder you pick or one you used recently without asking you again, and sees the names of the folders you used recently",
@@ -232,7 +238,7 @@
     },
     {
       "name": "sessions.work",
-      "lets": "On the user's own press in its frame: switch the branch of a code session's folder, push that branch and make a pull request from it with the user's own GitHub sign-in on that computer, and stop or clear the session's background tasks",
+      "lets": "On the user's own press in its frame: switch the branch of a code session's folder, push that branch and make a pull request from it with the user's own GitHub sign-in on that environment, and stop or clear the session's background tasks",
       "ok": "switches a code session's branch, publishes it as a pull request with your GitHub sign-in, and stops its background tasks, when you press its controls",
       "warns": true
     },
@@ -244,7 +250,7 @@
     },
     {
       "name": "data.delete",
-      "lets": "On the user's own press in its frame, ask to delete the user's account or to erase everything MOSS keeps on this computer (each is a sealed card the user answers, which the part cannot answer), start a sign-in to the user's account (Discord or Google, in the browser), or sign out of it",
+      "lets": "On the user's own press in its frame, ask to delete the user's account or to erase everything MOSS keeps on this environment (each is a sealed card the user answers, which the part cannot answer), start a sign-in to the user's account (Discord or Google, in the browser), or sign out of it",
       "ok": "asks to delete your account or erase everything MOSS keeps here (MOSS's own card asks you first), starts signing in to your account, or signs you out, when you press its controls",
       "warns": true
     },
@@ -362,7 +368,7 @@
       "shape": "list",
       "uniqueBy": "provider",
       "kind": "either",
-      "runsOn": "every computer running a session; started when first needed",
+      "runsOn": "every environment running a session; started when first needed",
       "doc": "Calls the adapter, or the declared endpoint, for every turn; the welcome guide reads the sign-in methods (§3.3).",
       "shipsWith": "every provider today's agent SDK has"
     },
@@ -371,7 +377,7 @@
       "side": "daemon",
       "shape": "keyed",
       "kind": "either",
-      "runsOn": "local servers on each computer they are installed on; remote servers on the computer running the session (§9.1)",
+      "runsOn": "local servers on each environment they are installed on; remote servers on the environment running the session (§9.1)",
       "doc": "Dispatches tool calls, builds the MCP block and shows MCP Apps pages.",
       "shipsWith": "the web tools; `mcp__moss__Browser`"
     },
@@ -399,7 +405,7 @@
       "shape": "list",
       "uniqueBy": "id",
       "kind": "code",
-      "runsOn": "the computer the agent is placed on",
+      "runsOn": "the environment the agent is placed on",
       "doc": "Starts agents for `Agent`: an ACP agent or a vendor cloud agent (§9.3).",
       "shipsWith": "Claude Code, Codex, Grok, Gemini CLI, DeepSeek, Winter's coding agent"
     },
@@ -408,7 +414,7 @@
       "side": "daemon",
       "shape": "list",
       "kind": "code",
-      "runsOn": "every computer running a session; started when first needed",
+      "runsOn": "every environment running a session; started when first needed",
       "doc": "Calls them in the turn loop; a hook can block or adjust, never replace the runtime or skip approvals.",
       "shipsWith": "—"
     },
@@ -428,7 +434,7 @@
       "shape": "keyed",
       "uniqueBy": "type",
       "kind": "code",
-      "runsOn": "each computer, started at once",
+      "runsOn": "each environment, started at once",
       "doc": "Arms them for routine files (§7).",
       "shipsWith": "schedule, webhook"
     },
@@ -448,7 +454,7 @@
       "uniqueBy": "id",
       "kind": "code",
       "runsOn": "the main, unless `runsOn` says otherwise",
-      "doc": "Creates, resizes and deletes the VMs that cloud computer folders describe (§9.2).",
+      "doc": "Creates, resizes and deletes the VMs that cloud environment folders describe (§9.2).",
       "shipsWith": "Google Cloud, Hetzner"
     },
     {
@@ -457,7 +463,7 @@
       "shape": "single",
       "kind": "data",
       "runsOn": "data",
-      "doc": "A cloud computer, created after the user's OK (§9.2).",
+      "doc": "A cloud environment, created after the user's OK (§9.2).",
       "shipsWith": "—"
     },
     {
@@ -467,7 +473,7 @@
       "kind": "code",
       "runsOn": "every device that uses them",
       "doc": "Carries encrypted traffic when two devices can't connect directly, or holds encrypted sync mail (§8.3).",
-      "shipsWith": "n0's public relays; the cloud computer relay"
+      "shipsWith": "n0's public relays; the cloud environment relay"
     },
     {
       "name": "notifiers",
@@ -486,6 +492,15 @@
       "runsOn": "the main, unless `runsOn` says otherwise",
       "doc": "Serves a remote client within the fixed list of remote calls (§10).",
       "shipsWith": "the iOS app; clover.waifucave.com"
+    },
+    {
+      "name": "figures",
+      "side": "daemon",
+      "shape": "list",
+      "kind": "code",
+      "runsOn": "every computer a phone is linked to",
+      "doc": "A bot's character on the person's phones: the engine asks its `handler` which character a bot has, and gives a paired phone the entry's one `page` and that character's own files by their hashes, nothing else. Only a plugin that comes with MOSS is drawn there today.",
+      "shipsWith": "the avatar plugin"
     },
     {
       "name": "themes",
@@ -512,7 +527,7 @@
       "kind": "code",
       "runsOn": "every app instance",
       "doc": "Opens top-level floating windows.",
-      "shipsWith": "island, Dispatch pill"
+      "shipsWith": "the Dispatch pill"
     },
     {
       "name": "app.background",
@@ -539,7 +554,7 @@
       "shape": "list",
       "declaredBy": "moss/trigger-webhook",
       "kind": "code",
-      "doc": "Ways for webhooks to reach a device: the waifucave forwarder, the user's cloud computer, a tunnel (§7).",
+      "doc": "Ways for webhooks to reach a device: the waifucave forwarder, the user's cloud environment, a tunnel (§7).",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -592,7 +607,7 @@
       "shape": "list",
       "declaredBy": "moss/usage",
       "kind": "code",
-      "doc": "A tool of the user's installed on this computer whose usage MOSS reads: its plan windows (`plan`) and the token counts its own session files hold (`ingest`), through its own program and its own folders (`host.outside`), never its sign-in. The core calls the handler on this computer only, asks no oftener than `planEveryMs`, prices the records and keeps the store; the source owns how its tool is read (§12).",
+      "doc": "A tool of the user's installed on this environment whose usage MOSS reads: its plan windows (`plan`) and the token counts its own session files hold (`ingest`), through its own program and its own folders (`host.outside`), never its sign-in. The core calls the handler on this environment only, asks no oftener than `planEveryMs`, prices the records and keeps the store; the source owns how its tool is read (§12).",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -659,11 +674,43 @@
       }
     },
     {
+      "name": "session.contacts",
+      "shape": "list",
+      "declaredBy": "core",
+      "kind": "code",
+      "doc": "Others a session may write to through the plugin, beside MOSS's own bots and sessions: rows in `ListAgents` and `ListSessions`, each marked with the plugin's name, and the addresses `SendMessage` hands to it (`ContactsHandler`). The core asks the handler on the environment the session lives on, only for sessions that have the plugin's tools from there (`scope`, `onlyBackends`, `place`).",
+      "fields": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[a-z0-9]([a-z0-9._-]{0,126}[a-z0-9])?$"
+          },
+          "handler": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+            "format": "handler",
+            "description": "An export of `host.entry`: a function, or for a service (a `webhook.ingress` entry, a notifier) an object of functions, whose caller names the one it calls."
+          }
+        },
+        "required": [
+          "id",
+          "handler"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "island.line",
       "shape": "list",
       "declaredBy": "island",
       "kind": "code",
-      "doc": "A line a plugin puts on the island: one line of plain text, an optional icon from the island's small named set and an optional progress bar, drawn in the island's own style with the plugin's name beside it. The island calls `handler` (an `IslandLineHandler`) only when MOSS isn't in front (the first line on its closed strip, the lines on its open Needs you tab) and draws what it returns; the island decides how many lines fit, in what order, and how long they last. Nothing is drawn when the handler returns nothing, and a plugin that is off or removed has no line.",
+      "doc": "Accepted and shown nowhere: MOSS's island, the bar at the top of the screen, is gone. A plugin that fills it installs and runs as before.",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -709,8 +756,46 @@
         "properties": {
           "session": {
             "type": "string"
+          },
+          "onlyPanel": {
+            "type": "string"
           }
         }
+      }
+    },
+    {
+      "name": "bot.head",
+      "shape": "list",
+      "declaredBy": "app",
+      "botsOffer": false,
+      "doc": "What stands in MOSS at the top of a bot's chat, in a circle in the place of its face, such as a character: the first entry whose bot has something. `size` names the plugin's `bot` setting that says how large it stands there (`small`, `medium` or `large`); while a setting it `dependsOn` is at its default, the bot has nothing here and its face shows. The part says `stands(true)` once it is drawn; until then, and after `stands(false)`, the face shows. `still`: nothing is shown; the part only makes the bot's picture (a setting `about: \"portrait\"`), for a bot that has none yet.",
+      "fields": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "size": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      },
+      "props": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "bot": {
+            "type": "string"
+          },
+          "stands": {},
+          "still": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bot",
+          "stands"
+        ]
       }
     },
     {
@@ -722,7 +807,7 @@
         "surface",
         "os"
       ],
-      "doc": "Top-level floating windows, such as the island and the Dispatch pill; `window` says how they float.",
+      "doc": "Top-level floating windows, such as the Dispatch pill; `window` says how they float.",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1079,6 +1164,50 @@
             "maxLength": 1024,
             "format": "path",
             "description": "A path relative to the plugin folder, with `/`; it must resolve inside it."
+          },
+          "simulator": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+                "format": "handler",
+                "description": "An export of `host.entry`: a function, or for a service (a `webhook.ingress` entry, a notifier) an object of functions, whose caller names the one it calls."
+              },
+              "open": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+                "format": "handler",
+                "description": "An export of `host.entry`: a function, or for a service (a `webhook.ingress` entry, a notifier) an object of functions, whose caller names the one it calls."
+              },
+              "input": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+                "format": "handler",
+                "description": "An export of `host.entry`: a function, or for a service (a `webhook.ingress` entry, a notifier) an object of functions, whose caller names the one it calls."
+              },
+              "close": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+                "format": "handler",
+                "description": "An export of `host.entry`: a function, or for a service (a `webhook.ingress` entry, a notifier) an object of functions, whose caller names the one it calls."
+              }
+            },
+            "required": [
+              "status",
+              "open",
+              "input",
+              "close"
+            ],
+            "additionalProperties": false
           }
         }
       },
@@ -1896,6 +2025,36 @@
       }
     },
     {
+      "name": "conversation.end",
+      "shape": "list",
+      "declaredBy": "conversation",
+      "botsOffer": false,
+      "needs": [
+        "sessions.read"
+      ],
+      "doc": "The last thing in a conversation, under the line that says the agent works: for what is there only while it works (the screen of a computer in use, in MOSS's own). An entry with nothing to say draws nothing. One whose element carries `data-closes-round` takes that line in: the two stand in one box, the line on top. `agent` is the agent's name, as the conversation shows it.",
+      "fields": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "props": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    {
       "name": "file.preview",
       "shape": "keyed",
       "declaredBy": "file-view",
@@ -2178,7 +2337,7 @@
       "context": [
         "surface"
       ],
-      "doc": "A tab of the island, such as Needs you, Devices or Usage. The island labels a third-party tab with its plugin's name, and only the `moss` tree's tabs raise the strip's attention.",
+      "doc": "Accepted and shown nowhere: MOSS's island, the bar at the top of the screen, is gone. A plugin that fills it installs and runs as before.",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2264,6 +2423,7 @@
       "shape": "list",
       "declaredBy": "pill",
       "botsOffer": false,
+      "acceptsText": true,
       "context": [
         "surface"
       ],
@@ -2701,7 +2861,7 @@
       "type": "color",
       "default": "#6B6B6B",
       "dark": "#9E9E9E",
-      "doc": "The card's meta: the computer, the tool."
+      "doc": "The card's meta: the environment, the tool."
     },
     {
       "name": "card.rim",
@@ -3194,116 +3354,6 @@
       "doc": "The surfaces' spring: damping fraction."
     },
     {
-      "name": "island.surface",
-      "type": "color",
-      "default": "#000000",
-      "doc": "The island's black."
-    },
-    {
-      "name": "island.rim",
-      "type": "color",
-      "default": "#FFFFFF17",
-      "doc": "A floating island card's hairline rim."
-    },
-    {
-      "name": "island.text",
-      "type": "color",
-      "default": "#FFFFFF",
-      "doc": "The island's words."
-    },
-    {
-      "name": "island.muted",
-      "type": "color",
-      "default": "#8B8B8B",
-      "doc": "The island's quiet words."
-    },
-    {
-      "name": "island.faint",
-      "type": "color",
-      "default": "#FFFFFF59",
-      "doc": "The island's faintest words: positions, hints."
-    },
-    {
-      "name": "island.attention",
-      "type": "color",
-      "default": "#FFC747",
-      "doc": "Waiting for you: the hand and its count."
-    },
-    {
-      "name": "island.accept",
-      "type": "color",
-      "default": "#F2F2F2",
-      "follows": "system",
-      "doc": "The ✓ circle."
-    },
-    {
-      "name": "island.accept.text",
-      "type": "color",
-      "default": "#FFFFFF",
-      "follows": "auto",
-      "doc": "The ✓ glyph."
-    },
-    {
-      "name": "island.refuse",
-      "type": "color",
-      "default": "#FFFFFF",
-      "doc": "The ✕ circle."
-    },
-    {
-      "name": "island.refuse.text",
-      "type": "color",
-      "default": "#000000",
-      "doc": "The ✕ glyph."
-    },
-    {
-      "name": "island.working",
-      "type": "color",
-      "default": "#F2F2F2",
-      "doc": "The working bolt."
-    },
-    {
-      "name": "island.success",
-      "type": "color",
-      "default": "#4CC38A",
-      "doc": "A status that is well: running, connected."
-    },
-    {
-      "name": "island.danger",
-      "type": "color",
-      "default": "#FF6B70",
-      "doc": "A status that is not: an error, a force quit."
-    },
-    {
-      "name": "island.option",
-      "type": "color",
-      "default": "#FFFFFF1F",
-      "doc": "An option row's fill."
-    },
-    {
-      "name": "island.option.hover",
-      "type": "color",
-      "default": "#FFFFFF2E",
-      "doc": "An option row's fill under the pointer."
-    },
-    {
-      "name": "island.card",
-      "type": "color",
-      "default": "#181818",
-      "doc": "An inner card inside the open island: a Needs-you request."
-    },
-    {
-      "name": "island.card.rim",
-      "type": "color",
-      "default": "#3C3C3C",
-      "doc": "That inner card's rim."
-    },
-    {
-      "name": "island.shadow",
-      "type": "shadow",
-      "default": "0 0 0 0 #00000000",
-      "doc": "A floating island card's shadow."
-    },
-    {
       "name": "pill.surface",
       "type": "color",
       "default": "#000000",
@@ -3432,6 +3482,12 @@
     },
     "confirmCard": {
       "where": "both"
+    },
+    "recordCost": {
+      "where": "host"
+    },
+    "bell": {
+      "where": "host"
     },
     "t": {
       "where": "ui"
@@ -3719,6 +3775,10 @@
       "capability": "files",
       "where": "host"
     },
+    "files.folderSave": {
+      "capability": "files",
+      "where": "host"
+    },
     "files.pickOpen": {
       "capability": "files",
       "where": "ui"
@@ -3968,6 +4028,14 @@
     "sessions.follow": {
       "capability": "sessions.read",
       "where": "both"
+    },
+    "sessions.names": {
+      "capability": "sessions.names",
+      "where": "host"
+    },
+    "sessions.watchNames": {
+      "capability": "sessions.names",
+      "where": "host"
     },
     "activity.list": {
       "capability": "activity.read.*",

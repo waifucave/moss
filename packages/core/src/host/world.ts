@@ -27,6 +27,7 @@ import type { MossProfile } from "../profile";
 import type { HostWorldExtras } from "./supervisor";
 import { blocking } from "../loop-watch";
 import { binaryPlistString } from "./plist";
+import { DEV_COPY_ENV, DEV_COPY_MARK_ENV } from "../dev-copy";
 
 /** macOS's lock-on-open flags (`<sys/fcntl.h>`): `open(2)` takes a flock-style lock atomically with the open. */
 export const DARWIN_O_SHLOCK = 0x10;
@@ -182,6 +183,8 @@ export interface EngineHostWorldInput {
   /** Whether this is a test-marked build, which never starts a host through the OS (it would draw on the screen). */
   readonly testBuild: boolean;
   readonly env: Record<string, string | undefined>;
+  /** The dev copy's own app that carries the host (`devCopyHostBundle`): the one source then, whatever the home's records say. */
+  readonly devCopyBundle?: string;
   /** The newest app carrying the host (lane RL's `hostSource`); default: `appRecordsSource(home)`. */
   source?(): AppInstallRecord | undefined;
   /** Sends the live host `host.stop`; false when no host is connected. */
@@ -232,7 +235,7 @@ export function engineHostWorld(input: EngineHostWorldInput): HostWorld & HostWo
       const verify = await input.run(["codesign", "--verify", "--strict", `-R=${hostRequirement(input.profile)}`, helper]);
       if (!verify.ok) throw new Error(`the host helper in ${bundlePath} is not signed as MOSS's host`);
       // The engine's own home and profile go with it (Launch Services passes no environment of its own); nothing else.
-      const env = ["MOSS_HOME", "MOSS_PROFILE"].flatMap((k) => (input.env[k] ? ["--env", `${k}=${input.env[k]}`] : []));
+      const env = ["MOSS_HOME", "MOSS_PROFILE", ...(input.devCopyBundle !== undefined ? [DEV_COPY_ENV, DEV_COPY_MARK_ENV] : [])].flatMap((k) => (input.env[k] ? ["--env", `${k}=${input.env[k]}`] : []));
       if (!(await input.run(["open", "-n", "-g", ...env, "-a", helper])).ok) throw new Error("Launch Services refused the host");
       return;
     }
@@ -267,6 +270,8 @@ export function engineHostWorld(input: EngineHostWorldInput): HostWorld & HostWo
         return { record: 1, program: "code", bundlePath: command[0]!, release: input.release, carries: { engine: true, host: true }, seenAt: 0 };
       }
       if (input.testBuild) return undefined;
+      // Its bundle is Electron's with a dev name, so it says Electron's version: the command that made it says whose it is.
+      if (!input.dist && input.devCopyBundle !== undefined) return exists(hostHelperPath(input.devCopyBundle, input.profile)) ? { record: 1, program: "code", bundlePath: input.devCopyBundle, release: input.release, carries: { engine: false, host: true }, seenAt: 0 } : undefined;
       const rec = (input.source ?? (() => appRecordsSource(input.home, exists)))();
       // An app that carries no helper (an older build) is no source: the engine then runs headless rather than retrying.
       if (rec !== undefined && input.os === "darwin" && !exists(hostHelperPath(rec.bundlePath, input.profile))) return undefined;

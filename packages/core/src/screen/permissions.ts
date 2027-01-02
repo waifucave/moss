@@ -24,6 +24,8 @@ export const SCREEN_RECORDING_OFF = "Screen viewing isn't allowed on that Mac ye
 
 /** The one line the control stream answers input with while Accessibility is off (viewing goes on). */
 export const ACCESSIBILITY_OFF = "Control isn't allowed on that Mac yet. In MOSS's Settings there, under Devices, press Allow… beside Screen viewing. Viewing works.";
+/** Said for a moment once it is allowed, to who was told that it isn't. */
+export const ACCESSIBILITY_ON = "Control is allowed on that Mac now.";
 
 /** How a stream ends when macOS ends the capture because the permission was declined or is pending (it asks again about once a month). */
 export const PERMISSION_STOPPED = "macOS is asking on that Mac whether to keep allowing screen viewing: someone has to click Allow there, and until then viewing stops.";

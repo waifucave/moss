@@ -1,3 +1,4 @@
+import { saidWords, toldFrom } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // The core's session events as the view's items, so the view never reads the core's shapes directly. The events are
 // lane B's (on `lane/b-m0`):
@@ -208,6 +209,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   let startedAt: number | undefined;
   let title: string | undefined;
   let streaming: string | undefined;
+  /** The running turn's latest words: its end makes them the turn's last (`BotItem.ends`). */
+  let lastWords: BotItem | undefined;
   let streams = 0;
   /** The error note the latest `turn_completed` made, while it is still the last item. */
   let failedNote: NoteItem | undefined;
@@ -292,6 +295,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       }
       case "turn_started":
+        lastWords = undefined;
         // The messages this turn starts with (the one that started it, then the notes that waited): no longer queued.
         for (const n of seqsOf(e.messages)) taken(marked.get(n));
         failedNote = undefined;
@@ -314,6 +318,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         turn = { running: true, phase: "working" };
         break;
       }
+      // A code session's step says one thing: that the model MOSS runs itself is being loaded, and then that it is there.
+      case "turn_step":
+        if (options.coding && turn.running) turn = str(e.text) ? { running: true, phase: "loading" } : turn.phase === "loading" ? { running: true, phase: "thinking" } : turn;
+        break;
       // Old engines report retries live without a saved interruption. Never show provider text from a retry frame.
       case "provider_retry": {
         const attempt = num(e.attempt), maxRetries = num(e.maxRetries);
@@ -347,9 +355,11 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           if (seq !== undefined) open.seq = seq;
           if (files !== undefined) open.files = files;
           if (!pruneEmpty(open)) takeThread(open);
+          if (text !== "") lastWords = open;
         } else if (text.trim() !== "" || files !== undefined) {
           const item = add<BotItem>({ id: `m${key}`, kind: "bot", at, text, ...(seq !== undefined ? { seq } : {}), ...(files !== undefined ? { files } : {}) });
           takeThread(item);
+          if (text !== "") lastWords = item;
         }
         streaming = undefined;
         break;
@@ -422,9 +432,18 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         if (parent?.kind !== "tool" || parent.call.status === "running") turn = { running: true, phase: "working" };
         break;
       }
+      // Live only: what the call would cost is being asked for, and its card comes after.
+      case "tool_pricing": {
+        const item = byId.get(`c${str(e.callId)}`);
+        if (item?.kind !== "tool") break;
+        if (e.on === true && item.call.status === "running") item.call.pricing = true;
+        else delete item.call.pricing;
+        break;
+      }
       case "tool_result": {
         const item = byId.get(`c${str(e.callId)}`);
         if (item?.kind !== "tool") break;
+        delete item.call.pricing;
         // The core's own result for a call cut off (a stop, a restart, a takeover) reads as interrupted, not failed.
         item.call.status = e.interrupted === true ? "interrupted" : e.isError === true ? "failed" : "succeeded";
         item.call.output = str(e.output) ?? "";
@@ -440,7 +459,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           }
         }
         const shown = readDisplay(e.display);
-        if (shown) item.call.display = shown;
+        if (shown) item.call.display = shown.kind === "cost" ? { ...shown, value: saidWords(shown.value) } : shown;
         const tab = shown?.kind === "terminal" && e.isError !== true ? /^(tab_[A-Za-z0-9_]{1,60}) /.exec(item.call.output)?.[1] : undefined;
         if (tab !== undefined) item.call.opened = { title: shown!.value, tab };
         const diff = e.fileDiff as { path?: string; added?: number; removed?: number; diffId?: string } | undefined;
@@ -489,7 +508,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         // Only an old session from the app MOSS replaces holds these (the archive): no sealed card exists for them, so they read as notes.
         const tool = str(e.toolName);
         const text = type === "approval_requested" ? `Asked to use ${tool ?? "a tool"}${str(e.summary) ? `: ${str(e.summary)}` : ""}` : e.approved === true ? windowText("moss.conversation.dynamic.allowed") : windowText("moss.conversation.dynamic.denied");
-        add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
+        add<NoteItem>({ id: `n${key}`, kind: "note", at, text: saidWords(text), tone: "info" });
         break;
       }
       case "question_asked": {
@@ -522,6 +541,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       }
       case "turn_completed": {
+        if (lastWords !== undefined) lastWords.ends = true;
+        lastWords = undefined;
         // A notification this turn never wrote up carries no run link into the next turn's reply.
         pendingThreads.length = 0;
         failedNote = undefined;
@@ -574,7 +595,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         }
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
-        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
+        if (e.warning === "runtime_notice" && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text: saidWords(text), tone: "warning" });
+        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended" || e.warning === "project_rules_unfinished") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, notice: e.warning, ...(toldFrom(e.told) === undefined ? {} : { told: toldFrom(e.told)! }), tone: "info" });
         break;
       }
       case "agent_error": {
@@ -596,9 +618,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "hook_notice": {
         // The engine's word on why a turn failed (`agent_notice` in a code session's agent log) says it in the failed turn's own
         // line, never as a second one; it comes just before the turn's end, or just after it. Other notices aren't shown here.
-        // A provider's error can be pages long: the line keeps its first 300 characters.
-        const whole = str(e.text)?.trim();
-        const text = whole !== undefined && whole.length > 300 ? `${whole.slice(0, 300).trimEnd()}…` : whole;
+        // Keep the original for the tooltip. The note renders a bounded preview.
+        const text = str(e.text)?.trim();
         if (text === undefined || text === "" || e.level !== "notice") break;
         if (failedNote !== undefined && latestFailure(failedNote)) {
           failedNote.text = text;
@@ -626,10 +647,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       }
       case "plugin_message": {
-        const from = e.from as { pluginId?: string } | undefined;
-        const id = from?.pluginId ?? "plugin";
+        const from = e.from as { pluginId?: string; sender?: string } | undefined;
+        const id = from?.pluginId ?? "plugin", sender = str(from?.sender);
         const app = e.app as { callId?: string } | undefined;
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "plugin", id, name: name("plugin", id) }, text: str(e.text) ?? "", ...(app?.callId ? { app: { callId: app.callId } } : {}) }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "plugin", id, name: `${name("plugin", id)}${sender ? ` · ${sender}` : ""}` }, text: str(e.text) ?? "", ...(app?.callId ? { app: { callId: app.callId } } : {}) }), seq, e);
         break;
       }
       case "agent_finished": {
@@ -658,7 +679,9 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "note": {
         const from = e.from as { kind?: string; pluginId?: string } | undefined;
         const label = str(e.label);
-        const text = str(e.text) ?? "";
+        const words = str(e.text) ?? "";
+        const outcome = from?.kind === "core" && label ? S.outcome(label, words) : undefined;
+        const text = from?.kind === "core" && !label ? S.coreNote(words) : words;
         const ended = from?.kind === "core" && typeof e.taskId === "string" ? taskReports.get(e.taskId) : undefined;
         if (ended && !e.approval && ended.task.report === undefined) {
           ended.task.report = text;
@@ -666,7 +689,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           break;
         }
         mark(add<NoteItem>({
-          id: `n${key}`, kind: "note", at, text: label ? `${label}: ${text}` : text,
+          id: `n${key}`, kind: "note", at, text: outcome ?? (label ? `${label}: ${text}` : text),
           ...(from?.kind === "plugin" && from.pluginId ? { from: { kind: "plugin" as const, id: from.pluginId, name: name("plugin", from.pluginId) } } : {}),
         }), seq, e);
         break;
@@ -708,6 +731,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
   if (failedNote !== undefined && latestFailure(failedNote) && !turn.running) {
     if (failureCode === "malformed_request" || failureCode === "context_overflow") failedNote.shorten = true;
+    // A coding session's own: the same message can only fail again on these (`Send fewer`, `in a new chat`, `before sending another`).
+    else if (options.coding) { if (failureCode !== "image_limit" && failureCode !== "history_still_invalid" && failureCode !== "retry_still_failed") failedNote.retry = true; }
     else if (failureCode === undefined || ["server", "network", "request_conflict", "process_death", "connection_closed", "protocol_decode"].includes(failureCode)) failedNote.retry = true;
   }
   const waits = (item: ConversationItem) => options.waitingAbove === true && item.kind === "user" && item.delivery?.state === "queued";

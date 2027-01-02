@@ -25,7 +25,6 @@ import { bridgeMossParts } from "../bridge/handlers";
 import { serveMoss, type TestMossEndpoint } from "../testing/moss-endpoint";
 import { bridgeCommand } from "../bridge/main";
 import { BridgeTokens } from "../bridge/tokens";
-import { ExchangeDepths } from "../../sessions/exchange-depth";
 import { NO_PLUGIN_TOOLS, type BridgeToolSource } from "../bridge/tools";
 import { AgentManager, type AgentPauseGate , type AgentManagerOptions } from "../manager";
 import type { ProcessTableReader } from "../process/table";
@@ -98,6 +97,7 @@ export interface WorldOptions {
   terminals?: AgentManagerOptions["terminals"];
   panel?: AgentManagerOptions["panel"];
   sessionCalls?: AgentManagerOptions["sessionCalls"];
+  sessionCopy?: AgentManagerOptions["sessionCopy"];
   proposals?: AgentManagerOptions["proposals"];
   sessionStart?: AgentManagerOptions["sessionStart"];
   workspace?: AgentManagerOptions["workspace"];
@@ -118,12 +118,12 @@ export interface WorldOptions {
   script?: FakeAcpStep[][];
   history?: AgentEvent[];
   level?: Level;
+  codingStart?: () => Level;
+  botLevelOf?: AgentManagerOptions["botLevelOf"];
   pluginTools?: BridgeToolSource;
   /** No approvals wired at all (the daemon without a plugin registry): no bridge tool source, so a bot's agent's `SendMessage` is refused.
    *  Otherwise a world answers every bot's agent's `SendMessage` with "allowed" (the judge's own cases are in agent-message-approval.test.ts). */
   noApprovals?: boolean;
-  /** The exchange depths the manager reads and feeds (the host's store in the daemon). */
-  depths?: ExchangeDepths;
   /** Tells the manager the plugins' tools may have changed (the daemon's registry, tool-setting and listing watches). */
   watchTools?: AgentManagerOptions["watchTools"];
   /** The watchdog's wall clock, to age a running command past its limit. */
@@ -152,6 +152,10 @@ export interface WorldOptions {
   editsFollowMode?: boolean;
   modeConfirmMs?: number;
   readOnlyMode?: { option: string; values: readonly string[] };
+  /** Whether macOS still has to ask about the agent's program, and how long a start waits for the person's answer. */
+  firstOpen?: AcpBackendOptions["firstOpen"];
+  firstOpenWaitMs?: number;
+  firstOpenSayMs?: number;
   /** The backend's table of its own modes by level (`agents/level-modes.ts`). */
   levelModes?: LevelModes;
   askDuringReplay?: boolean;
@@ -269,6 +273,7 @@ export class World {
       wire: (id) => manager.wire(id),
       admissions: { [o.backendId ?? "fake"]: fakeAdmissions(o.sandbox ?? "protected", o.modeFloor).fake },
       ...(o.held === true ? { opensOn: () => "none" as const } : {}),
+      ...(o.firstOpen ? { firstOpen: o.firstOpen } : {}), ...(o.firstOpenWaitMs === undefined ? {} : { firstOpenWaitMs: o.firstOpenWaitMs }), ...(o.firstOpenSayMs === undefined ? {} : { firstOpenSayMs: o.firstOpenSayMs }),
       ...(o.modeConfirmMs === undefined ? {} : { modeConfirmMs: o.modeConfirmMs }),
       ...(o.place ? { place: o.place } : {}),
       ...(o.levelModes ? { levelModes: o.levelModes } : {}), ...(o.log ? { log: o.log } : {}),
@@ -279,7 +284,6 @@ export class World {
       ...(o.held === true ? { opensOn: () => "none" as const } : {}),
       home: this.mossHome, userHome: this.userHome, computer: this.computer, host: this.host, approvals: this.approvals, tree: this.tree, fence: this.fence,
       backends: () => [this.backend, ...extra], tokens: this.tokens, bridge: { ...bridgeCommand(), socketPath: sock, ...(o.bridgeServerName ? { serverName: o.bridgeServerName } : {}) }, watchdog: this.watchdog, clock: this.clock,
-      ...(o.depths ? { depths: o.depths } : {}),
       ...(o.readRules ? { readRules: o.readRules } : {}),
       ...(o.outputStyles ? { outputStyles: o.outputStyles } : {}),
       ...(o.contextWindowOf ? { contextWindowOf: o.contextWindowOf } : {}),
@@ -307,7 +311,7 @@ export class World {
       ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
       ...(o.terminals ? { terminals: o.terminals } : {}),
       ...(o.panel ? { panel: o.panel } : {}),
-      ...(o.sessionCalls === undefined ? {} : { sessionCalls: o.sessionCalls }),
+      ...(o.sessionCalls === undefined ? {} : { sessionCalls: o.sessionCalls }), ...(o.sessionCopy === undefined ? {} : { sessionCopy: o.sessionCopy }),
       ...(o.proposals === undefined ? {} : { proposals: o.proposals }),
       ...(o.sessionStart === undefined ? {} : { sessionStart: o.sessionStart }),
       ...(o.workspace === undefined ? {} : { workspace: o.workspace }),
@@ -318,6 +322,8 @@ export class World {
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),
       ...(o.pathFolders === undefined ? {} : { pathFolders: o.pathFolders }),
       levelOf: () => this.level,
+      ...(o.codingStart ? { codingStart: o.codingStart } : {}),
+      ...(o.botLevelOf ? { botLevelOf: o.botLevelOf } : {}),
       watchLevels: (fn) => {
         this.#levelWatchers.add(fn);
         return () => void this.#levelWatchers.delete(fn);

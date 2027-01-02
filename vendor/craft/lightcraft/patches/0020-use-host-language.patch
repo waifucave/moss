@@ -1,0 +1,14 @@
+diff --git a/apps/lightcraft-web/src/web.rs b/apps/lightcraft-web/src/web.rs
+--- a/apps/lightcraft-web/src/web.rs
++++ b/apps/lightcraft-web/src/web.rs
+@@ -1005,2 +1005,10 @@
++    // A hosted canvas can have a different language from the browser.
++    if let Some(canvas) = window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("lightcraft_canvas"))
++        && canvas.get_attribute("data-host").as_deref() == Some("page")
++        && let Some(language) = canvas.get_attribute("lang")
++        && !language.trim().is_empty()
++    {
++        tags.insert(0, language.trim().to_owned());
++    }
+     if let Some(language) = lightcraft_ui_egui::i18n::locale_from_tags(&tags) {
+         lightcraft_ui_egui::i18n::set_default_language(language);

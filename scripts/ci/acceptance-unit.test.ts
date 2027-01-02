@@ -148,16 +148,16 @@ describe("the acceptance unit's verdict", () => {
     expect(names.length).toBeGreaterThan(56);
   });
 
-  test("the moss unit (MOSS, the bots app) owns its 28 rows", () => {
+  test("the moss unit (MOSS, the bots app) owns its 29 rows", () => {
     const moss = units().find((u) => u.id === "moss")!;
-    expect(moss.rows.length).toBe(28);
-    expect(new Set(moss.rows).size).toBe(28);
+    expect(moss.rows.length).toBe(29);
+    expect(new Set(moss.rows).size).toBe(29);
   });
 
   test("the sealed presses' timings: the distribution of the fresh reports that came, the late and covered ones, the presses made again", () => {
-    const line = (kind: string, ms: number) => `[moss-app] sealed: press on card_x allow_once in island: fresh report ${kind} after ${ms} ms`;
+    const line = (kind: string, ms: number) => `[moss-app] sealed: press on card_x allow_once in the main window: fresh report ${kind} after ${ms} ms`;
     const logs = [
-      { file: "app.log", text: [line("uncovered", 120), line("uncovered", 130), line("uncovered", 150), line("uncovered", 300), line("none in time", 402), "sealed: press on card_x allow_once in island: late"].join("\n") },
+      { file: "app.log", text: [line("uncovered", 120), line("uncovered", 130), line("uncovered", 150), line("uncovered", 300), line("none in time", 402), "sealed: press on card_x allow_once in the main window: late"].join("\n") },
       { file: "moss-app.log", text: [line("covered", 90), "moss: sealed: a press over card_y button:allow_once reached no sealed page; it says press again"].join("\n") },
     ];
     const progress = ["acceptance: sealed press (MOSS): landed first try", "acceptance: sealed press (MOSS): landed first try", "acceptance: sealed press (MOSS): landed on retry (the first press said late)", "acceptance: sealed presses with no fresh report in time, landed on the next press: 2"].join("\n");

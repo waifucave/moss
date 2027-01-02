@@ -18,6 +18,7 @@
 // engine's task `\MOSS\moss-host` and user unit `moss-host.service`, which `moss-core autostart enable` writes, pointing at it), since neither OS
 // signs a running image (spec §3.1: the hello's `surface` and the caller check stand in there).
 import { verifyAppleIcon } from "../../../scripts/verify-apple-icon.mjs";
+import { oneTime } from "../../../packaging/linux/one-time.mjs";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -115,6 +116,14 @@ export function makeHostHelper({ appPath, appName, appId, devMain, devPackage })
   for (const n of readdirSync(res)) {
     if (n === "app.asar" || n === "app.asar.unpacked" || n === "Assets.car" || n.endsWith(".icns")) cpSync(join(res, n), join(hc, "Resources", n), { recursive: true, verbatimSymlinks: true });
   }
+  // macOS's question about the microphone in Japanese (build/ja.lproj). The helper has none of Electron's language folders, so an English one with
+  // nothing in it stands beside it: a Mac in any other language reads Info.plist's own line, never the Japanese.
+  const words = join("ja.lproj", "InfoPlist.strings");
+  if (existsSync(join(res, words))) {
+    cpSync(join(res, words), join(hc, "Resources", words));
+    mkdirSync(join(hc, "Resources", "en.lproj"), { recursive: true });
+    writeFileSync(join(hc, "Resources", "en.lproj", "InfoPlist.strings"), "/* Info.plist's own words. */\n");
+  }
   // Its Info.plist: the app's (its asar integrity, its versions), under the host's identity, with no Dock icon.
   toXml(join(contents, "Info.plist"));
   let xml = readFileSync(join(contents, "Info.plist"), "utf8");
@@ -161,6 +170,8 @@ export function stashHostHelper(host, stash) {
 
 /** electron-builder's `afterPack`. */
 export default async function afterPack(context) {
+  // Linux: one time on every file, so what both packages carry can be kept once (packaging/linux/one-time.mjs).
+  if (context.electronPlatformName === "linux") oneTime(context.appOutDir);
   if (context.electronPlatformName !== "darwin" && context.electronPlatformName !== "mas") return;
   const packager = context.packager;
   const appName = packager.appInfo.productFilename;

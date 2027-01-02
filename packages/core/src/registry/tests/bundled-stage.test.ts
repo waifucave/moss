@@ -14,7 +14,8 @@ import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { startPluginHost } from "../../plugin-host/daemon-host";
 import { uiPluginViews } from "../../plugin-host/ui";
-import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stageBundledPluginsAsync, stagedBundledDir } from "../bundled-stage";
+import { realPathSync } from "../../real-path";
+import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stageBundledPluginsAsync, stagedBundledDir, stageWriteWidth } from "../bundled-stage";
 import { openPluginRegistry } from "../open";
 
 const REPO_PLUGINS = join(import.meta.dir, "..", "..", "..", "..", "..", "plugins");
@@ -107,7 +108,7 @@ describe("stageBundledPluginsAsync", () => {
     expect(b.refused).toEqual(a.refused);
     expect(snapshot(join(home, "async"))).toEqual(snapshot(join(home, "sync")));
     // The digests are keyed by the real path of each one's own out folder: the same relative files and hashes.
-    const rels = (r: typeof a, out: string) => [...r.digests].map(([path, sha]) => [path.slice(realpathSync(out).length + 1).split(sep).join("/"), sha]).sort();
+    const rels = (r: typeof a, out: string) => [...r.digests].map(([path, sha]) => [path.slice(realPathSync(out).length + 1).split(sep).join("/"), sha]).sort();
     expect(rels(b, join(home, "async"))).toEqual(rels(a, join(home, "sync")));
     expect(b.digests.size).toBe(Object.keys(manifest.files).length);
     if (process.platform !== "win32") expect(statSync(join(home, "async", "good", "helper", "run.sh")).mode & 0o777).toBe(0o700);
@@ -147,13 +148,15 @@ describe("stageBundledPluginsAsync", () => {
     const manifest = measureBundledTree(root);
     const out = join(home, "run", "bundled-plugins");
     // Stopped at its sixth look (the old copy's removal, its tmp folder, the first file's folder and write, the second
-    // file's folder: the copy is under way, on any machine however fast), the second file not written.
+    // file's folder: the copy is under way, on any machine however fast), the second file not written. Where eight files are written
+    // at once (Windows), the same place is after the first eight's looks.
+    const at = 4 + 2 * stageWriteWidth();
     let looks = 0;
     let wroteBefore = false;
     const tmp = `${out}.tmp-${process.pid}`;
     const staging = stageBundledPluginsAsync({ root, manifest, out, stopping: () => {
-      if (++looks === 6) wroteBefore = existsSync(tmp) && readdirSync(tmp, { recursive: true }).length > 0;
-      return looks >= 6;
+      if (++looks === at) wroteBefore = existsSync(tmp) && readdirSync(tmp, { recursive: true }).length > 0;
+      return looks >= at;
     } });
     await expect(staging).rejects.toBeInstanceOf(BundledStageStopped);
     expect(wroteBefore).toBe(true);
@@ -276,7 +279,7 @@ describe("the dev stage from the repository's plugins/", () => {
       // The browser is composed now: its panel is offered like any other.
       expect(opened.registry.entries("ui").some((e) => e.pluginId === "moss/browser-view")).toBe(true);
       for (const p of all.filter(notYet)) expect([p.id, grantsInForce(p)]).toEqual([p.id, []]);
-      const notLoaded = all.filter((p) => !["running", "waiting"].includes(p.state) && !(p.state === "off" && (p.manifest?.enabledByDefault === false || p.reason?.startsWith("Not for this computer"))) && !notYet(p))
+      const notLoaded = all.filter((p) => !["running", "waiting"].includes(p.state) && !(p.state === "off" && (p.manifest?.enabledByDefault === false || p.reason?.startsWith("Not for this environment"))) && !notYet(p))
         .map((p) => `${p.id}: ${p.state}${p.reason ? ` (${p.reason})` : ""}`);
       expect(all.find((p) => p.id === "alpha/extras")?.state).toBe("off");
       // OpenSky too, on by default: its Mac half is a part of MOSS Screen, so no app of its own has to be there.
@@ -285,7 +288,7 @@ describe("the dev stage from the repository's plugins/", () => {
       for (const p of all.filter(notYet)) {
         expect([p.id, await ph.host.ensureStarted(p.id).then(() => "started", () => "not started")]).toEqual([p.id, "not started"]);
       }
-      const hosted = all.filter((p) => p.manifest?.host !== undefined && (p.manifest.host.runtime ?? "bun") === "bun" && !notYet(p) && !p.reason?.startsWith("Not for this computer"));
+      const hosted = all.filter((p) => p.manifest?.host !== undefined && (p.manifest.host.runtime ?? "bun") === "bun" && !notYet(p) && !p.reason?.startsWith("Not for this environment"));
       // (Six of MOSS's hosts are parked in this build; the rest start.)
       expect(hosted.length).toBeGreaterThan(5);
       const failed: string[] = [];

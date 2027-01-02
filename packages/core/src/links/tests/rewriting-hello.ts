@@ -49,3 +49,21 @@ export function rewritingHello(inner: WireEndpoint, change: (device: Record<stri
     },
   });
 }
+
+/** A wire that tells what this device sends on the streams it opens: each message's name, in order. */
+export function hearingSent(inner: WireEndpoint, sent: (name: string) => void): WireEndpoint {
+  const bound = <T extends object>(on: T, prop: string, use: (v: (...a: never[]) => unknown) => unknown): T => new Proxy(on, {
+    get(t, p) {
+      const v: unknown = Reflect.get(t, p, t);
+      if (typeof v !== "function") return v;
+      return p === prop ? use(v.bind(t)) : v.bind(t);
+    },
+  });
+  return bound(inner, "dial", (dial) => async (...a: never[]) => bound((await dial(...a)) as WireConn, "openStream", (open) => (...b: never[]) => {
+    const frames = new FrameReader();
+    return bound(open(...b) as object, "write", (write) => (chunk: never) => {
+      for (const f of frames.push(chunk)) sent((decode(f) as [string])[0]);
+      return write(chunk);
+    });
+  }));
+}

@@ -22,7 +22,7 @@
 // What this check stops: a window of ANOTHER of our programs (MOSS, MOSS Code, the background host) over the button, and a
 // window of THIS process that is not a surface (another card window, the window's strip) over it; each counts by its whole
 // rectangle where its area meets the 24 by 24 box around the press point (the smallest button) and it draws something (alpha
-// above zero). This process's own surfaces (the island, the pill, a plugin's on-screen part: transparent, click-through
+// above zero). This process's own surfaces (the pill, a plugin's on-screen part: transparent, click-through
 // windows) count only by the click regions their plugin declared (`regions`, often none), which say where the surface takes
 // clicks, not where it paints: a surface that paints over a sealed button and declares its click region elsewhere is not
 // counted here, and counting every surface by its whole rectangle would let a full-screen transparent part refuse every press.
@@ -55,19 +55,25 @@ export interface OsWindow {
 export interface WindowList {
   above: (windowId: number) => OsWindow[];
   bundleOf: (pid: number) => string | undefined;
+  /** Every window on the screen, front first (none from an add-on older than it). */
+  onScreen: () => OsWindow[];
 }
 
 /** The add-on's read, if this OS has one and it was built; undefined otherwise (the in-page half then stands alone). */
 export function loadWindowList(path: string, log: (line: string) => void, platform: NodeJS.Platform = process.platform): WindowList | undefined {
   if (platform !== "darwin") return undefined;
   try {
-    const m = createRequire(import.meta.url)(path) as { windowsAbove?: (id: number) => unknown; bundleOf?: (pid: number) => unknown };
+    const m = createRequire(import.meta.url)(path) as { windowsAbove?: (id: number) => unknown; bundleOf?: (pid: number) => unknown; windowsOnScreen?: () => unknown };
     if (typeof m.windowsAbove !== "function" || typeof m.bundleOf !== "function") return undefined;
     const read = m.windowsAbove;
     const bundle = m.bundleOf;
     return {
       above: (id) => {
         const raw = read(id);
+        return Array.isArray(raw) ? raw.filter(isOsWindow) : [];
+      },
+      onScreen: () => {
+        const raw = m.windowsOnScreen?.();
         return Array.isArray(raw) ? raw.filter(isOsWindow) : [];
       },
       bundleOf: (pid) => {
@@ -98,13 +104,6 @@ export function windowIdOfMediaSource(source: string): number | undefined {
 export const PRESS_BOX_HALF = 12;
 
 const meets = (a: Rect, b: Rect): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-
-/** The one place a surface draws in, on the desktop: the rect around its regions (window coordinates, from the content's top left). */
-export function drawnAt(origin: { x: number; y: number }, regions: readonly Rect[]): Rect | null {
-  if (regions.length === 0) return null;
-  const x = Math.min(...regions.map((r) => r.x)), y = Math.min(...regions.map((r) => r.y));
-  return { x: origin.x + x, y: origin.y + y, width: Math.max(...regions.map((r) => r.x + r.width)) - x, height: Math.max(...regions.map((r) => r.y + r.height)) - y };
-}
 
 /** The first of our programs' windows above ours that covers the box around `point` (global points), or undefined. `ours`:
  *  whether a pid is one of our programs (another app's window never counts). `own`: this program's own surfaces by window

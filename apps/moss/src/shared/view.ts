@@ -2,10 +2,11 @@ import { windowText } from "./window-words";
 // What MOSS's main process hands its window (spec §3.6 "What the engine gives MOSS as plain data", §6.10): plain data,
 // states and names, never a sealed card's text and never markup. The window draws it with React text nodes only. Types
 // alone, shared by the main process and the window (no Node, no DOM).
-import type { ActivityState, AtWork, BotFace, ChatReach, ToolAvailability } from "@waifucave/moss-protocol";
+import type { ActivityState, AtWork, BotFace, ChatReach, Told, ToolAvailability } from "@waifucave/moss-protocol";
 import type { AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import { modelEnds } from "@waifucave/moss-plugin-sdk/session-words";
 import type { RemoteScreenPort } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import type { WorkPort } from "../../../../plugins/moss/plugins/screen-view/client/work/work";
 import type { TabTakeOver } from "./take-over";
 
 /** A face's pinned traits (§6.9, lane BT's record): shape, colour, eyes and temper, each optional, the rest from the name. */
@@ -18,11 +19,16 @@ export type PieceState = "ready" | "waiting" | "failed";
 
 export type ConnectionKind = "connecting" | "starting-engine" | "connected" | "reconnecting" | "behind" | "refused" | "unavailable" | "stopped";
 
+/** How large a bot's character stands at the top of its chat. */
+export type FigureSize = "small" | "medium" | "large";
+
 export interface BotRow {
   id: string;
   name: string;
   /** The traits the person pinned (shape, colour); the rest comes from the name. */
   face?: BotFace;
+  /** Its picture, where it has a character: square, for a circle (a `data:` URL). */
+  portrait?: string;
   /** From the activity feed; `idle` until the feed says otherwise. */
   mood: ActivityState;
   /** The tool's wire name while `working`, never its arguments. */
@@ -46,6 +52,8 @@ export interface CardRow {
   kind: string;
   /** A change the person made themselves (a device added, a level changed): confirmed where they made it, so the strip draws it without "needs you". */
   own?: true;
+  /** The person started what it asks about (a plugin, a setting, a device): Settings shows it while it is open, and the bell has it too. */
+  mine?: true;
   /** A title and one sentence (the no-internet card): its frame starts small and grows to what the page says it needs. */
   short?: true;
   /** It asks whether an app may be used: its page is a small card, so its frame starts low. */
@@ -63,6 +71,8 @@ export interface CardRow {
 export interface NoticeRow {
   id: string;
   text: string;
+  /** The keys of `text` and `said` (`toldWords`), where the engine sends them. */
+  told?: { text?: Told; said?: Told };
   reviewFolder?: true;
   /** The computer, folder, file and bot it is about, each as a quoted name shortened in the middle, joined in one line; absent when it names none. */
   where?: string;
@@ -81,7 +91,11 @@ export interface MossView {
   firstRun?: boolean;
   checkpoint?: string;
   sharedSetup?: boolean;
-  connection: { kind: ConnectionKind; reason?: string };
+  /** `why`: the engine that answers isn't one MOSS can use yet; the start page says the reason then. */
+  connection: { kind: ConnectionKind; reason?: string; /** A release notice's title, for the start page's card; `asks`: the person has something to do. */ title?: string; asks?: true };
+  /** An update that waits for the person's press alone, because they went back from it: its line and its button. No `text`: the connection's
+   *  own line says it. */
+  update?: { text?: string; button?: string };
   pieces: Partial<Record<Piece, PieceState>>;
   /** The bots list has not been read yet on this connection (the engine is slow to answer, or not ready): the window says
    *  it is loading, never that there are no bots. Absent once the list has answered. */
@@ -112,12 +126,14 @@ export interface MossView {
   devicesRev?: number;
   /** Moves when a setting changed (here, on another device, or by a bot): an open Settings and bot panel read theirs again. */
   settingsRev?: number;
+  /** Moves when a bot changed, was archived or came back: its panel and the archive read theirs again. */
+  botsRev?: number;
   /** The window language shared by both desktop apps on this environment. */
   language?: string;
   /** Moves when a routine changed (its file, or MOSS asked in a chat): an open Routines tab reads them again. */
   routinesRev?: number;
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
-   *  has none to give). The window shows a small count and a short list; the island shows the newest one when no window is in front. */
+   *  has none to give). The window shows a small count and a short list. */
   notices?: { unseen: number; items: NoticeRow[] };
   /** Who runs the bots now (the engine's lease, `main.get` and `lease_changed`), when known. Absent before the first read. `name` is that computer's name when this computer knows it. */
   botsRun?: BotsRunRow;
@@ -255,7 +271,7 @@ export interface Attachment {
 /** A file as the window shows it, and whose it is: one a bot or the person sent (`seq` and `n` where the engine knows it by them), or one in
  *  the bot's own folder (`path`). */
 export interface ShownFile extends Attachment { bot: string; path?: string }
-/** Only the window's temporary addresses cross the bridge. */
+/** Only the window's temporary addresses cross the bridge. A `page` comes with its source as `text`. */
 export interface FileLook { picture?: string; text?: string; page?: string; media?: { url: string; mediaType: string } }
 
 /** One question a bot asked (`AskUserQuestion`): its words and its options, as plain data. */
@@ -284,6 +300,8 @@ export interface QuestionState {
 export const MESSAGE_MAX = 100_000;
 
 export interface Message {
+  /** A core receipt in the conversation. The name alone. */
+  savedSecret?: string;
   id: string;
   from: "user" | "bot" | "note" | "question" | "report";
   /** A report or a message from someone else (a coding agent, another bot, a session, a plugin), when `from` is `report`: a small card
@@ -318,6 +336,8 @@ export interface Message {
   failureDetail?: string;
   /** A note about the connection, a plan or the model, which the bot can't say itself: a card like a failed turn's, orange, or red when the model has ended. */
   warning?: Warning;
+  /** Its words by their key, where the engine sends one. */
+  told?: Told;
   /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */
   opened?: string;
   /** The `seq` of the event this message was first shown as, which a later delivery change names. */
@@ -382,6 +402,8 @@ export interface RoutineRow {
   once?: true;
   /** Its runs of the last 30 days, and how many brought something. */
   lately?: { runs: number; brought: number };
+  /** Who made it, as far as that is known, and when. */
+  made?: { by: "itself" | "conversation"; at?: number };
   /** Its schedule trigger as written (`every 6h`, `0 8 * * 1-5`), for the edit form; none when it has no schedule. */
   scheduleSpec?: string;
   /** The type of the plugin's trigger that starts it, where that alone does. */
@@ -472,6 +494,7 @@ export interface ToolRow {
 }
 
 export interface PluginRow {
+  labels?: string[] | undefined;
   id: string;
   name: string;
   enabled: boolean;
@@ -481,6 +504,8 @@ export interface PluginRow {
   unconnected?: string[];
   /** The servers of its connectors that say of none of their tools whether it only reads. */
   unmarked?: string[];
+  /** From where its tools on a device are used; absent where it has none there. */
+  place?: "attached" | "home";
 }
 
 /** MOSS's own Settings (spec §6.10, R8): each section is the engine's data, or "waiting" while its piece isn't served. */
@@ -510,10 +535,18 @@ export interface BotSetting {
   description?: string;
   /** `detail`: a few words beside it, such as its price; `help`: a sentence shown while it is the one picked. */
   options?: { value: string; title: string; detail?: string; help?: string }[];
+  /** The options aren't all there is: another may be typed. */
+  more?: true;
+  /** The plugin offers its default through a null write. */
+  reset?: true;
   min?: number;
   max?: number;
   value?: unknown;
   set: boolean;
+  /** `look`: about how the bot looks, so it stands on its look page. */
+  about?: "look";
+  /** What it needs isn't there now: not shown. */
+  idle?: true;
 }
 
 /** A bot's own record for its Edit view (the person's: name, model, effort, face pins). The instructions' text is read on
@@ -527,14 +560,13 @@ export interface BotRecordRow {
   isDefault?: boolean;
   /** The "visual answers" switch: absent reads as on. */
   visualAnswers?: boolean;
-  /** Whether it starts things by itself: absent reads as on. */
+  /** "Sets routines by itself": absent reads as on. */
   ownWork?: boolean;
+  /** Whether its pages may open what is on the local network (the settings list's entry); absent where that can't be changed. */
+  lan?: boolean;
   face?: BotFace;
   instructionsBytes: number;
 }
-
-/** One of a bot's looks for something to do by itself (the protocol's `BotLook`). */
-export interface BotLookRow { at: number; endedAt?: number; outcome: "running" | "nothing" | "did" | "stopped" | "failed"; found?: string; said?: string }
 
 /** A change to a bot's record or instructions; `null` clears a field back to the default. */
 export interface BotEdit {
@@ -568,16 +600,18 @@ export interface ModelRow {
 
 /** A model's row in a picker: its name, its provider, and what is to be known before picking it. */
 export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | "endsOn">): string {
-  return `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}${m.endsOn === undefined ? "" : ` · ${modelEnds(m.endsOn)}`}`;
+  return `${m.title} · ${m.provider}${m.ready ? "" : ` ${windowText("moss.bots.model.notSignedIn")}`}${m.endsOn === undefined ? "" : ` · ${modelEnds(m.endsOn)}`}`;
 }
 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */
 /** One thing picked or dropped for the composer: its name and id (never a path or bytes); `note` is one plain line to show
- *  (a picture over 10 MB goes as a file). */
+ *  (a picture over 5.8 MB goes as a file). */
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL), where there is one. */ preview?: string }
 
 /** What the main process asks the window to show: a bot's conversation, the settings page (the app menu's Settings item), or the panel a new bot is made in. */
-export type ShowWhat = { bot: string } | { page: "settings"; section?: string; item?: string } | { page: "new-bot" };
+export type ShowWhat = { bot: string } | { page: "settings"; section?: string; item?: string } | { page: "new-bot" }
+  /** What the person started and has to confirm, from its notification: it stands over the window, or over Settings while those are open. */
+  | { card: string };
 
 /** The notifier's switches, by its own field names. */
 export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "sounds"] as const;
@@ -609,7 +643,7 @@ export interface OpenedReplyFile { ok: boolean; exists?: boolean; size?: number;
 export interface MossBridge {
   menuDraft?(bot: string): Promise<string>;
   menuPreferences?(change?: { enabled: boolean; shortcut: string }): Promise<MenuPreferences | undefined>;
-  menuAction?(action: MenuAction): void;
+  menuAction?(action: MenuAction): void | Promise<string | undefined>;
   view(): Promise<MossView>;
   onView(fn: (view: MossView) => void): () => void;
   /** What the window shows now: a bot's conversation, or a page with none (presence's `showing`). */
@@ -635,13 +669,13 @@ export interface MossBridge {
   replyThread?(bot: string, message: string): Promise<{ messages: Message[]; more: boolean } | undefined>;
   /** Opens a connector's page a message of `bot`'s names (`Message.page`): the address its frame loads, and the most height it gets. Undefined: it
    *  can't be shown any more. */
-  pageOpen?(bot: string, callId: string): Promise<{ src: string; maxHeight: number } | undefined>;
+  pageOpen?(bot: string, callId: string): Promise<{ src: string; maxHeight: number } | "waiting" | undefined>;
   pageClose?(src: string): void;
   /** One JSON-RPC message from the page at `src`. Whether the person pressed in it is main's to say. */
   pageRequest?(bot: string, callId: string, message: unknown, src: string): Promise<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string } | undefined>;
-  /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 10 MB is a picture (at most
+  /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 5.8 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
-  pickAttachments(): Promise<Attached[]>;
+  pickAttachments(): Promise<Attached[] | { why: string }>;
   /** Files dropped or pasted, including pictures without paths. Main keeps them as it does the dialog's. */
   dropAttachments(files: readonly File[]): Promise<Attached[] | { why: string }>;
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
@@ -658,8 +692,12 @@ export interface MossBridge {
   fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
+  editorCatalogue?(): Promise<import("./editors").EditorCatalogue>;
   editorOpen?(file: ShownFile, mode: "draft" | "open" | "preview"): Promise<string | undefined>;
   editorClose?(src: string): void;
+  /** The document of a bot's character, or undefined where it has none; `have`: the one shown now, answered again while it still holds. */
+  figureOpen?(bot: string, have?: string, still?: boolean, small?: boolean): Promise<{ src: string; size: FigureSize } | undefined>;
+  figureClose?(src: string): void;
   fileLook?(file: ShownFile): Promise<FileLook>;
   libraryPage?(id: string): Promise<string | undefined>;
   /** A small preview of one of the library's files: a picture (a data URL) or a text's beginning. */
@@ -668,8 +706,8 @@ export interface MossBridge {
   createBot(name: string, model?: string, face?: BotFace, effort?: string, /** What it should do, in the person's words; its instructions. */ instructions?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
   /** Puts a bot at `index` of the pinned or of the others, counted without it (`bot.setOrder`). */
-  placeBot(bot: string, to: { pinned: boolean; index: number }): void;
-  pinBot(bot: string, pinned: boolean): void;
+  placeBot(bot: string, to: { pinned: boolean; index: number }): void | Promise<string | undefined>;
+  pinBot(bot: string, pinned: boolean): void | Promise<string | undefined>;
   /** The bot's routines on every environment; `away`: those that can't be reached now, so theirs aren't among them. */
   routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }>;
   /** What can start one of the bot's routines beside a time, where the bot runs; undefined when it can't be read, as from an environment whose MOSS is older. */
@@ -691,8 +729,6 @@ export interface MossBridge {
   removeRoutine?(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A bot's memory files and one file's text (`memory.list`, `memory.read`): read only. */
   memory(bot: string): Promise<MemoryFileRow[] | { waiting: true }>;
-  /** What a bot did by itself, the newest first, and when it looks next (`bot.looks`). */
-  botLooks?(bot: string): Promise<{ looks: BotLookRow[]; next?: number } | { waiting: true }>;
   memoryFile(bot: string, path: string): Promise<{ text: string } | { ok: false; why: string }>;
   pictures(bot: string): Promise<PictureRow[] | { waiting: true }>;
   openPicture(id: string): Promise<boolean>;
@@ -721,6 +757,8 @@ export interface MossBridge {
    *  Main applies it to the window as it answers. */
   guideStep?(step: string): Promise<void>;
   retryEngine(): Promise<void>;
+  /** Installs the update of `MossView.update`; main takes it only right after the person's own press. */
+  installUpdate(): Promise<boolean>;
   appearance(): Promise<{ theme: Theme } | { waiting: true }>;
   /** A person's pick of the look; main takes it only right after their own press, and applies it once the engine kept it. */
   setAppearance(theme: Theme): Promise<boolean>;
@@ -728,13 +766,13 @@ export interface MossBridge {
   appIcon(): Promise<string>;
   /** A person's pick of the app icon; main takes it only right after their own press and wears it at once. */
   setAppIcon(choice: string): Promise<boolean>;
-  /** The notifier's own switches (the `moss/notifications` plugin's settings, as MOSS Code's Settings and its Plugins page edit
+  /** The notifier's own switches (the desktop notifier's settings, as MOSS Code's Settings and its Plugins page edit
    *  them): none when the engine has no such plugin. */
   notifications(): Promise<NotificationSwitches | { waiting: true }>;
   /** A person's flip of one switch; main takes it only right after their own press. The engine's why when it isn't kept. */
   setNotification(key: NotificationKey | `push.${string}`, on: boolean): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A computer's approval level: the engine raises a sealed card (a sensitive change), which the router places here. */
-  setLevel(computer: string, level: string): Promise<boolean>;
+  setLevel(computer: string, level: string): Promise<{ ok: boolean; why?: string }>;
   /** One of Settings' own engine calls (main/settings-calls.ts names them all): a change only right after the person's press.
    *  Absent on an older main process. */
   settingsCall?(method: string, params: unknown): Promise<{ ok: true; value: unknown } | { ok: false; why?: string }>;
@@ -742,6 +780,7 @@ export interface MossBridge {
    *  Settings. Absent on an older main process. */
   setAttachMode?(mode: string): Promise<boolean>;
   setBotToolType?(bot: string, value: string): Promise<boolean>;
+  setBotLan?(bot: string, on: boolean): Promise<boolean>;
   /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. Only the host approves.
    *  The joining window shows the words for comparison. The engine's why on a refusal. */
   submitSecret(request: string, value: string | null): Promise<boolean>;
@@ -752,8 +791,9 @@ export interface MossBridge {
   /** A tool's permission (always allow / ask / always block), the person's own, after their press. */
   setPermission(server: string, tool: string, permission: "allow" | "ask" | "deny"): Promise<boolean>;
   /** Signs in with one of a plugin's `auth` entries: a key goes in once and never comes back; for a browser sign-in
-   *  main opens the page itself (the window never sees the link). */
-  signIn(pluginId: string, index: number, key?: string): Promise<{ state: string } | { ok: false; why: string }>;
+   *  main opens the page itself (the window never sees the link). `then`: what the same press is for besides, the sign-in to the person's
+   *  account the provider is reached with, or the choice a key was given for (`picked`: whether it was kept). */
+  signIn(pluginId: string, index: number, key?: string, then?: { account?: "discord" | "google"; pick?: { computer: string; id: string; value: string } }): Promise<{ state: string; picked?: boolean } | { ok: false; why: string }>;
   /** Signs out of one entry, after the person's yes on a sealed card the router places here. */
   signOut(pluginId: string, index: number): Promise<boolean>;
   /** "Renew here instead" on a sign-in whose renewing computer is off (`renewsOn.id`): this computer renews it from then
@@ -815,6 +855,8 @@ export interface MossBridge {
   takeOver?: TabTakeOver;
   /** Watching and driving another of the person's computers from the side panel. Absent: the panel offers no remote screen. */
   remoteScreen?: RemoteScreenPort;
+  /** Who uses a computer now: the card in a bot's chat and its Screen page. */
+  work?: WorkPort;
   models(): Promise<ModelRow[] | { waiting: true }>;
   /** The setup guide: the home's setup as the engine has it now, the model providers to add, a provider's terms opened in
    *  the person's browser by main, the default model picked, and the guide skipped (the engine's, for both apps). */
@@ -873,7 +915,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   dragOut: "none",
   fileInFront: "none",
   openShown: "none",
-  editorOpen: "none", editorClose: "none",
+  editorCatalogue: "none", editorOpen: "none", editorClose: "none", figureOpen: "none", figureClose: "none",
   fileLook: "none",
   libraryPage: "none",
   libraryPreview: "none",
@@ -886,7 +928,6 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   runRoutine: "call",
   editRoutine: "call", removeRoutine: "call", copyRoutineAddress: "call", createRoutine: "call",
   memory: "none",
-  botLooks: "none",
   memoryFile: "none",
   pictures: "none",
   openPicture: "none",
@@ -906,6 +947,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   setBotSetting: "call",
   guideStep: "none",
   retryEngine: "none",
+  installUpdate: "none",
   appearance: "none",
   setAppearance: "call",
   appIcon: "none",
@@ -916,6 +958,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   settingsCall: "call",
   setAttachMode: "call",
   setBotToolType: "call",
+  setBotLan: "call",
   submitSecret: "call",
   pairBegin: "call",
   pairJoin: { hand: "pairJoin" },
@@ -952,6 +995,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   pictureInput: "none",
   takeOver: "none",
   remoteScreen: "none",
+  work: "none",
   models: "none",
   setup: "none",
   setupProviders: "none",

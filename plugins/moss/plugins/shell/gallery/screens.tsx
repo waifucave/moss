@@ -34,6 +34,9 @@ import { RoutinesSample, SAMPLE_ROUTINES, type RoutinesAt } from "../../canvas/g
 import { ProjectsSample, SAMPLE_PROJECTS, type ProjectsAt } from "../../canvas/gallery/projects";
 import { CanvasBar, CanvasStart } from "../../canvas/client/entry";
 import "../../canvas/client/styles.css";
+import codexManifest from "../../agent-codex/moss.json";
+import codexMark from "../../agent-codex/codex.svg" with { type: "text" };
+import claudeMark from "../../agent-claude-code/claude-code.svg" with { type: "text" };
 import markOnDark from "../../../../../assets/brand/moss-code/mark/shards-mark-on-dark.svg" with { type: "text" };
 import markOnLight from "../../../../../assets/brand/moss-code/mark/shards-mark-on-light.svg" with { type: "text" };
 import "../../canvas/client/new-session.css";
@@ -435,7 +438,8 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
 /** What each screen is about: the selector(s) of its subject inside the story. shoot.mjs fails a screen whose subject element is missing, has no size or draws
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
-  "look-input": ".cl-conv-input", "look-input-plan": [".cl-conv-input", ".cl-composer__plan"],
+  "look-session-icons": [".cl-sidebar", ".cl-tabs__scroll [data-agent-mark=mask]", ".cl-tab__agent [data-status=done]"],
+  "look-closing": ".cl-closing", "look-input": ".cl-conv-input", "look-input-plan": [".cl-conv-input", ".cl-composer__plan"],
   "look-input-later": ".cl-conv-input", "look-input-back": ".cl-conv-input",
   "browser-did-not-load": ".cl-browser__placeholder",
   "refused-page": ".cl-window__main .moss-part-missing",
@@ -805,6 +809,11 @@ const inputStory = (scene: "alone" | "plan" | "later" | "back"): ScreenConfig =>
     ...(scene === "back" ? { act: { kind: "press", target: ".cl-conv-input__go", closes: ".cl-conv__jump" } } : {}),
   };
 };
+/** The same decision, left by the agent as its turn ended: the card over the box, and the session's row marked. */
+const closingStory = (): ScreenConfig => {
+  const c = inputStory("alone"), { inputQuestion: _reminder, ...session } = c.world!.extraSessions![0]!;
+  return { ...c, world: { ...c.world, extraSessions: [{ ...session, needsYou: { cards: 0, questions: 1 }, closing: { id: "closing-1", recap: "All twelve walks have a trail map and a route card. The index is still empty.", ask: "Group the index by distance?", actions: ["Group by distance", "By starting point"] } }] } };
+};
 /** The overview beside a conversation, its sections in an order of the person's. */
 const sections = (more: Partial<ScreenConfig> = {}, order?: string): ScreenConfig => { const c = code(["session"], LONG_ITEMS); return { ...c, world: { ...c.world, ...(order === undefined ? {} : { settings: { sections: order } }) }, ...more }; };
 /** Commands and a task their agent gave no words for: what a list shows of them until each has its short label, and then. */
@@ -861,6 +870,7 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "look-live-open", title: "The same, opened from the step", notes: "1512 × 950. View live output was pressed: the background tasks beside the conversation, that task unfolded with its command and what it printed. The conversation is narrow: the plan's note in three lines, signs alone under the box.", config: poster([], { act: { kind: "press", target: ".cl-conv-tools__live" } }) },
   { id: "look-live-printed", title: "The same once it printed something", notes: "1512 × 950. What it prints stands under its command and goes on by itself.", config: poster([], { act: { kind: "press", target: ".cl-conv-tools__live" } }, "proof: drawing\nproof: drawing\nproof: colours checked\n") },
   { id: "look-input", title: "A question in a reply", notes: "The reminder stands just over the box.", config: inputStory("alone") },
+  { id: "look-closing", title: "What an agent leaves as its turn ends", notes: "Over the box: where things stand, its question and two answers. The session's row says it waits.", config: closingStory() },
   { id: "look-input-plan", title: "A question and the plan", notes: "The plan row sits between the reminder and the box.", config: inputStory("plan") },
   { id: "look-input-later", title: "A question several messages back", notes: "Later work leaves the decision open.", config: inputStory("later") },
   { id: "look-input-back", title: "Back at the question", notes: "A press brings the question into view. The way back to the end is above the reminder.", config: inputStory("back") },
@@ -873,6 +883,28 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   ...([["update", "An update to install, over the account and its plan", { state: "ready" }], ["update-waiting", "The update waits for an agent", { state: "waiting", agents: 1, bots: 0 }]] as const).map(([id, title, update]) => (
     { id: `look-${id}`, title, notes: "1512 × 950. At the foot of the sidebar: the update's row, the line, the person's name with the plan's word, and the ring of what is used of it.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, answers: { "app.update": () => update } } } })),
   { id: "look-account-least", title: "A long name and a plan in the narrowest sidebar", notes: "1512 × 950. The name fades out; the plan's word and the ring stay whole.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, accountName: LONG_PERSON, settings: { sidebarWidth: 200 } } } },
+  { id: "look-session-icons", title: "Session icons", notes: "The app tile, the shared shard, two agent marks and a letter. Session rows have only their state.", config: {
+    start: { route: CODE_TAB, tabs: ["session-panels", "session-hub", "session-docs", "session-check", "session-read"] },
+    world: {
+      transcripts: { "session-panels": { items: CODE_ITEMS } },
+      sessionExtras: {
+        "session-panels": { backend: "moss-code" },
+        "session-hub": { backend: "codex" },
+        "session-docs": { backend: "claude-code", status: "prompting" },
+      },
+      extraSessions: [
+        { id: "session-check", kind: "coding", backend: "orchid", title: "Check labels", computer: "Studio", status: "failed", startedAt: NOW - 90000, updatedAt: NOW - 5000 },
+        { id: "session-read", kind: "coding", backend: "codex", title: "Read notes", computer: "Studio", status: "idle", startedAt: NOW - 80000, updatedAt: NOW - 6000 },
+      ],
+      sessionStates: { "session-read": "done" },
+      answers: { "agent.backends": () => ({ backends: [
+        { id: "moss-code", name: "MOSS Code", computers: [] },
+        { ...codexManifest.contributes.agentBackends[0], icon: mark(codexMark), computers: [] },
+        { id: "claude-code", name: "Claude Code", icon: mark(claudeMark), computers: [] },
+        { id: "orchid", name: "Orchid", computers: [] },
+      ] }) },
+    },
+  } },
   { id: "look-tabs", title: "Three session tabs and a panel of three", notes: "1512 × 950. The open tab alone has a ground, a rim and its cross, among the sessions as in the panel's row; the others are an icon and a name.", config: LOOK_TABS },
   { id: "look-tab-cross", title: "The pointer on another session's tab", notes: "1512 × 950. The tab under the pointer shows its cross too, at the place the open one has it; no tab and no name moves.", config: withAct(LOOK_TABS, { kind: "hover", target: '.cl-tab[data-tab="session-docs"] .cl-tab__close' }) },
   { id: "look-tab-cross-panel", title: "The pointer on another tab of the panel", notes: "1512 × 950. The same in the panel's row.", config: withAct(LOOK_TABS, { kind: "hover", target: '.cl-panel-tabs .cl-tab:not([data-active]) .cl-tab__close' }) },
@@ -957,7 +989,7 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
   { id: "settings-devices", title: "Settings: devices", notes: "The devices page manages them (R3): pair one by a code, remove one, choose the main environment; each change asks on a card.", config: { start: { route: { route: "settings", params: { section: "devices" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "settings-device-away", title: "Settings: removing an environment that is off", notes: "The card over the Devices page, before the press: its access ends at once, its copies of the keys go when it is next online, and what to do if it is lost.", config: { start: { route: { route: "settings", params: { section: "devices" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, cards: [removalCard()] } } },
   { id: "settings-screen", title: "Settings: the screen row", notes: "The row for MOSS Screen's two macOS permissions in the Devices page, opened at it: Screen Recording is off, with Allow….", config: { start: { route: { route: "settings", params: { section: "devices", item: "screen" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
-  { id: "settings-device-item", title: "Settings opened at a device", notes: "How the island's Devices tab opens it (lane E's useOpen, a section and an item): the Laptop's row is brought into view and marked until you move on.", config: { start: { route: { route: "settings", params: { section: "devices", item: "dev_laptop" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
+  { id: "settings-device-item", title: "Settings opened at a device", notes: "How a place opens it (lane E's useOpen, a section and an item): the Laptop's row is brought into view and marked until you move on.", config: { start: { route: { route: "settings", params: { section: "devices", item: "dev_laptop" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "plugins-installed", title: "The Plugins page: what is installed", notes: "What needs you first, then a few of your plugins and the rest behind Show all. The search, what they bring, the order and Add are in one row.", config: { start: { route: { route: "plugins", params: {} } } } },
   { id: "plugins-detail", title: "The Plugins page: one plugin opened", notes: "Its source, what its OK lets it do, its tools, settings, sign-ins and log; Remove asks on a sealed card.", config: { start: { route: { route: "plugins", params: { id: "alpha" } } } } },
   { id: "plugin-index", title: "The plugin index", notes: "Search the indexes you added: what's installed, what has a newer version, what isn't reviewed. Install asks for the plugin's OK on a sealed card.", config: { start: { route: { route: "plugins", params: { tab: "find" } } } } },

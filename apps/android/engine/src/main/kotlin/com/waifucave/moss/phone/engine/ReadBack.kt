@@ -19,6 +19,15 @@ internal object ReadBack {
     /** How far before the call a session's or bot's start may be stamped (the two clocks differ a little). */
     const val SKEW_MS = 60_000L
 
+    /** Even after looking, an unanswered start may have happened. */
+    suspend fun starting(call: suspend () -> String, uncertain: (Throwable) -> Boolean, readBack: suspend () -> String?): String = try {
+        afterUncertain(call, uncertain, readBack)
+    } catch (e: CancellationException) { throw e }
+    catch (e: Exception) {
+        if (uncertain(e)) throw com.waifucave.moss.phone.model.StartUnconfirmed()
+        throw e
+    }
+
     /** Runs `call`; on an `uncertain` failure, `readBack` decides: its answer stands for the call's, or the failure does. */
     suspend fun <T : Any> afterUncertain(call: suspend () -> T, uncertain: (Throwable) -> Boolean, readBack: suspend () -> T?): T {
         try {

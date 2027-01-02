@@ -4,6 +4,8 @@
 // tell. A headless run never shows one: nothing it runs may open a window or play a sound. Pure apart from what it is
 // handed, so the rules are unit-tested.
 
+import { randomUUID } from "node:crypto";
+
 export interface NotifyRequest {
   id: string;
   title: string;
@@ -47,16 +49,45 @@ export interface Shown {
   close(): void;
 }
 
-/** Notifications kept while they can still be pressed: one nobody holds is collected, and its click with it. A closed one may lie in the system's list and be pressed
- *  there, so they go by number, not by their closing. */
-export class KeptNotices<N> {
-  readonly #kept: N[] = [];
-  keep(n: N): N {
-    this.#kept.push(n);
-    if (this.#kept.length > 20) this.#kept.shift();
-    return n;
+/** The notifications about cards that wait, one for each card: said again, it takes the older one's place, and it goes once its card is over (answered here,
+ *  on another device, or withdrawn). Each is held until then: one nobody holds is collected, and its click with it. */
+export class CardNotices<N extends { close(): void }> {
+  readonly #shown = new Map<string, N>();
+  show(card: string, n: N): void {
+    this.#close(card);
+    this.#shown.set(card, n);
+  }
+  /** Takes away those whose card doesn't wait any more. */
+  settle(waits: (card: string) => boolean): void {
+    for (const card of [...this.#shown.keys()]) if (!waits(card)) this.#close(card);
+  }
+  /** Another program tells this card now: its notification here goes. */
+  withdraw(card: string): void { this.#close(card); }
+  #close(card: string): void {
+    const n = this.#shown.get(card);
+    this.#shown.delete(card);
+    try { n?.close(); } catch { /* already gone */ }
   }
 }
+
+const RUN = randomUUID();
+let shownSoFar = 0;
+/** The system's id of a notification (macOS): what it is about, and which run of the app showed it, so that one an earlier run left can be taken away. No two are
+ *  the same: one that takes another's place never goes with it. */
+export const systemId = (about: string): string => `${about}#${RUN}.${++shownSoFar}`;
+
+/** Takes away what an earlier run of the app left of `over`: the system still lists it (macOS alone does). */
+export async function takeLeft(system: { getHistory(): Promise<readonly { id: string }[]>; remove(ids: string[]): void }, over: (about: string) => boolean): Promise<void> {
+  const left = (await system.getHistory().catch(() => [])).map((n) => n.id).filter((id) => {
+    const at = id.lastIndexOf("#");
+    return at > 0 && !id.startsWith(`${RUN}.`, at + 1) && over(id.slice(0, at));
+  });
+  if (left.length > 0) system.remove(left);
+}
+
+/** A card's notification, by its card. */
+export const cardNotice = (card: string): string => `card:${card}`;
+export const cardOver = (waits: (card: string) => boolean) => (about: string): boolean => about.startsWith("card:") && !waits(about.slice(5));
 
 /** The notifications the app shows, by the daemon's id: a new one with the same id replaces the old. */
 export class Notifications {
@@ -65,6 +96,8 @@ export class Notifications {
   constructor(
     private readonly show: (req: NotifyRequest, onClick: () => void) => Shown | undefined,
     private readonly open: (session: string | undefined, id: string) => void,
+    /** Takes away one that isn't this run's, by its id. */
+    private readonly remove: (id: string) => void = () => {},
   ) {}
 
   notify(req: NotifyRequest, front: Front): { shown: boolean } {
@@ -81,6 +114,7 @@ export class Notifications {
 
   /** One by id, or every one. */
   close(id?: string): void {
+    if (id !== undefined && !this.shown.has(id)) this.remove(id);
     for (const [key, n] of [...this.shown]) {
       if (id !== undefined && key !== id) continue;
       this.shown.delete(key);

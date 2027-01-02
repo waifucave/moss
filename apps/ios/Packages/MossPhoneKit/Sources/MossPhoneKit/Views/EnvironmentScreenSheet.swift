@@ -28,6 +28,7 @@ struct EnvironmentScreenRow: View {
 }
 
 struct EnvironmentScreenSheet: View {
+    @Environment(\.demoExamples) private var examples
     let model: EnvironmentScreenModel
     let appName: String
     let app: PhoneApp
@@ -36,7 +37,8 @@ struct EnvironmentScreenSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        if let pairing {
+        if examples != nil { NavigationStack { DemoConnection() } }
+        else if let pairing {
             PairingScreen(model: pairing, appName: appName, simulatedCamera: simulatedCamera, onCancel: { self.pairing = nil }, onPaired: { added in
                 self.pairing = nil
                 model.paired(added)
@@ -65,7 +67,7 @@ struct EnvironmentScreenSheet: View {
         let name = model.name ?? ""
         switch model.step {
         case .opening:
-            DaybreakConnecting(loading: phoneText("Opening the screen"), retry: { await model.start() }).navigationTitle(name)
+            DaybreakConnecting(loading: phoneText("Opening the screen"), compact: true, retry: { await model.start() }).frame(maxWidth: .infinity, maxHeight: .infinity).navigationTitle(name)
         case .choosing(let names):
             PhoneList {
                 ForEach(names, id: \.self) { name in

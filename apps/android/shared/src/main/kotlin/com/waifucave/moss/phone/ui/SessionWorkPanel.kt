@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.vm.PanelTab
 import com.waifucave.moss.phone.vm.SessionsListModel
 import kotlinx.coroutines.*
 
@@ -27,31 +29,40 @@ internal suspend fun <T> workReply(read: suspend () -> T): T? =
 /** Shared only by the open session's conversation and its sheet. Output never goes in the index. */
 internal class WorkBoard(val id: String, val client: EngineClient, private val scope: CoroutineScope) {
     var list by mutableStateOf<SessionWork?>(null)
+    /** The tasks were asked for once, whatever came of it. */
+    var asked by mutableStateOf(false)
+        private set
     var jump by mutableStateOf<Long?>(null)
     var pins by mutableStateOf<List<AnswerPin>?>(null)
     var pages by mutableStateOf(emptyList<WorkPage>())
     var busy by mutableStateOf(false)
     var failed by mutableStateOf(false)
+    /** Why, where the environment says it. */
+    var refusal by mutableStateOf<String?>(null)
+        private set
     private var reading = 0
     private var readingPins = 0
 
     suspend fun readPins() {
         val n = ++readingPins
         val got = workReply { client.pins(id) }
-        if (n == readingPins) pins = got
+        // A reading that fails keeps what was read before.
+        if (n == readingPins && got != null) pins = got
     }
 
     suspend fun refresh() {
         val n = ++reading
         val got = workReply { client.work(id) }
-        if (reading == n) list = got
+        // A reading that fails keeps what was read before: a moment without the link says nothing about the tasks.
+        if (reading == n) { asked = true; if (got != null) list = got }
     }
     fun change(action: suspend () -> Unit) {
         if (busy) return
         busy = true
         scope.launch {
             try {
-                failed = workReply { action() } == null
+                refusal = null
+                failed = try { action(); false } catch (e: CancellationException) { throw e } catch (e: Exception) { refusal = (e as? EnvironmentRefused)?.words; true }
                 refresh()
             } finally { busy = false }
         }
@@ -60,7 +71,6 @@ internal class WorkBoard(val id: String, val client: EngineClient, private val s
     fun pin(seq: Long, on: Boolean) = change {
         client.pin(id, seq, on)
         readPins()
-        check(pins != null)
     }
     fun open(row: WorkRow? = null, overview: Boolean = false, at: WorkBoard = this) {
         pages = pages + WorkPage(at, row, overview)
@@ -72,7 +82,7 @@ internal val LocalWork = compositionLocalOf<WorkBoard?> { null }
 
 @Composable
 internal fun sessionWork(row: SessionRow?, sessions: SessionsListModel?, actions: List<ChatMessage>, reconnecting: Boolean,
-                         openSession: (SessionRow) -> Unit): WorkBoard? {
+                         model: ConversationModel, openSession: (SessionRow) -> Unit): WorkBoard? {
     if (row == null || sessions == null || row.chat || row.sideOf != null) return null
     val scope = rememberCoroutineScope()
     val board = remember(row.id, sessions) { WorkBoard(row.id, sessions.client, scope) }
@@ -86,10 +96,13 @@ internal fun sessionWork(row: SessionRow?, sessions: SessionsListModel?, actions
     }
     LaunchedEffect(board, front, row.pinsAt) { if (front) board.readPins() }
     val page = board.pages.lastOrNull()
-    if (page != null) WorkSheet(row, board, page, sessions) { board.pages = emptyList(); openSession(it) }
+    if (page != null) CompositionLocalProvider(LocalPanels provides remember(model, board) { PanelRow(model, board) }) {
+        WorkSheet(row, board, page, sessions) { board.pages = emptyList(); openSession(it) }
+    }
     val refused = page?.board?.takeIf { it.failed } ?: board.takeIf { it.failed }
     if (refused != null) AlertDialog(onDismissRequest = { refused.failed = false },
         title = { Text(phoneText("Couldn’t update the session")) },
+        text = refused.refusal?.let { why -> { Text(Sealed.visible(why)) } },
         confirmButton = { TextButton(onClick = { refused.failed = false }) { Text("OK") } })
     return board
 }
@@ -121,19 +134,20 @@ internal fun ProposalLine(board: WorkBoard, proposal: WorkProposal, sessions: Se
     var answering by remember(proposal.id) { mutableStateOf(false) }
     var starting by remember(proposal.id) { mutableStateOf(false) }
     var decided by remember { mutableStateOf<String?>(null) }
-    var failed by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun answer(start: Boolean) {
         if (answering) return
         answering = true
         starting = start
         scope.launch {
-            failed = workReply {
+            failed = try {
                 val id = board.client.answerProposal(board.id, proposal.id, start)
                 check(!start || id != null)
                 decided = id ?: ""
                 if (start) sessions.load()
-            } == null
+                null
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { (e as? EnvironmentRefused)?.words ?: phoneText("Couldn’t answer. Try again.") }
             answering = false
         }
     }
@@ -164,7 +178,7 @@ internal fun ProposalLine(board: WorkBoard, proposal: WorkProposal, sessions: Se
                             else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) { answers() }
                         }
                     }
-                    if (failed) Text(phoneText("Couldn’t answer. Try again."))
+                    failed?.let { Text(Sealed.visible(it)) }
                 }
             }
         }
@@ -177,11 +191,14 @@ private fun WorkSheet(row: SessionRow, root: WorkBoard, page: WorkPage, sessions
     val front = inFront()
     fun close() { root.pages = emptyList() }
     fun back() { root.pages = root.pages.dropLast(1) }
-    ModalBottomSheet(onDismissRequest = ::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MossTheme.colors.background) {
+    val column = LocalPanelColumn.current
+    val tab = PanelTab.Own(if (root.pages.firstOrNull()?.overview == true) CodePage.Overview else CodePage.Tasks)
+    val drawn: @Composable () -> Unit = {
         BackHandler(root.pages.size > 1, ::back)
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(if (column == null) .9f else 1f)) {
+            if (column != null) PanelHead(tab, ::close, within = root.pages.size > 1)
+            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            if (column == null || root.pages.size > 1 || page.row != null) Row(verticalAlignment = Alignment.CenterVertically) {
                 if (root.pages.size > 1) IconButton(onClick = ::back) { Icon(MossIcon.ArrowLeft.vector, phoneText("Back")) }
                 val title = when {
                     page.overview -> phoneText("Overview")
@@ -190,8 +207,9 @@ private fun WorkSheet(row: SessionRow, root: WorkBoard, page: WorkPage, sessions
                     else -> phoneText("Background tasks")
                 }
                 NameText(title, MossType.title, MossTheme.colors.text, Modifier.weight(1f))
-                TextButton(onClick = ::close) { Text(phoneText("Done")) }
+                if (column == null) TextButton(onClick = ::close) { Text(phoneText("Done")) }
             }
+            if (column == null && root.pages.size == 1 && page.row == null) PanelTabs(tab)
             key(page) {
                 LaunchedEffect(front) {
                     if (front) do {
@@ -201,13 +219,16 @@ private fun WorkSheet(row: SessionRow, root: WorkBoard, page: WorkPage, sessions
                     } while (isActive)
                 }
                 when {
-                    page.overview -> WorkOverview(row, board, sessions, open)
+                    page.overview -> WorkOverview(row, board, sessions, ::close, open)
                     page.row != null -> WorkDetail(root, board, page.row, sessions, open)
                     else -> WorkList(root, board)
                 }
             }
         }
+        }
     }
+    if (column != null) Beside(column, drawn) else ModalBottomSheet(onDismissRequest = ::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MossTheme.colors.background) { drawn() }
 }
 
 @Composable
@@ -283,7 +304,7 @@ internal fun WorkHeading(text: String) {
 @Composable
 private fun WorkList(root: WorkBoard, board: WorkBoard) {
     val list = board.list
-    if (list == null) { Text(phoneText("Couldn’t load tasks")); return }
+    if (list == null) { if (board.asked) Text(phoneText("Couldn’t load tasks")) else LinearProgressIndicator(Modifier.fillMaxWidth()); return }
     val (active, ended) = list.top.partition { it.running }
     LazyColumn {
         if (list.tasks.isEmpty()) item { WorkHeading(phoneText("No background tasks")) }

@@ -199,6 +199,22 @@ describe("showing and hiding", () => {
     expect(app.commands.at(-1)?.command).toEqual({ kind: "place", place: "headless", viewport: AGENT_VIEWPORT });
   });
 
+  test("the size the app says its page has is kept, whether its report comes before its answer or after; a click that names it is taken", async () => {
+    const { app, service } = setup();
+    const tab = await service.open(asAlpha, { owner: alpha });
+    // At the text size Large, with a screen reader on, the page is larger than the panel's own pixels.
+    const laid = { ...tab, place: "shown" as const, view: "browser", viewport: { width: 900, height: 540 } };
+    const command = app.command.bind(app);
+    app.command = async (id, c) => { if (c.kind === "place") service.report([{ kind: "changed", tab: laid }]); return command(id, c); };
+    expect((await service.show(person, tab.id, "browser", { width: 800, height: 480 })).viewport).toEqual({ width: 900, height: 540 });
+    const click = { type: "mousePressed", x: 850, y: 500, button: "left", clickCount: 1 };
+    expect(await code(service.cdp(person, tab.id, "Input.dispatchMouseEvent", click, { viewport: { width: 900, height: 540 } }))).toBeUndefined();
+    app.command = command;
+    expect((await service.show(person, tab.id, "browser", { width: 700, height: 400 })).viewport).toEqual({ width: 700, height: 400 });
+    service.report([{ kind: "changed", tab: laid }]);
+    expect((await service.list(person)).find((t) => t.id === tab.id)?.viewport).toEqual({ width: 900, height: 540 });
+  });
+
   test("a viewport is whole pixels within bounds", async () => {
     const { service } = setup();
     const tab = await service.open(asAlpha, { owner: alpha });

@@ -234,6 +234,11 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "portrait": {
+                  "type": "string",
+                  "maxLength": 16384,
+                  "pattern": "^data:image\\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$"
                 }
               },
               "required": [
@@ -255,7 +260,7 @@
       }
     },
     "bot.create": {
-      "doc": "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most 5 bots in any 24 hours (the desktop's own create has no such cap). The phone archives, restores or removes no bot and sets no user layer.",
+      "doc": "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most 5 bots in any 24 hours (the desktop's own create has no such cap). The phone can archive and restore bots. Permanent deletion and user layers stay on the desktop.",
       "owner": "BT",
       "direction": "to-daemon",
       "roles": [
@@ -598,6 +603,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "portrait": {
+                "type": "string",
+                "maxLength": 16384,
+                "pattern": "^data:image\\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$"
               }
             },
             "required": [
@@ -846,7 +856,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -957,7 +968,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1027,7 +1039,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -1257,6 +1270,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "portrait": {
+                "type": "string",
+                "maxLength": 16384,
+                "pattern": "^data:image\\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$"
               }
             },
             "required": [
@@ -1276,13 +1294,11 @@
         "additionalProperties": false
       }
     },
-    "bot.looks": {
-      "doc": "A bot's looks for something to do by itself over the last 30 days, the newest first, and when it looks next. The environment that runs the bots has them.",
+    "bot.figure": {
+      "doc": "The character a plugin gives a bot (its `figures` entry), for a paired phone to draw in place of the bot's face: its name, the page's one module and its files, each with its size and SHA-256. Without one, or where it can't be drawn, `figure` is absent and the face stays.",
       "owner": "BT",
       "direction": "to-daemon",
       "roles": [
-        "app",
-        "cli",
         "remote"
       ],
       "userOnly": true,
@@ -1290,71 +1306,169 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
-          "id": {
+          "bot": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "^[A-Za-z0-9._:-]+$"
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
           }
         },
         "required": [
-          "id"
-        ]
+          "bot"
+        ],
+        "additionalProperties": false
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
-          "looks": {
-            "maxItems": 300,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "at": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
+          "figure": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "page": {
+                "type": "object",
+                "properties": {
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "size": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 16777216
+                  }
                 },
-                "endedAt": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "outcome": {
-                  "type": "string",
-                  "enum": [
-                    "running",
-                    "nothing",
-                    "did",
-                    "stopped",
-                    "failed"
-                  ]
-                },
-                "found": {
-                  "type": "string",
-                  "maxLength": 400
-                },
-                "said": {
-                  "type": "string",
-                  "maxLength": 400
+                "required": [
+                  "sha256",
+                  "size"
+                ],
+                "additionalProperties": false
+              },
+              "files": {
+                "minItems": 1,
+                "maxItems": 512,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "size": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 268435456
+                    },
+                    "media": {
+                      "type": "string",
+                      "enum": [
+                        "application/json",
+                        "application/octet-stream",
+                        "text/plain",
+                        "audio/mpeg",
+                        "audio/ogg",
+                        "audio/wav",
+                        "image/png",
+                        "image/jpeg",
+                        "image/webp",
+                        "image/gif",
+                        "image/avif"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "sha256",
+                    "size",
+                    "media"
+                  ],
+                  "additionalProperties": false
                 }
               },
-              "required": [
-                "at",
-                "outcome"
-              ],
-              "additionalProperties": false
-            }
+              "main": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "about": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "name",
+              "page",
+              "files",
+              "main",
+              "about"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "bot.figureRead": {
+      "doc": "One piece, at most `BOT_FIGURE_PIECE` bytes, of a file `bot.figure` listed for this bot when it was last asked, by its SHA-256. A hash that isn't on that list is refused, and so is a file that changed since: the phone asks `bot.figure` again.",
+      "owner": "BT",
+      "direction": "to-daemon",
+      "roles": [
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "bot": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 268435456
+          }
+        },
+        "required": [
+          "bot",
+          "sha256"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dataBase64": {
+            "type": "string",
+            "maxLength": 699052
           },
           "next": {
             "type": "integer",
-            "minimum": 0,
+            "exclusiveMinimum": 0,
             "maximum": 9007199254740991
           }
         },
         "required": [
-          "looks"
+          "dataBase64"
         ],
         "additionalProperties": false
       }
@@ -1653,6 +1767,20 @@
                         "type": "boolean",
                         "const": true
                       },
+                      "about": {
+                        "type": "string",
+                        "enum": [
+                          "look"
+                        ]
+                      },
+                      "idle": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "someBot": {
+                        "type": "boolean",
+                        "const": true
+                      },
                       "min": {
                         "type": "number"
                       },
@@ -1665,6 +1793,11 @@
                       },
                       "defaultPending": {
                         "type": "boolean"
+                      },
+                      "page": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
                       },
                       "asks": {
                         "type": "boolean",
@@ -2410,6 +2543,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "portrait": {
+                "type": "string",
+                "maxLength": 16384,
+                "pattern": "^data:image\\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$"
               }
             },
             "required": [

@@ -20,6 +20,7 @@ on:
 run-name: ${{ inputs.keep && 'wm-win-mount-rows · kept' || '' }}
 
 permissions:
+  actions: read
   contents: read
   packages: read
 
@@ -185,8 +186,10 @@ jobs:
         shell: bash
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A plugin's build file may pin a CI artifact until its release is out (the editors' programs): it is read with this token.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          bun scripts/release/build.ts --channel latest
+          bun scripts/release/build.ts --channel latest --allow-ci-artifacts
           ls -l apps/desktop/out/dist
       - name: The apps installed, and what their engines say without WinFsp
         id: installed

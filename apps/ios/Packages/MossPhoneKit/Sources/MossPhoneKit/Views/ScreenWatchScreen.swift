@@ -32,31 +32,35 @@ struct ScreenNotHad: View {
 
 /// A computer's screen, a page of its own: the main display at once. Another one is chosen there.
 public struct ScreenDisplaysScreen: View {
+    @Environment(\.demoExamples) private var examples
     @State private var model: ScreenDisplaysModel
     @State private var watching: ScreenWatchModel?
     @Environment(\.dismiss) private var dismiss
     let computerName: String
+    /// What the page is called; the computer's name, where nothing else is said.
+    let title: String
     /// What leaving it says; nil: a cross.
     let leave: String?
 
-    public init(model: ScreenDisplaysModel, computerName: String, leave: String? = nil) {
-        _model = State(initialValue: model); self.computerName = computerName; self.leave = leave
+    public init(model: ScreenDisplaysModel, computerName: String, title: String? = nil, leave: String? = nil) {
+        _model = State(initialValue: model); self.computerName = computerName; self.title = title ?? computerName; self.leave = leave
     }
 
     public var body: some View {
-        if let watching {
+        if examples != nil { DemoConnection() }
+        else if let watching {
             ScreenWatchScreen(model: watching, computerName: computerName, displays: model.displays, away: model.away, watch: { model.watchModel(for: $0) },
                               // The displays may be others by now: it begins again from the start.
-                              again: { self.watching = nil }, leave: leave)
+                              again: { self.watching = nil }, title: title, leave: leave)
         } else {
             Group {
                 switch model.state {
-                case .loading, .loaded: DaybreakConnecting(loading: phoneText("Opening the screen"), retry: { await open() })
+                case .loading, .loaded: DaybreakConnecting(loading: phoneText("Opening the screen"), compact: true, retry: { await open() })
                 case .empty(let words), .failed(let words): ScreenNotHad(words: words) { await open() }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle(computerName)
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ScreenClose(words: leave) { dismiss() } }
             .task { await open() }
@@ -85,6 +89,7 @@ public struct ScreenWatchScreen: View {
     /// Begins again from the computer's displays, when no picture ever came.
     let again: () -> Void
     let computerName: String
+    let title: String
     /// What leaving it says; nil: a cross.
     let leave: String?
     /// A picture came: until then the page is only opening.
@@ -105,8 +110,8 @@ public struct ScreenWatchScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var still
 
-    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], away: [String] = [], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, again: @escaping () -> Void = {}, leave: String? = nil, typing: Bool = false) {
-        _model = State(initialValue: model); self.computerName = computerName; self.leave = leave; self.displays = displays; self.away = away; self.watch = watch; self.again = again; _typing = State(initialValue: typing)
+    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], away: [String] = [], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, again: @escaping () -> Void = {}, title: String? = nil, leave: String? = nil, typing: Bool = false) {
+        _model = State(initialValue: model); self.computerName = computerName; self.title = title ?? computerName; self.leave = leave; self.displays = displays; self.away = away; self.watch = watch; self.again = again; _typing = State(initialValue: typing)
     }
 
     public var body: some View {
@@ -135,7 +140,7 @@ public struct ScreenWatchScreen: View {
             // (Opened in the app's first moment, iOS hadn't heard yet that this page may turn.)
             if came, !shown { shown = true; PhoneOrientation.tell() }
         }
-        .navigationTitle(computerName)
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ScreenClose(words: leave) { dismiss() } }
         .task(id: ObjectIdentifier(model)) { model.start() }
@@ -193,7 +198,8 @@ public struct ScreenWatchScreen: View {
         Group {
             switch model.state {
             case .failed(let words), .ended(let words): ScreenNotHad(words: words) { again() }
-            case .starting, .live: DaybreakConnecting(loading: phoneText("Opening the screen"), retry: { again() })
+            // (In the page itself: a sheet of the system's stood over the picture for a while after it had come.)
+            case .starting, .live: DaybreakConnecting(loading: phoneText("Opening the screen"), compact: true, retry: { again() })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -207,8 +213,8 @@ public struct ScreenWatchScreen: View {
         let high = display.width > 0 ? (page.width - 24) * display.height / display.width * zoom.scale : page.height
         return VStack(spacing: 12) {
             if model.relayed { note(phoneText(ScreenWatchModel.relayWords), "screen-relay-note") }
-            if let notice = model.computerNotice { note(notice, "screen-computer-notice") }
-            if let words = model.session?.words { note(words, "screen-session") }
+            if let notice = model.computerNotice { note(phoneText(notice), "screen-computer-notice") }
+            if let words = model.session?.words { note(phoneText(words), "screen-session") }
             room(on: .clear).overlay(alignment: .bottom) { said }.frame(maxHeight: max(1, high)).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).layoutPriority(1)
             status
             if model.canControl {
@@ -280,7 +286,7 @@ public struct ScreenWatchScreen: View {
             control(.undo, leave, "screen-done") { dismiss() }
         } else if let leave {
             Button { dismiss() } label: {
-                Text(verbatim: leave).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+                Text(verbatim: leave).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).modifier(FadingLines(lines: 2)).minimumScaleFactor(0.8)
                     .dynamicTypeSize(...DynamicTypeSize.xLarge).frame(width: 50).frame(minHeight: 48).contentShape(.rect(cornerRadius: 18))
             }
             // (The system's glass button adds room of its own, and then it is wider than its strip.)
@@ -447,7 +453,7 @@ public struct ScreenWatchScreen: View {
     /// Upright, in a row under the picture.
     @ViewBuilder private var buttons: some View {
         clipboardButton
-        soundButton
+        soundButton(says: true)
         if displays.count > 1 {
             Menu { ScreenDisplayPicker(displays: displays, shown: model.display.id, show: show) } label: { face(.monitor) }
                 .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Display").accessibilityIdentifier("screen-displays")
@@ -462,8 +468,12 @@ public struct ScreenWatchScreen: View {
         }
     }
 
-    @ViewBuilder private var soundButton: some View {
-        if model.canHear {
+    private var soundButton: some View { soundButton(says: false) }
+    /// `says`: whose sound it is stands beside the sign, where there is room for it.
+    @ViewBuilder private func soundButton(says: Bool) -> some View {
+        if model.canChooseSound {
+            ScreenSoundButton(model: model, says: says)
+        } else if model.canHear {
             control(model.hears ? .volume : .mute, phoneText("Sound"), "screen-sound") { model.setSound(!model.hears) }
                 .accessibilityValue(model.hears ? phoneText("On") : phoneText("Off"))
         }
@@ -484,10 +494,11 @@ public struct ScreenWatchScreen: View {
     /// Another display of the same computer, in the same place.
     private func show(_ id: UInt32) {
         guard id != model.display.id, let next = displays.first(where: { $0.id == id }) else { return }
-        let direct = model.directTouch, hears = model.hears
+        let direct = model.directTouch, hears = model.hears, source = model.soundSource
         model.stop()
         model = watch(next)
         model.directTouch = direct
+        model.soundSource = source
         model.wantsSound = hears
     }
 

@@ -4,6 +4,7 @@
 // document, so the canvas and the editor are kept here for the document's life and moved into whichever element shows
 // them. What the editor hands over (`<app>:save`) is ours only while we asked for it; anything else is held for the
 // person's Save as… and never written over the open file.
+import { editorLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { routeSaveEvent, type SaveEvent } from "../shared/save";
 import { extOf, nameKey, withExt, type OfficeApp } from "../shared/apps";
@@ -165,6 +166,7 @@ export class Editor implements EditorLike {
     });
     c.addEventListener(`${id}:dirty`, (e) => {
       this.dirty = ((e as CustomEvent).detail as { dirty?: unknown } | undefined)?.dirty === true;
+      if (this.dirty) this.#changedSince = true;
       this.#heard++;
       this.#tell();
     });
@@ -252,6 +254,7 @@ export class Editor implements EditorLike {
 
   start(base: string, load?: GlueLoader, files?: EditorFiles): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
+    this.canvas.lang = editorLanguage();
     this.#set("loading");
     this.#starting = (async () => {
       try {
@@ -299,6 +302,8 @@ export class Editor implements EditorLike {
     return within(fn.apply(api, args), Math.max(500, ms), `${this.app.title}: ${method}`);
   }
 
+  /** Whether the editor said "changed" since it last handed its file over: that change is in no file yet. */
+  #changedSince = false;
   /** How many times the editor said by an event whether the shown document is changed. */
   #heard = 0;
 
@@ -481,8 +486,8 @@ export class Editor implements EditorLike {
     this.name = name;
     this.#bound?.names.add(nameKey(name));
     this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:saved`, { detail: { name } }));
-    // What was written is what the editor shows: clean until the next change says otherwise.
-    this.dirty = false;
+    // What was written is what the editor handed over: a change made while it was being written is still to be saved.
+    this.dirty = this.#changedSince;
     this.#tell();
   }
 
@@ -524,7 +529,8 @@ export class Editor implements EditorLike {
       other = () => r({ other: true });
     });
     this.#late = false;
-    this.#asked = { format, copy, ...(names !== undefined ? { names } : {}), take: (e) => take({ name: e.name, bytes: e.bytes }), other };
+    this.#asked = { format, copy, ...(names !== undefined ? { names } : {}), take: (e) => { this.#changedSince = false; take({ name: e.name, bytes: e.bytes }); }, other };
+    this.#changedSince = false;
     try {
       const answer = await act();
       const direct = bytesOfAnswer(answer);

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A session remembers the panels a person has opened, never a stream or a file's contents.
+/// MOSS's own panels. A session remembers those a person has opened (`WorkBoard.tabs`), never a stream or a file's contents.
 enum PanelChoice: String, CaseIterable, Identifiable {
     case overview, files, changes, tasks, terminal, browser, simulator, library, controls, plugins, connectors
     var id: String { rawValue }
@@ -14,10 +14,10 @@ enum PanelChoice: String, CaseIterable, Identifiable {
     }
     var title: String {
         switch self {
-        case .tasks: "Background tasks"
-        case .simulator: "Device preview"
-        case .controls: "Session controls"
-        default: rawValue.capitalized
+        case .tasks: phoneText("Background tasks")
+        case .simulator: phoneText("Device preview")
+        case .controls: phoneText("Session controls")
+        default: phoneText(rawValue.capitalized)
         }
     }
     var data: (icon: MossIcon, key: Character, place: WorkBoard.Place) {
@@ -46,14 +46,24 @@ enum PanelChoice: String, CaseIterable, Identifiable {
     }
 }
 
+extension WorkBoard.Place {
+    /// A panel that has a tab: MOSS's own, or a plugin's.
+    var tab: Self? { if case .plugin = self { self } else { PanelChoice(self)?.data.place } }
+    /// It is a tab itself, and no page of one.
+    var isTab: Bool { tab == self }
+    var tabTitle: String { if case .plugin(let panel) = self { panel.title } else { PanelChoice(self)?.title ?? "" } }
+    var tabIcon: MossIcon { PanelChoice(self)?.data.icon ?? .plugin }
+}
+
 struct PanelPicker: View {
     let board: WorkBoard
     let controls: SessionControls
     @Environment(SessionsListModel.self) private var sessions
 
     var body: some View {
-        let open = board.tabs.filter { $0.offered(board.features) }
-        let choices = PanelChoice.allCases.filter { $0.offered(board.features) && !open.contains($0) }
+        let open = board.openTabs
+        let choices = PanelChoice.allCases.filter { $0.offered(board.features) }.map(\.data.place).filter { !open.contains($0) }
+        let added = board.pluginPanels.map(WorkBoard.Place.plugin).filter { !open.contains($0) }
         let recent = sessions.recent(in: board.id)
         List {
             if !open.isEmpty {
@@ -73,6 +83,9 @@ struct PanelPicker: View {
             if !choices.isEmpty {
                 Section("Open a panel") { ForEach(choices) { page in link(page) } }
             }
+            if !added.isEmpty {
+                Section("From plugins") { ForEach(added) { page in link(page) } }
+            }
             if FoldersModel.can(controls.row) {
                 Button(phoneText("Working folders"), moss: .folderOpen) { board.showing = .folders }
             }
@@ -89,20 +102,22 @@ struct PanelPicker: View {
                 }
             }
         }
+        .task { await board.loadPluginPanels() }
         .navigationTitle("Panels").navigationBarTitleDisplayMode(.inline)
         .toolbar { if !open.isEmpty { ToolbarItem(placement: .topBarLeading) { EditButton() } } }
     }
 
-    private func link(_ page: PanelChoice) -> some View {
-        let data = page.data
-        return Button { board.showing = data.place } label: {
+    @ViewBuilder private func link(_ page: WorkBoard.Place) -> some View {
+        let key = PanelChoice(page)?.data.key
+        let row = Button { board.showing = page } label: {
             HStack {
-                Label(page.title, moss: data.icon)
+                Label(page.tabTitle, moss: page.tabIcon)
                 Spacer()
-                if AttachedKeyboard.shared.here {
-                    Text("⇧⌘" + data.key.uppercased()).font(.footnote).foregroundStyle(Theme.subtle)
+                if let key, AttachedKeyboard.shared.here {
+                    Text("⇧⌘" + key.uppercased()).font(.footnote).foregroundStyle(Theme.subtle)
                 }
             }.frame(minHeight: 44)
-        }.keyboardShortcut(KeyEquivalent(data.key), modifiers: [.shift, .command])
+        }.accessibilityIdentifier("panel-" + page.id)
+        if let key { row.keyboardShortcut(KeyEquivalent(key), modifiers: [.shift, .command]) } else { row }
     }
 }

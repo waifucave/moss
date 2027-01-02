@@ -139,7 +139,7 @@ describe("attachments", () => {
     const onAttach = mock(() => undefined);
     const { container } = setup({ attachments: ATTACHMENTS, onRemoveAttachment, onAttach });
     expect(container.querySelectorAll(".cl-composer__thumb").length).toBe(2);
-    fireEvent.click(screen.getByRole("button", { name: "Remove island-b.png" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove sketch-b.png" }));
     expect(onRemoveAttachment).toHaveBeenCalledWith("a2");
     fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
     expect(onAttach).toHaveBeenCalledTimes(1);
@@ -200,7 +200,7 @@ describe("attachments", () => {
     rerender(<Composer {...props} value="" attachments={ATTACHMENTS} />);
     expect(row()).toBe(true);
     // A picture is drawn as itself, named for a screen reader; another file by its name.
-    expect([...document.querySelectorAll(".cl-composer__attachment")].map((e) => [e.querySelector("img")?.alt, e.textContent])).toEqual([["island-a.png", ""], ["island-b.png", ""], [undefined, "notes-from-the-design-review.md"]]);
+    expect([...document.querySelectorAll(".cl-composer__attachment")].map((e) => [e.querySelector("img")?.alt, e.textContent])).toEqual([["sketch-a.png", ""], ["sketch-b.png", ""], [undefined, "notes-from-the-design-review.md"]]);
   });
 
   test("the picture key opens the picker; where plugins have commands, + is a menu of both", () => {

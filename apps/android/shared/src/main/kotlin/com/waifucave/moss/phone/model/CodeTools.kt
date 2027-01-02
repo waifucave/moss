@@ -31,11 +31,11 @@ data class DevServers(val servers: List<DevServer>, val notice: String?)
 enum class CodePage(val title: String) {
     Terminal("Terminal"), Usage("Usage"), Older("Earlier conversations"), Import("From other agents"),
     Projects("Projects"), MoveProject("Move to project"), Routines("Routines"), Memory("Instructions and memory"),
-    Export("Export session"), Turns("Answers"), Transcript("Transcript"), Label("Session label"), Icon("Session icon"),
+    Export("Export session"), Turns("Answers"), Transcript("Transcript"), Label("Session label"),
     Tools("Session tools"), Context("Context"), Style("Output style"), Branch("Folder and branch"),
     Rewind("Restore files"), Browser("Browser"), Simulator("Device preview"), Help("Commands"), Copy("Copy last answer"),
     Tasks("Background tasks"), Overview("Overview"), Move("Move"), Folders("Folders"), New("New session"),
-    Plugins("Plugins"), Connectors("Connectors"), Files("Files"), Options("Options")
+    Plugins("Plugins"), Connectors("Connectors"), Files("Files"), Changes("Changes"), Options("Options")
 }
 
 data class TurnInfo(val mode: String = "standard", val tokens: Long? = null, val running: Long? = null, val finished: Long? = null,
@@ -73,11 +73,15 @@ data class HistoryHits(val hits: List<HistoryHit>, val reading: Boolean, val cut
 data class OlderRow(val id: String, val title: String, val detail: String)
 data class OlderPage(val items: List<OlderRow>, val cursor: String?)
 data class OutsideChoices(val rows: List<OlderRow>, val failed: List<String>)
-data class TokenAmount(val title: String, val input: Long, val output: Long, val usd: Double?, val at: Long? = null)
+/** [speed]: of a model, how fast it usually answers the bots. */
+data class TokenAmount(val title: String, val input: Long, val output: Long, val usd: Double?, val at: Long? = null, val speed: AnswerSpeed? = null, /** The part of [usd] that the provider reported; the rest was reckoned. */ val reported: Double? = null, /** No price is missing: what has no cost comes with a plan. */ val inPlan: Boolean = false)
+/** The medians of the last four weeks, whatever the period, and how many answers they rest on. */
+data class AnswerSpeed(val tokensPerSecond: Double?, val firstWordMs: Long?, val answers: Long)
 data class UsagePage(val rows: List<TokenAmount>, val next: String?)
 
 data class TerminalTab(val id: String, val title: String, val running: Boolean, val away: Boolean)
-data class TerminalText(val data: String = "", val ended: Boolean = false, val exitCode: Long? = null, val pipes: Boolean = false)
+/** [look]: the same words with their colours and the cursor. */
+data class TerminalText(val data: String = "", val ended: Boolean = false, val exitCode: Long? = null, val pipes: Boolean = false, val look: TerminalLook? = null)
 data class TerminalLine(val seq: Long, val at: Int, val text: String)
 data class PanelRequest(val at: Long, val what: String, val tab: String?, val path: String?, val url: String?)
 data class PreviewImage(val name: String, val bytes: ByteArray)
@@ -90,14 +94,16 @@ sealed interface PluginSourceChoice {
 }
 data class PluginListing(val title: String, val about: String, val source: PluginSourceChoice?, val installed: String? = null)
 data class PluginInfo(val version: String, val description: String, val scope: String, val pinned: Boolean, val tools: List<String>,
-    val computers: Map<String, List<String>>)
+    val computers: Map<String, List<String>>,
+    /** From where its tools on a device are used: `attached` or `home`. None: it has no tools there. */
+    val place: String? = null)
 fun validIndexAddress(url: String): Boolean = runCatching {
     val parsed = java.net.URI(url)
     parsed.scheme.equals("https", true) && !parsed.host.isNullOrEmpty() && parsed.rawUserInfo == null
 }.getOrDefault(false)
 
 data class PluginIndex(val name: String, val url: String, val error: String?)
-data class PluginUpgrade(val id: String, val version: String, val note: String)
+data class PluginUpgrade(val id: String, val version: String, val note: String, val failed: Boolean = false)
 enum class PluginResult(val words: String) {
     Applied("Updated."), Card("Review the request in Needs you."), Waiting("Check the plugin on your environment.")
 }
@@ -128,6 +134,7 @@ interface CodeTools {
     suspend fun updatePlugin(id: String): PluginResult
     suspend fun pinPlugin(id: String, pinned: Boolean): PluginResult
     suspend fun pluginScope(id: String, scope: String?): PluginResult
+    suspend fun pluginPlace(id: String, place: String): PluginResult
     suspend fun pluginComputers(id: String, target: String, computers: List<String>): PluginResult
     suspend fun optOut(id: String, computer: String, out: Boolean): PluginResult
     suspend fun signOut(id: String, index: Int): PluginResult
@@ -146,9 +153,10 @@ interface CodeTools {
     suspend fun archivedMessages(id: String, cursor: String?): OlderPage
     suspend fun outside(): OutsideChoices
     suspend fun adopt(choice: String): String
-    suspend fun plans(computer: String?): PlansRead
+    /** [opened]: the person opened the page just now, so an app left alone for its time-outs is asked at once. */
+    suspend fun plans(computer: String?, opened: Boolean = false): PlansRead
     /** [by]: as `usage.summary` groups. [bot]: only what this one used. */
-    suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String? = null): List<TokenAmount>
+    suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String? = null, session: String? = null): List<TokenAmount>
     suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?): UsagePage
     suspend fun projects(): List<ProjectInfo>
     suspend fun project(id: String): ProjectContent
@@ -167,6 +175,11 @@ interface CodeTools {
     suspend fun openRun(computer: String, session: String)
     suspend fun stopRoutine(row: CodingRoutine)
     suspend fun deleteRoutine(row: CodingRoutine)
+    /** `browser.point`: the parts of a page the phone watches, with the picture they are chosen in; then what the chosen one says. It only reads. */
+    suspend fun pointAt(tab: String, on: String?): PageReading = throw UnsupportedOperationException()
+    suspend fun pointed(tab: String, of: PageChoice, on: String?): PartWords = throw UnsupportedOperationException()
+    /** `browser.device`: the page this phone watches as [stream], as a phone's or a tablet's; null as it was. */
+    suspend fun showAs(tab: String, stream: String, device: PageDevice?, on: String?): Unit = throw UnsupportedOperationException()
     val controls: kotlinx.coroutines.flow.StateFlow<PhoneControls>
     suspend fun startPrivate(computer: String, model: String?, effort: String?): String
     suspend fun closePrivate(id: String)

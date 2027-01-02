@@ -45,10 +45,21 @@ export function McpPage({ bot, callId, from, message }: { bot: string; callId: s
 
   useEffect(() => {
     let here = true, src: string | undefined;
-    const opened = bridge().pageOpen?.(bot, callId) ?? Promise.resolve(undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     ready.current = false;
-    void opened.then((r) => { src = r?.src; if (here) setDoc(r ?? "gone"); else if (src !== undefined) bridge().pageClose?.(src); }, () => { if (here) setDoc("gone"); });
-    return () => { here = false; if (src !== undefined) bridge().pageClose?.(src); };
+    setDoc(undefined);
+    const open = async () => {
+      const r = await bridge().pageOpen?.(bot, callId).catch(() => undefined);
+      if (r === "waiting") {
+        if (here) timer = setTimeout(open, 1500);
+        return;
+      }
+      src = r?.src;
+      if (here) setDoc(r ?? "gone");
+      else if (src) bridge().pageClose?.(src);
+    };
+    void open();
+    return () => { here = false; clearTimeout(timer); if (src !== undefined) bridge().pageClose?.(src); };
   }, [bot, callId]);
 
   useEffect(() => {
@@ -97,11 +108,17 @@ export function McpPage({ bot, callId, from, message }: { bot: string; callId: s
 /** Its connector is gone, or nothing is left to draw it from: the message's words stand, and the bot can be asked for it again. */
 function GonePage({ page, bot, from, message }: { page: RefObject<HTMLElement | null>; bot: string; from: string; message: string }) {
   const [asked, setAsked] = useState(false);
-  const ask = () => { setAsked(true); void bridge().send(bot, "Show me that page again.", [], [], undefined, message).then((r) => { if (!r.ok) setAsked(false); }, () => setAsked(false)); };
+  const [why, setWhy] = useState<string>();
+  const ask = () => {
+    setAsked(true);
+    setWhy(undefined);
+    void bridge().send(bot, "Show me that page again.", [], [], undefined, message).then((r) => { if (!r.ok) { setAsked(false); setWhy(r.why); } }, () => { setAsked(false); setWhy(windowText("moss.bots.engine.messageFailed")); });
+  };
   return (
     <div className="mcp-page mcp-page--gone" ref={page as RefObject<HTMLDivElement | null>} data-gone>
       <span>{windowText("moss.bots.connector.gone", { from })}</span>
       {!asked && <button type="button" onClick={ask}>{windowText("moss.bots.connector.ask")}</button>}
+      {why !== undefined && <span role="alert">{why}</span>}
     </div>
   );
 }

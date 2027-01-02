@@ -23,11 +23,12 @@ import { readJsonFile, writeJsonFile } from "../devices/json-file";
 import type { FileDeviceRegistry } from "../devices/registry";
 import { NOT_ASKED, NOT_CARRIED, OlderPlace } from "./older-place";
 import { deviceOfComputer, peerComputer, servesNo } from "../links/bot-relay";
+import { during } from "../loop-watch";
 import { personGit } from "../sessions/work/git";
 import type { GhRunner } from "../sessions/work/github";
 import type { SentFiles } from "./sent-files";
 import type { MoveHalves } from "./move-halves";
-import { branchesOf, githubRemotesOf, repoOf, repositoryName } from "../sessions/work/repo";
+import { branchesOf, githubRemotesOf, repoOf, repositoryName, whyNoRepo, type Repo } from "../sessions/work/repo";
 
 const CLONE_TIMEOUT_MS = 30 * 60_000;
 const LISTED_FOR_MS = 5 * 60_000;
@@ -184,7 +185,7 @@ export class StartPlaces {
   async makeWorktree(root: string, base?: string, start?: string): Promise<Worktree> {
     const path = await this.o.startRoot(root);
     const repo = await repoOf(path);
-    if (repo === undefined) throw refuse("worktree", "That folder isn't a git repository, so it can't have a worktree. Work in the folder itself.");
+    if (repo === undefined) throw refuse("worktree", await whyNoRepo(path) ?? "That folder isn't a git repository, so it can't have a worktree. Work in the folder itself.");
     if (repo.head === undefined) throw refuse("worktree", "That repository has no commits yet, so it can't have a worktree. Work in the folder itself.");
     let from = repo.head;
     if (base !== undefined) {
@@ -204,12 +205,20 @@ export class StartPlaces {
       const note = async (git?: number): Promise<void> => { if (start !== undefined) await this.#note(start, { name, ...(git === undefined ? {} : { git }) }); };
       await note();
       const made = await this.#git(repo.top, ["worktree", "add", "--no-track", "-b", branch, join(place, name), from], undefined, start === undefined ? {} : { spawned: (git: number) => void note(git).catch(() => undefined) });
-      if (!made.ok) throw refuse("worktree", `git couldn't make the worktree. ${lastLine(made.err)}`.trim());
+      if (!made.ok) {
+        // A program the repository runs after a checkout may fail or never end: the worktree is whole by then.
+        const had = await exists(join(place, name)) ? await repoOf(join(place, name)) : undefined;
+        if (had?.worktree !== true || had.branch !== branch || !await exists(join(had.gitDir, "index")) || await exists(join(had.gitDir, "locked"))) {
+          // git takes the folder away itself, and leaves the branch: with no commit of its own it goes too.
+          if (had === undefined) await this.#git(repo.top, ["update-ref", "-d", `refs/heads/${branch}`, from]);
+          throw refuse("worktree", worktreeRefusal(made.err));
+        }
+      }
       return as(name, branch);
     };
     const before = start === undefined ? undefined : this.#begun()[start];
     if (before !== undefined) {
-      const { name, git } = before, branch = `${this.o.branchPrefix?.() ?? BRANCH_PREFIX}${name}`, dest = join(place, name);
+      const { name, git } = before, branch = this.#branch(repo, name), dest = join(place, name);
       // git holds one it is still making with this file, and leaves it when it is ended in between. It may outlive the engine that started it: then it is
       // waited for, as that engine waited.
       const making = async (): Promise<boolean> => { const at = await exists(dest) ? await repoOf(dest) : undefined; return at === undefined || await exists(join(at.gitDir, "locked")); };
@@ -225,11 +234,17 @@ export class StartPlaces {
     }
     for (let n = 0; ; n++) {
       const name = n < 20 ? wordsOf() : `${wordsOf()}-${randomBytes(3).toString("hex")}`;
-      const branch = `${this.o.branchPrefix?.() ?? BRANCH_PREFIX}${name}`;
+      const branch = this.#branch(repo, name);
       const dest = join(place, name);
       if (n < 40 && (repo.refs.some((r) => r.branch === branch) || await exists(dest))) continue;
       return add(name, branch);
     }
+  }
+
+  /** A new branch's name. Beside a branch called `moss` git can't keep `moss/<name>`: it is `moss-<name>` there. */
+  #branch(repo: Repo, name: string): string {
+    const prefix = this.o.branchPrefix?.() ?? BRANCH_PREFIX;
+    return `${repo.refs.some((r) => r.remote === undefined && prefix.startsWith(`${r.branch}/`)) ? prefix.replaceAll("/", "-") : prefix}${name}`;
   }
 
   #begun(): Record<string, Begun> { return z.record(z.string(), Begun).safeParse(this.o.begun?.read()).data ?? {}; }
@@ -245,7 +260,8 @@ export class StartPlaces {
     const dest = join(this.o.userHome, ...parts.slice(0, 4));
     const repo = await repoOf(dest);
     if (repo?.worktree !== true || repo.branch !== w.branch) return;
-    const main = dirname(dirname(dirname(repo.gitDir)));
+    // The repository's own git folder, wherever it lies (a submodule's is inside another repository's).
+    const main = dirname(dirname(repo.gitDir));
     const removed = await this.#git(main, ["worktree", "remove", dest]);
     // `-d` keeps a branch with commits of its own.
     if (removed.ok) await this.#git(main, ["branch", "-d", w.branch]);
@@ -352,6 +368,13 @@ const exists = (path: string): Promise<boolean> => lstat(path).then(() => true, 
 const folderName = (repository: string): string => basename(repository).replace(/[^A-Za-z0-9._-]/g, "-").replace(/^\.+/, "") || "repository";
 const lastLine = (said: string): string => said.trim().split("\n").at(-1)?.replace(/^(fatal|error): /, "").slice(0, 200) ?? "";
 
+/** Why a worktree wasn't made, said to the person. */
+function worktreeRefusal(said: string): string {
+  if (/no space left/i.test(said)) return "The disk is full, so the worktree wasn't made.";
+  if (/(smudge|external) filter/i.test(said)) return "The worktree wasn't made: a program this repository's files go through, like Git LFS, isn't there or failed. Work in the folder itself.";
+  return "git couldn't make the worktree. Work in the folder itself, or try git worktree add there to see why.";
+}
+
 /** Why a clone didn't come, said to the person. Nothing is left of it. */
 export function cloneRefusal(said: string, repo: string, signedIn: boolean): string {
   if (/not found|could not resolve to a repository|could not read username|terminal prompts disabled|authentication failed|permission denied|HTTP 40[134]/i.test(said)) {
@@ -437,7 +460,8 @@ export class AnyPlace {
     } catch (err) {
       if (servesNo(err, PLACE.name)) throw new OlderPlace("refused", `${computer}'s MOSS is older, so a session can't be set up on it from here. Update MOSS there.`, { about: "environment" });
       if (err instanceof ContractError && err.code === "invalid" && (err.message.endsWith(NOT_ASKED) || err.message.endsWith(NOT_CARRIED))) throw new OlderPlace("refused", `${computer}'s MOSS is older, so this can't be done on it from here. Update MOSS there.`, { about: "environment" });
-      if (err instanceof ContractError && ["offline", "timeout", "closed"].includes(err.code)) throw new ContractError("computer_offline", `${computer} can't be reached now.`, { about: "environment" });
+      // (One that had gone out when it failed keeps that mark: what it asked for may be done there.)
+      if (err instanceof ContractError && ["offline", "timeout", "closed"].includes(err.code)) throw new ContractError("computer_offline", `${computer} can't be reached now.`, { about: "environment", ...(err.detail?.["lostInFlight"] === true ? { lostInFlight: true } : {}) });
       throw err;
     }
   }
@@ -498,19 +522,19 @@ export class AnyPlace {
       case "session.told":
         if (this.o.kept === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
         return call === "session.act" ? this.o.kept.act(params, from) : call === "agent.begin" ? this.o.kept.beginAgent(params) : call === "session.begin" || call === "projects.begin" ? this.o.kept.begin(params) : call === "session.file" ? this.o.kept.file(params) : call === "session.made" ? this.o.kept.made(params) : call === "session.delete" ? this.o.kept.remove(text("id")) : call === "session.offer" ? this.o.kept.offered(from, params) : call === "session.cards" ? this.o.kept.cards(from, params) : call === "list.changed" ? this.o.kept.changed(from, params) : call === "session.terminals" ? this.o.kept.terminals(from, params) : this.o.kept.told(from, params);
-      case "move.look": return this.o.moves.look(params);
-      case "move.pack": return this.o.moves.pack(params);
+      case "move.look": return during("session move: look at what goes", () => this.o.moves.look(params));
+      case "move.pack": return during("session move: pack", () => this.o.moves.pack(params));
       case "move.read": return this.o.moves.read(params);
-      case "move.same": return this.o.moves.same(params);
+      case "move.same": return during("session move: compare", () => this.o.moves.same(params));
       case "move.plan": return this.o.moves.plan(params);
       case "move.begin": return this.o.moves.begin(params);
       case "move.write": return this.o.moves.write(params);
-      case "move.place": return this.o.moves.place(params);
+      case "move.place": return during("session move: put it in its place", () => this.o.moves.place(params));
       case "move.keep": return this.o.moves.keep(params);
       case "move.drop": return this.o.moves.drop(params);
       case "move.session": return this.o.moves.session(params);
-      case "move.take": return this.o.moves.take(params);
-      case "move.settle": return this.o.moves.settle(params);
+      case "move.take": return during("session move: take it over", () => this.o.moves.take(params));
+      case "move.settle": return during("session move: settle", () => this.o.moves.settle(params));
       case "worktree.make": return here.makeWorktree(text("root"), maybe("base"), maybe("start"));
       case "worktree.drop": await here.dropWorktree({ root: text("root"), branch: text("branch") }); return { ok: true };
     }

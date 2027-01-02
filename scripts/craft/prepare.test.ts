@@ -50,8 +50,8 @@ describe("the pins", () => {
     for (const [id, [tag, libsRev, names]] of Object.entries(want)) {
       const e = pins.editors[id]!;
       expect([e.tag, e.libsRev, e.libsLocked], id).toEqual([tag, libsRev, true]);
-      expect(libsPatchesFor(pins, id), id).toEqual(["0002-theme-name.patch", names, "0006-moss-disclosures.patch", ...(id === "wordcraft" ? ["0007-latex-source-link.patch", "0008-comment-card.patch"] : [])]);
-      expect(orderedPatches(e), id).toEqual(["0001-names-out.patch", "0002-moss-icons.patch", "0003-moss-symbols.patch", ...(quietEditors.includes(id) ? ["0004-quiet.patch"] : []), ...(id === "wordcraft" ? ["0005-comment-authors.patch"] : [])]);
+      expect(libsPatchesFor(pins, id), id).toEqual(["0002-theme-name.patch", names, "0006-moss-disclosures.patch", ...(id === "wordcraft" ? ["0007-latex-source-link.patch", "0008-comment-card.patch", "0021-program-names-out.patch"] : [])]);
+      expect(orderedPatches(e), id).toEqual(["0001-names-out.patch", "0002-moss-icons.patch", "0003-moss-symbols.patch", ...(quietEditors.includes(id) ? ["0004-quiet.patch"] : []), ...({ wordcraft: ["0005-comment-authors.patch", "0006-japanese-document-face.patch", "0007-japanese-page-count.patch"], deckcraft: ["0005-japanese-panel.patch", "0006-japanese-slide-prompts.patch", "0007-web-emoji.patch"], filmcraft: ["0005-wrap-panel-status.patch", "0006-japanese-panel.patch", "0007-japanese-history-status.patch", "0008-status-beside-cards.patch"], effectcraft: ["0005-japanese-text-face.patch", "0006-japanese-weight.patch"] }[id] ?? []), ...(e.program === true ? ["0010-program-names-out.patch"] : []), ...(e.program === true ? ["0011-program-emoji-face.patch"] : []), ...(id === "deckcraft" ? ["0012-unseen-emoji.patch"] : id === "wordcraft" ? ["0012-options-font-row.patch"] : [])]);
     }
     // Their releases read an older craft-fonts than the shared pin; Slides and Effects read none.
     for (const id of ["wordcraft", "filmcraft"]) expect(craftFontsFor(pins, id)?.commit).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");
@@ -131,14 +131,14 @@ describe("the pins", () => {
 });
 
 describe("an editor's assets (files a patch needs from another repository)", () => {
-  test("Sheets' web faces are pinned by git blob hash: four Carlito faces for its cells from google/fonts, and Inter for its interface from craft-fonts, each with its licence", () => {
+  test("Sheets' web faces are pinned by git blob hash: four Carlito faces and Noto Sans JP for its cells from google/fonts, and Inter for its interface from craft-fonts, each with its licence", () => {
     const a = readPins().editors.gridcraft?.assets;
     expect(a?.repo).toBe("google/fonts");
-    expect(Object.keys(a?.files ?? {}).map((f) => f.slice(f.lastIndexOf("/") + 1)).sort()).toEqual(["Carlito-Bold.ttf", "Carlito-BoldItalic.ttf", "Carlito-Italic.ttf", "Carlito-Regular.ttf", "Inter-Regular.ttf", "Inter-SemiBold.ttf", "OFL-Inter.txt", "OFL.txt"]);
+    expect(Object.keys(a?.files ?? {}).map((f) => f.slice(f.lastIndexOf("/") + 1)).sort()).toEqual(["Carlito-Bold.ttf", "Carlito-BoldItalic.ttf", "Carlito-Italic.ttf", "Carlito-Regular.ttf", "Inter-Regular.ttf", "Inter-SemiBold.ttf", "NotoSansJP.ttf", "OFL-Inter.txt", "OFL-NotoSansJP.txt", "OFL.txt"]);
     expect(a?.files["crates/ui-egui/moss-fonts/Inter-Regular.ttf"]?.repo).toBe("storytold/craft-fonts");
     expect(assetProblems("gridcraft", a!)).toEqual([]);
     expect(assetNotice(a)).toContain("Inter-Regular.ttf, Inter-SemiBold.ttf from github.com/storytold/craft-fonts (");
-    expect(assetNotice(a)).toContain("SIL Open Font License 1.1 (OFL-Carlito.txt, OFL-inter.txt)");
+    expect(assetNotice(a)).toContain("SIL Open Font License 1.1 (OFL-Carlito.txt, OFL-inter.txt, OFL-NotoSansJP.txt)");
   });
 
   test("a file is checked by its git blob hash, as git names it", () => {
@@ -202,20 +202,20 @@ describe("craft-fonts, the text faces upstream's releases build with", () => {
     expect(() => manifestRows(`Inter | Regular | ../Inter.ttf | Latn | OFL-1.1 | fonts/inter/OFL.txt | ${H} | x`)).toThrow("outside the checkout");
   });
 
-  test("a web build embeds Inter, Georgian and Arabic only (no Roboto, no CJK), and ships their OFL texts with a notice", () => {
+  test("a web build embeds Inter, Georgian, Arabic and the one Japanese face only (no Roboto, no other CJK), and ships their OFL texts with a notice", () => {
     const web = webFaces(manifestRows(manifest));
-    expect(web.map((r) => `${r.family} ${r.style}`)).toEqual(["Inter Regular", "Inter SemiBold", "Noto Sans Georgian Regular", "Noto Sans Arabic Regular"]);
+    expect(web.map((r) => `${r.family} ${r.style}`)).toEqual(["Inter Regular", "Inter SemiBold", "Noto Sans Georgian Regular", "BIZ UDPGothic Regular", "Noto Sans Arabic Regular"]);
     const licences = fontLicences(web);
-    expect(licences).toEqual({ "OFL-inter.txt": "fonts/inter/OFL.txt", "OFL-noto-sans-georgian.txt": "fonts/noto-sans-georgian/OFL.txt", "OFL-noto-sans-arabic.txt": "fonts/noto-sans-arabic/OFL.txt" });
+    expect(licences).toEqual({ "OFL-inter.txt": "fonts/inter/OFL.txt", "OFL-noto-sans-georgian.txt": "fonts/noto-sans-georgian/OFL.txt", "OFL-biz.txt": "fonts/biz/OFL.txt", "OFL-noto-sans-arabic.txt": "fonts/noto-sans-arabic/OFL.txt" });
     expect(fontNotice({ repo: "storytold/craft-fonts", commit: "c".repeat(40), manifests: {} }, web, licences)).toBe(
-      `The text faces Inter Regular, Inter SemiBold, Noto Sans Georgian Regular, Noto Sans Arabic Regular are embedded from github.com/storytold/craft-fonts (${"c".repeat(40)}) under the SIL Open Font License 1.1 (OFL-inter.txt, OFL-noto-sans-georgian.txt, OFL-noto-sans-arabic.txt).\n`,
+      `The text faces Inter Regular, Inter SemiBold, Noto Sans Georgian Regular, BIZ UDPGothic Regular, Noto Sans Arabic Regular are embedded from github.com/storytold/craft-fonts (${"c".repeat(40)}) under the SIL Open Font License 1.1 (OFL-inter.txt, OFL-noto-sans-georgian.txt, OFL-biz.txt, OFL-noto-sans-arabic.txt).\n`,
     );
   });
 
   test("each batch-2 editor embeds its own font crate's faces on the web", () => {
     const rows = manifestRows(manifest);
     const names = (id: string) => embeddedFaces(id, rows).map((r) => `${r.family} ${r.style}`);
-    expect(names("figcraft")).toEqual(["Inter Regular", "Inter SemiBold", "Noto Sans Georgian Regular", "Noto Sans Arabic Regular"]);
+    expect(names("figcraft")).toEqual(["Inter Regular", "Inter SemiBold", "Noto Sans Georgian Regular", "BIZ UDPGothic Regular", "Noto Sans Arabic Regular"]);
     expect(names("vectorcraft")).toEqual(["BIZ UDPGothic Regular"]);
     expect(names("pdfcraft")).toEqual(["BIZ UDPGothic Regular", "Noto Sans Arabic Regular", "Noto Sans Thai Regular", "Noto Sans Hebrew Bold"]);
     expect(names("lightcraft")).toEqual(["Noto Sans Georgian Regular", "BIZ UDPGothic Regular", "Noto Sans Thai Regular"]);

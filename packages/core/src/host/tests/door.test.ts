@@ -149,6 +149,12 @@ test("an app at a session, for the host: MOSS Code shows it, MOSS its bot; a bot
   expect(went).toEqual([["code", { kind: "session", session: "agent_1" }], ["moss", { kind: "bot", bot: "luna" }], ["moss", { kind: "window" }], ["moss", { kind: "bot", bot: "nova" }], ["moss", { kind: "window" }]]);
 });
 
+test("the host hears which of the two apps are there, so it names and opens one that is", async () => {
+  const t = setup({ apps: () => ["code"] });
+  await t.supervisor.boot();
+  expect(await t.call(conn("host").c, "host.status", {})).toMatchObject({ apps: ["code"] });
+});
+
 test("the host menu carries a selected session or the request for a new one to Code", async () => {
   const calls: unknown[] = [];
   const t = setup({ openApp: async (app, target) => { calls.push([app, target]); } });
@@ -607,17 +613,21 @@ test("a window may give a tab back (browser.hold held:false) only while it has a
 });
 
 test("R12: host.surfaces is the ready host's alone, kept as this environment's MOSS windows, and cleared when it goes", async () => {
-  const kept: unknown[][] = [];
-  const t = setup({ surfacesAt: (w) => { kept.push([...w]); } });
-  const island = { id: "moss#island", x: 600, y: 0, width: 400, height: 340 };
+  const kept: unknown[][] = [], lines: string[] = [];
+  const t = setup({ surfacesAt: (w) => { kept.push([...w]); }, log: (l) => { lines.push(l); } });
+  const pill = { id: "moss#pill", x: 600, y: 0, width: 400, height: 340 };
   const w = conn("code");
-  await expect(t.call(w.c, "host.surfaces", { windows: [island] })).rejects.toThrow(/background host's alone/);
+  await expect(t.call(w.c, "host.surfaces", { windows: [pill] })).rejects.toThrow(/background host's alone/);
   const h = conn("host");
-  await expect(t.call(h.c, "host.surfaces", { windows: [island] })).rejects.toThrow(/ready first/);
+  await expect(t.call(h.c, "host.surfaces", { windows: [pill] })).rejects.toThrow(/ready first/);
   await t.supervisor.boot();
   await t.call(h.c, "host.ready", ready);
-  await t.call(h.c, "host.surfaces", { windows: [island] });
-  expect(kept).toEqual([[island]]);
+  await t.call(h.c, "host.surfaces", { windows: [pill] });
+  expect(kept).toEqual([[pill]]);
+  // One that stands in no picture of the screen is none of what an agent avoids; the log has it.
+  await t.call(h.c, "host.surfaces", { windows: [pill], outOfPictures: ["moss/character#on-screen"] });
+  expect(kept.at(-1)).toEqual([pill]);
+  expect(lines.at(-1)).toContain("1 on the screen (moss#pill); and out of every picture of the screen: moss/character#on-screen");
   t.door.closed(h.c);
   expect(kept.at(-1)).toEqual([]);
 });
@@ -650,7 +660,7 @@ describe("the views follow lane BT's bot switch (the controller's ruling)", () =
   });
 });
 
-describe("the host's island hears whether a window is in front (the strip line's rule with a host running)", () => {
+describe("the host hears whether a window is in front", () => {
   test("the router's front() follows the focused and visible window, its drop and its report's expiry", () => {
     const clock = new FakeClock();
     const router = new EngineCardRouter({ clock, ttlMs: 1_000, hostLive: true });
@@ -669,6 +679,24 @@ describe("the host's island hears whether a window is in front (the strip line's
     clock.advance(1_001);
     expect(router.front()).toBe(false);
     expect(heard).toEqual([true, false, true, false]);
+  });
+
+  test("the host hears whether MOSS or MOSS Code runs: on ready, and once when that changes", async () => {
+    let apps = true;
+    const t = setup({ windowFront: () => false, appsRun: () => apps });
+    const heard = () => t.asked.filter((a) => a.method === "host.front").map((a) => (a.params as { apps?: boolean }).apps);
+    t.door.appsChanged();
+    expect(heard()).toEqual([]);
+    const h = conn("host");
+    await t.supervisor.boot();
+    await t.call(h.c, "host.ready", ready);
+    await Promise.resolve();
+    expect(heard()).toEqual([true]);
+    t.door.appsChanged();
+    expect(heard()).toEqual([true]);
+    apps = false;
+    t.door.appsChanged();
+    expect(heard()).toEqual([true, false]);
   });
 
   test("the ready host hears it on ready (true or false) and on each change; no host, nothing is sent", async () => {
@@ -705,30 +733,16 @@ test("R12 across programs: every card reaches the host's connection, wherever th
   expect(host.notes.map((n) => (n.params as { type: string }).type)).toEqual(["card_requested", "card_resolved"]);
 });
 
-test("B2, never nowhere: a card placed elsewhere (nothing draws the island) takes a press from MOSS Code's window, its fallback's place; never MOSS's", () => {
-  const clock = new FakeClock();
-  const router = new EngineCardRouter({ clock, hostLive: false });
-  router.report({ connId: 1, program: "code" }, { windows: [{ window: "main", focused: false, visible: true, showing: null }] } as Parameters<EngineCardRouter["report"]>[1]);
-  expect(router.pending({ id: "card_1" })).toEqual({ kind: "elsewhere" });
-  expect(router.mayPress("card_1", { kind: "window", program: "code", window: "main" })).toBe(true);
-  expect(router.mayPress("card_1", { kind: "window", program: "moss", window: "main" })).toBe(false);
-  expect(router.mayPress("card_1", { kind: "island" })).toBe(false);
-  // With the island drawn again, the island alone takes it (the window's press is refused, as before).
-  router.hostLive(true);
-  expect(router.mayPress("card_1", { kind: "window", program: "code", window: "main" })).toBe(false);
-  expect(router.mayPress("card_1", { kind: "island" })).toBe(true);
-});
-
-test("B2: the press gate takes a press on an elsewhere card from MOSS Code's reporting window only", () => {
+test("never nowhere, never twice: an open window has the card and its press; once the window is hidden the card waits and no window's press is taken", () => {
   const router = new EngineCardRouter({ clock: new FakeClock(), hostLive: false });
   const programs = new Map<number, "code" | "moss">([[1, "code"], [2, "moss"], [3, "code"]]);
-  const door = { programOf: (id: number) => programs.get(id), islandDrawer: () => false };
-  const win = { windows: [{ window: "main", focused: false, visible: true, showing: null }] } as Parameters<EngineCardRouter["report"]>[1];
-  router.report({ connId: 1, program: "code" }, win);
-  router.report({ connId: 2, program: "moss" }, win);
-  expect(router.pending({ id: "card_1" })).toEqual({ kind: "elsewhere" });
+  const door = { programOf: (id: number) => programs.get(id) };
+  const win = (visible: boolean) => ({ windows: [{ window: "main", focused: false, visible, showing: null }] }) as Parameters<EngineCardRouter["report"]>[1];
+  router.report({ connId: 1, program: "code" }, win(true));
+  expect(router.pending({ id: "card_1" })).toEqual({ kind: "strip", program: "code", window: "main" });
   expect(cardPressGate({ door, router }, 1, "card_1")).toBeUndefined();
-  expect(cardPressGate({ door, router }, 2, "card_1")).toBe("this card isn't drawn on this environment now");
-  // A code connection that reports no window (it draws no fallback card) is refused.
-  expect(cardPressGate({ door, router }, 3, "card_1")).toBe("this card isn't drawn on this environment now");
+  expect(cardPressGate({ door, router }, 2, "card_1")).toBe("this card is drawn in another program's window now");
+  router.report({ connId: 1, program: "code" }, win(false));
+  expect(router.placementOf("card_1")).toEqual({ kind: "elsewhere", tells: "code" });
+  for (const conn of [1, 2, 3]) expect(cardPressGate({ door, router }, conn, "card_1")).toBe("this card isn't drawn on this environment now");
 });

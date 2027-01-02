@@ -140,6 +140,51 @@ describe("the MOSS composer", () => {
     expect(within(r.container).queryByRole("status")).toBeNull();
   });
 
+  test("a held microphone is let go by the release, not by the pointer no longer being over it (the button moves when a reply ends)", async () => {
+    const fake = fakeBridge();
+    const r = render(h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, talk: { ready: true as const } }));
+    await settle();
+    const mic = within(r.container).getByRole("button", { name: "Hold to talk" });
+    fireEvent.pointerDown(mic, { pointerId: 1 });
+    fireEvent.pointerLeave(mic, { pointerId: 1 });
+    expect(fake.talked).toEqual(["down kite"]);
+    fireEvent.pointerUp(mic, { pointerId: 1 });
+    expect(fake.talked).toEqual(["down kite", "up kite"]);
+    // The system taking the pointer away ends it too, and so does a release that lands somewhere else (the button gone from under it).
+    fireEvent.pointerDown(mic, { pointerId: 2 });
+    fireEvent.pointerCancel(mic, { pointerId: 2 });
+    expect(fake.talked.slice(2)).toEqual(["down kite", "up kite"]);
+    fireEvent.pointerDown(mic, { pointerId: 3 });
+    fireEvent.pointerUp(document.body, { pointerId: 3 });
+    fireEvent.pointerUp(document.body, { pointerId: 3 });
+    expect(fake.talked.slice(4)).toEqual(["down kite", "up kite"]);
+  });
+
+  test("an answer that ends under a touched microphone keeps Stop's room empty until the pointer has left, so the microphone stays put", async () => {
+    fakeBridge();
+    const box = (mood: "working" | "idle") => h(Conversation, { bot: { ...botA, mood }, cards: [], panelOpen: false, onPanel: () => {}, talk: { ready: true as const } });
+    const r = render(box("working"));
+    await settle();
+    const mic = () => within(r.container).getByRole("button", { name: "Hold to talk" });
+    const stop = () => r.container.querySelector("[data-stop]") !== null, room = () => r.container.querySelector("[data-stop-room]") !== null;
+    expect([stop(), room()]).toEqual([true, false]);
+    r.rerender(box("idle"));
+    expect([stop(), room()]).toEqual([false, false]);
+    r.rerender(box("working"));
+    fireEvent.pointerEnter(mic());
+    r.rerender(box("idle"));
+    expect([stop(), room()]).toEqual([false, true]);
+    fireEvent.pointerLeave(mic());
+    expect(room()).toBe(false);
+    // Held, the pointer gone from over it: the room stays until the release.
+    r.rerender(box("working"));
+    fireEvent.pointerDown(mic(), { pointerId: 9 });
+    r.rerender(box("idle"));
+    expect(room()).toBe(true);
+    fireEvent.pointerUp(mic(), { pointerId: 9 });
+    expect(room()).toBe(false);
+  });
+
   test("unsent speech waits for its own bot's draft when switching conversations", async () => {
     const fake = fakeBridge();
     fake.drafts.set("juniper", "Already written.");

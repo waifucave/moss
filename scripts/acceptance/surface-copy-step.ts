@@ -1,49 +1,40 @@
 // The surface rules' own clause (F4, the owner's ruling of 2026-11-15: no infrastructure in the core or the app that only one
-// plugin uses). A copy of the island and a copy of the pill, folder-installed under other ids behind their OK cards, hold the same
-// capabilities as the bundled two and take their place; the same rows must hold:
-//   * each OK card says what the copy does, in the plain lines the catalog gives (shows all your cards, on top of everything,
-//     sends messages as you), and both copies run after the press on their cards;
-//   * with the bundled two switched off, the copy island draws a pending plugin OK card's sealed frames (its words and buttons)
-//     in a document of its own plugin, lets go of them while MOSS's window is in front (one place at a time) and draws them again
-//     when it is not, and the card is answered by a real press on the copy's own sealed buttons;
+// plugin uses). A copy of the pill, folder-installed under another id behind its OK card, holds the same capabilities as the
+// bundled one and takes its place; the same rows must hold:
+//   * its OK card says what the copy does, in the plain lines the catalog gives (on top of everything, sends messages as you),
+//     and the copy runs after the press on it;
+//   * a session's card waits in the window while the copy is there: a plugin's part on the screen stands down for it, and the
+//     card is answered by a real press in the window;
 //   * the copy pill sends the user's words as the user on a real press of its Send circle (a click the page makes itself is no
 //     press), and the bot's conversation holds them;
 //   * a folder plugin with user.send held to a button for 6 s with a real press, released, and sending 3 s later sends the user's
 //     words once (the hold's release gives its frame one send within 30 s, its activation long gone); a second send on that
 //     release and a send after a press with no release are refused;
-//   * the bundled two come back when switched on, and the copies are removed.
-// Nothing here names the bundled plugins' ids but to switch them off and on: the copies are the island and the pill's own sources,
-// built into a client module and given another id and name.
+//   * the bundled pill comes back when switched on, and the copy is removed.
+// Nothing here names the bundled plugin's id but to switch it off and on: the copy is the pill's own sources, built into a client
+// module and given another id and name.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildPluginModule } from "../../packages/core/src/registry/build";
 import { fail, layerDocs, sleep, until, type ExampleCtx } from "./example-steps";
-import { islandDrawsOkCard } from "./usage-drawn";
-import { foldNote } from "./fold-note";
-import { holdCard, type Hold } from "./hold-card";
-import { loadNote, recentIslandLines } from "./card-diagnosis";
-import { cardShownJs } from "./island-shown";
 
-export const SURFACE_COPY_STEP = "a folder-installed copy of the island and of the pill, under other ids and behind their OK cards (shows all your cards, on top of everything, sends as you), takes the bundled ones' place: its island draws a plugin's OK card's sealed buttons and takes the press, lets go while the window is in front and draws it again after, and its pill sends the user's words as the user on a real press";
+export const SURFACE_COPY_STEP = "a folder-installed copy of the pill, under another id and behind its OK card (on top of everything, sends as you), takes the bundled one's place: a third-party part on the screen stands down while a session's card waits, and the card is answered by a real press in the window; its Send circle sends the user's words as the user on a real press and nothing on a click the page made; a folder plugin whose button was held 6 s and released sends once 3 s later, and not without a release or twice";
 
 const PLUGINS = resolve(import.meta.dir, "..", "..", "plugins", "moss", "plugins");
-const FIXTURE = resolve(import.meta.dir, "fixtures", "acceptance-island");
-const FIXTURE_ID = "acceptance-island";
 const HOLD = resolve(import.meta.dir, "fixtures", "acceptance-hold");
-/** R12's fixture: a third-party click-through part painted where the island draws (it holds no card). */
+/** R12's fixture: a third-party click-through part at the top centre of the screen (it holds no card). */
 const COVER = resolve(import.meta.dir, "fixtures", "acceptance-cover");
 const COVER_ID = "acceptance-cover";
 const HOLD_ID = "acceptance-hold";
 
-export type Mirror = "island" | "pill";
-export const MIRROR_ID: Readonly<Record<Mirror, string>> = { island: "mirror-island", pill: "mirror-pill" };
-const MIRROR_NAME: Readonly<Record<Mirror, string>> = { island: "Mirror island", pill: "Mirror pill" };
-/** The bundled plugins the copies stand in for (switched off while the copies run, on again after). */
-const BUNDLED: Readonly<Record<Mirror, string>> = { island: "moss/island", pill: "moss/pill" };
+export type Mirror = "pill";
+export const MIRROR_ID: Readonly<Record<Mirror, string>> = { pill: "mirror-pill" };
+const MIRROR_NAME: Readonly<Record<Mirror, string>> = { pill: "Mirror pill" };
+/** The bundled plugin the copy stands in for (switched off while the copy runs, on again after). */
+const BUNDLED: Readonly<Record<Mirror, string>> = { pill: "moss/pill" };
 
-/** The OK card's plain lines for what the copies hold (the catalog's `ok` words). */
+/** The OK card's plain lines for what the copy holds (the catalog's `ok` words). */
 export const MIRROR_OK_LINES: Readonly<Record<Mirror, readonly string[]>> = {
-  island: ["shows all your approval cards, whichever bot or plugin asks, and takes your yes or no on them", "shows windows on top of everything else on your screen"],
   pill: ["shows all your approval cards, whichever bot or plugin asks, and takes your yes or no on them", "shows windows on top of everything else on your screen", "sends messages to your bots and sessions as you, with text it chooses, when you click or press a key in its window, or press its own key anywhere in MOSS Code's window, or up to 30 seconds after you let go; and, while a talk you opened with a press is on, sends that one session what it hears you say", "adds items to the menu in your menu bar"],
 };
 
@@ -72,36 +63,20 @@ interface PluginCard { id: string; kind: string; pluginId?: string }
 const okCardOf = (ctx: ExampleCtx, id: string) => async (): Promise<PluginCard | undefined> =>
   (await ctx.rpc.request<{ cards: PluginCard[] }>("card.list", {})).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === id);
 
-/** The count of sealed frames a document of `plugin` holds for a card. */
-async function sealedFramesOf(ctx: ExampleCtx, plugin: string, cardId: string): Promise<number> {
-  let most = 0;
-  const cdp = ctx.islandCdp ?? ctx.cdp;
-  // Asked of the plugin's own frames only, each given 2 s: NOT through `cdp.documents()`, which waits for every frame of the host (a throttled page of the window that never answers held the
-  // listing 24 s a time on a runner, run 46928871728 job "surface-copy-host 5"), and the island shows an untouched card for 12 s before it folds it into the strip (queue.ts, `readSeconds`;
-  // the card stays pending and the app's fallback card is drawn): one slow listing could span the whole time the frames were there, and the row then read "no frames" of a card that had been drawn.
-  const mine = [...cdp.frames.values()].filter((f) => (f.type === "page" || f.type === "iframe") && f.url.startsWith(`moss-plugin://${plugin}/`));
-  await Promise.all(mine.map(async (f) => {
-    const n = Number(await Promise.race([cdp.evaluate(f.session, `document.querySelectorAll('[data-moss-card="${cardId}"] iframe[data-moss-sealed]').length`).catch(() => 0), sleep(2_000).then(() => 0)]));
-    most = Math.max(most, n);
-  }));
-  return most;
-}
-
-export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise<string> {
-  // lane HS: the screen's surfaces (the copies, the hold fixture, the cover) are the background host's documents while one
+export async function surfaceCopyStep(ctx: ExampleCtx, session: string, /** The session whose tool call raises the card. */ asking: string = session): Promise<string> {
+  // lane HS: the screen's surfaces (the copy, the hold fixture, the cover) are the background host's documents while one
   // runs; the window's own card is the window's.
   const { rpc } = ctx;
-  const cdp = ctx.islandCdp ?? ctx.cdp;
+  const cdp = ctx.screenCdp ?? ctx.cdp;
   const setFront = ctx.setMainFront;
   if (setFront === undefined) return fail("this run has no seam to say the window is in front");
   const said: string[] = [];
   const installed: string[] = [];
   const switchedOff: string[] = [];
   let fixtureCard: string | undefined;
-  let heldCard: Hold | undefined;
   try {
-    // 1. Both copies install behind their OK cards, which say what each holds, and run once pressed.
-    for (const kind of ["island", "pill"] as const) {
+    // 1. The copy installs behind its OK card, which says what it holds, and runs once pressed.
+    for (const kind of ["pill"] as const) {
       const folder = await buildMirror(kind, ctx.root);
       const r = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
       if (r.id !== MIRROR_ID[kind]) fail(`the ${kind} copy installed as ${r.id}`);
@@ -112,25 +87,10 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
       await ctx.pressCard(`the ${kind} copy's OK card`, (c) => c.id === card.id);
       await until(`the ${kind} copy running`, 60_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: r.id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined),
         async () => JSON.stringify(await rpc.request("plugin.get", { id: r.id }).catch(() => null)).slice(0, 300));
-      // A copy island that runs has not yet mounted its surface: it mounts on the island's layer a moment later, and the island window lays itself out
-      // again as it does (run 47826613231: the pill copy's OK card, 2.3 s old, was pressed on the bundled island just as the copy island's first
-      // ask came in; the press met the re-layout and the app refused it as covered, as it must). The next card is raised only once the copy
-      // island's surface is up and the app's surface and layer lines have been quiet for a second, so no press of this row meets a re-layout.
-      if (kind === "island") {
-        await until("the copy island's surface to mount before the next card", 40_000, async () => ((await layerDocs(cdp, MIRROR_ID.island)).length > 0 ? true : undefined), async () => ctx.appLog().split("\n").filter((l) => /surface|mirror/.test(l)).slice(-6).join(" | "));
-        const lastMove = () => ctx.appLog().split("\n").filter((l) => /surface: .*bounds|layers: /.test(l)).length;
-        let seenCount = lastMove();
-        let quietSince = Date.now();
-        await until("the island's surface and layer lines to be quiet for a second", 20_000, async () => {
-          const now = lastMove();
-          if (now !== seenCount) { seenCount = now; quietSince = Date.now(); return undefined; }
-          return Date.now() - quietSince >= 1_000 ? true : undefined;
-        }).catch(() => undefined); // a log that never goes quiet is not a failure of the row: the press's own checks still stand
-      }
     }
-    said.push("both copies installed behind OK cards that name what they hold, and run after the press");
-    // R12 (the controller's ruling): a third-party on-screen part that holds no card, painted where the island draws, stands
-    // down while the copy island (the card's drawer) draws the card and takes its press.
+    said.push("the copy installed behind an OK card that names what it holds, and runs after the press");
+    // R12 (the controller's ruling): a third-party on-screen part that holds no card, at the top centre of the screen, stands
+    // down while a card waits.
     {
       const cr = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: COVER } }, 60_000);
       if (cr.id !== COVER_ID) fail(`${COVER_ID} installed as ${cr.id}`);
@@ -140,84 +100,49 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
       await until(`${COVER_ID}'s part on the screen`, 60_000, async () => ((await layerDocs(cdp, COVER_ID)).length > 0 ? true : undefined));
     }
 
-    // 2. The copies take the bundled two's place: they are switched off (as a user would in the Plugins page), the copies' windows
-    // draw. (Two islands at once would be two windows; the clause is about the copy alone.)
-    for (const kind of ["island", "pill"] as const) {
+    // 2. The copy takes the bundled pill's place: that one is switched off (as a user would in the Plugins page), the copy's window draws.
+    for (const kind of ["pill"] as const) {
       await rpc.request("plugin.setEnabled", { id: BUNDLED[kind], enabled: false }, 30_000);
       switchedOff.push(BUNDLED[kind]);
     }
-    await until("the copy island's surface document", 40_000, async () => ((await layerDocs(cdp, MIRROR_ID.island)).length > 0 ? true : undefined), async () => ctx.appLog().split("\n").filter((l) => /surface|mirror/.test(l)).slice(-6).join(" | "));
     await until("the copy pill's surface document", 40_000, async () => ((await layerDocs(cdp, MIRROR_ID.pill)).length > 0 ? true : undefined));
-    if ((await layerDocs(cdp, "moss")).some((d) => /[?&]surface=(island|pill)/.test(d.url))) fail("a bundled surface's document is still there with the bundled two switched off");
+    if ((await layerDocs(cdp, "moss")).some((d) => /[?&]surface=pill/.test(d.url))) fail("the bundled pill's document is still there with it switched off");
 
-    // 3. A pending plugin OK card (no bot: only a plugin with approvals.all may place it) is drawn by the copy island.
-    const r = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: FIXTURE } }, 60_000);
-    if (r.id !== FIXTURE_ID) fail(`${FIXTURE_ID} installed as ${r.id}`);
-    installed.push(r.id);
-    const card = await until(`${FIXTURE_ID}'s OK card`, 30_000, okCardOf(ctx, FIXTURE_ID));
+    // 3. A session's pending card waits in the window; the screen's third-party part stands down for it.
+    if (ctx.inspectTurn === undefined) return fail("this run has no inspected turn");
+    let looked = false;
+    // At its ordinary level a coding session writes without asking; at "Ask always" its write raises a card.
+    await rpc.request("session.setLevel", { id: asking, level: "ask" });
+    const turned = await ctx.inspectTurn(asking, "ACCEPTANCE-WRITE: write the file", 200_000, async () => {
+    const card = (await rpc.request<{ cards: { id: string; kind: string; session?: string }[] }>("card.list")).cards.find((c) => (c.kind === "tool" || c.kind === "agent-permission") && c.session === asking);
+    if (card === undefined || looked) return;
+    looked = true;
     fixtureCard = card.id;
-    // Held as a person holds a card they are reading (the pointer over it), so the island does not fold it into the strip after 12 s while this step's reads and the window's moves go on; let go after the press below.
-    heldCard = holdCard(cdp, card.id);
-    const frames = await until("the copy island to place the OK card's sealed frames", 30_000, async () => {
-      const n = await sealedFramesOf(ctx, MIRROR_ID.island, card.id);
-      return n >= 3 ? n : undefined;
-    }, async () => {
-      // What each of the island's documents holds at the cut: a failure with the buttons reported visible and fewer than three sealed frames
-      // counted is either a page not laid out (zero size, hidden) or a card not drawn, and this says which.
-      const look = async (d: { url: string; session: string }) => {
-        const dom = await cdp.evaluate(d.session, `JSON.stringify({ card: document.querySelectorAll('[data-moss-card="${card.id}"]').length, sealed: document.querySelectorAll('[data-moss-card="${card.id}"] iframe[data-moss-sealed]').length, iframes: document.querySelectorAll('iframe').length, visibility: document.visibilityState, ready: document.readyState, size: innerWidth + 'x' + innerHeight })`).catch((e: unknown) => `evaluate failed: ${String(e).slice(0, 80)}`);
-        return `${d.url.slice(0, 60)} ${String(dom)}`;
-      };
-      const docs = await layerDocs(cdp, MIRROR_ID.island);
-      // The card's whole timeline in the app's log, the island's lines (its resizes, surfaces and the router's), the runner's load, and whether the island's page says the card is shown now and 5 s later.
-      const shownNow = async () => (await Promise.all(docs.map((d) => cdp.evaluate(d.session, cardShownJs(card.id)).catch(() => "unreadable")))).join(",");
-      const first = await shownNow();
-      await sleep(5_000);
-      const later = await Promise.all(docs.map(look));
-      return `${foldNote(ctx.appLog(), card.id)}; the copy island's documents: ${(await Promise.all(docs.map(look))).join(" ; ")}; card shown now ${first}, 5 s later ${await shownNow()} (${later.join(" ; ").slice(0, 200)}); ${loadNote()}; the app's lines about cards and the island: ${recentIslandLines(ctx.appLog(), 40).join(" | ")}; log: ${ctx.appLog().split("\n").filter((l) => /sealed|card:/.test(l)).slice(-4).join(" | ")}`;
-    });
-    said.push(`the copy island drew the plugin OK card's ${frames} sealed frames, a card of no bot`);
     const surfaceLines = (ref: string) => ctx.appLog().split("\n").filter((l) => l.includes(`surface: ${ref} `));
     const coverRef = `${COVER_ID}#cover`;
-    const islandRef = `${MIRROR_ID.island}#island`;
     await until("the cover hidden while the card waits", 20_000, async () => (/hidden while a card is pending/.test(surfaceLines(coverRef).at(-1) ?? "") ? true : undefined), async () => surfaceLines(coverRef).slice(-2).join(" | ") || "no line for the cover");
-    if (/hidden while a card is pending/.test(surfaceLines(islandRef).at(-1) ?? "")) fail(`the copy island, the card's drawer, is still hidden: ${surfaceLines(islandRef).slice(-2).join(" | ")}`);
-    said.push("R12: the cover (a third-party part holding no card) stood down while the copy island, the card's drawer, stayed");
+    said.push("R12: the cover (a third-party part holding no card) stood down while the card waited");
 
-    // 4. One place at a time, as the bundled island does: the window in front, the copy lets go; the window back, it draws again.
-    const times = (re: RegExp) => ctx.appLog().split("\n").filter((l) => re.test(l) && l.includes(card.id)).length;
-    const seen = (re: RegExp) => times(re) > 0;
-    // The window's own program must have heard of the card and placed it on the island before the window comes to the front: on a
-    // runner it heard 1.2 s late (run 44819946153), so it first met the card with the window already in front and logged "shown in",
-    // never "moved to", though the card had been on the island. The move this row proves needs the card to have been there.
-    await until("the window's program to place the OK card on the island", 30_000, async () => (seen(/router: \S+ placed island/) ? true : undefined), async () => `the window's log of the card: ${ctx.appLog().split("\n").filter((l) => l.includes(card.id)).slice(-3).join(" | ") || "nothing"}`);
+    // 4. The card is in the window, in front or not, and nothing of it is drawn on the screen.
+    const places = () => [...ctx.appLog().matchAll(new RegExp(`router: ${card.id} placed (\\w+)`, "g"))].map((m) => m[1]!);
+    await until("the router placing the card", 30_000, async () => (places().length > 0 ? true : undefined));
     setFront(true);
-    await until("the OK card moved to the window's own card", 20_000, async () => (seen(/moved to the window's own card \(window foreground\)/) ? true : undefined));
-    await until("the copy island to let go of the frames", 20_000, async () => (((await sealedFramesOf(ctx, MIRROR_ID.island, card.id)) === 0 && !cdp.silent.some((f) => f.url.startsWith(`moss-plugin://${MIRROR_ID.island}/`))) ? true : undefined));
-    // The card's first move back to the island came with the window's first move to the front (the log has that line already): the
-    // move this wait is for is the NEXT one, after the window goes back.
-    const toIsland = /moved to the island \(window not foreground\)/;
-    const movesBefore = times(toIsland);
+    await sleep(1_500);
     setFront(false);
-    await until("the OK card moved back to the island", 20_000, async () => (times(toIsland) > movesBefore ? true : undefined));
-    await until("the copy island to draw the frames again", 30_000, async () => ((await sealedFramesOf(ctx, MIRROR_ID.island, card.id)) >= 3 ? true : undefined));
-    // Read as the browser row reads it: asked again until a document draws the Review (a one-shot read met the island laying the card out again).
-    await until("the island's Review", 20_000, async () => ((await islandDrawsOkCard(cdp)) ? true : undefined), async () => {
-      const docs = await cdp.documents();
-      const looks = await Promise.all(docs.map(async (d) => `${d.url.split("?")[0]!.slice(0, 60)} cards=${String(await cdp.evaluate(d.session, `document.querySelectorAll('[data-moss-card="${card.id}"]').length`).catch(() => "unreadable"))}`));
-      return `no document draws the OK card's Review after the copy island took it back: ${looks.join(" ; ")}; ${cdp.silent.length} frame(s) silent (${cdp.silent.map((f) => f.url.slice(0, 40)).join(", ")})`;
-    });
-    said.push("one place at a time: the copy island let go of the frames with the window in front and drew them again with it back");
+    await sleep(1_500);
+    if (places().some((p) => p !== "conversation" && p !== "strip")) fail(`the card left the window: ${places().join(", ")}`);
+    if (ctx.screenCdp !== undefined && [...ctx.screenCdp.frames.values()].some((f) => f.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`))) fail("the background host drew the card");
+    said.push("the card stayed in the window, in front and behind, and the screen drew none of it");
 
-    // 5. The press on the copy's own sealed buttons answers the card.
-    if (!/hidden while a card is pending/.test(surfaceLines(coverRef).at(-1) ?? "")) fail(`the cover was not hidden when the copy island's card was pressed: ${surfaceLines(coverRef).slice(-2).join(" | ")}`);
-    await ctx.pressCard("the plugin OK card, pressed on the copy island", (c) => c.id === card.id);
-    await until(`${FIXTURE_ID} running`, 60_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: FIXTURE_ID }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
+    // 5. A press in the window answers the card.
+    if (!/hidden while a card is pending/.test(surfaceLines(coverRef).at(-1) ?? "")) fail(`the cover was not hidden when the card was pressed: ${surfaceLines(coverRef).slice(-2).join(" | ")}`);
+    });
+    await rpc.request("session.setLevel", { id: asking, level: null });
+    // The turn's end pressed it where it was drawn (`inspectTurn` presses each card as a person does).
+    if (!looked || fixtureCard === undefined) fail("the session's turn raised no card");
+    if (!ctx.appLog().includes(`sealed: answer accepted for ${fixtureCard}`)) fail(`the card was not answered by a press: ${turned.cards.join("; ")}`);
     fixtureCard = undefined;
-    const holdState = heldCard?.state() ?? "not held";
-    await heldCard?.stop();
-    heldCard = undefined;
-    said.push(`a real press on the copy's sealed Approve answered the card (the card was held under the pointer: ${holdState})`);
+    said.push(`a real press on the window's sealed Approve answered the card`);
 
     // 6. The copy pill sends the user's words as the user, on a real press of its Send circle.
     const tag = `ACCEPTANCE-MIRROR-${Math.random().toString(16).slice(2, 10).toUpperCase()}`;
@@ -227,6 +152,9 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
       for (const d of await layerDocs(cdp, MIRROR_ID.pill)) if ((await cdp.evaluate(d.session, `!!document.querySelector('${BOX}')`).catch(() => false)) === true) return d;
       return undefined;
     });
+    // It rests off the screen until it is called, as the bundled one does.
+    await ctx.tap?.();
+    if (ctx.tap !== undefined) await until("the copy pill called by a four-finger tap", 20_000, async () => (/surface: pill summoned[^\n]* by the four-finger tap/.test(ctx.appLog()) ? true : undefined));
     const s = box.session;
     await cdp.evaluate(s, `(() => { const t = document.querySelector('${BOX}'); t.focus(); return true; })()`);
     await cdp.send("Input.insertText", { text: `${tag} say hello from the copy pill` }, s);
@@ -322,7 +250,6 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
     said.push("a press held 6 s and released let the page send once 3 s later (the words arrived once); a second send on that release, and a send after a press with no release, were refused");
     return said.join("; ");
   } finally {
-    await heldCard?.stop();
     if (fixtureCard !== undefined) await ctx.denyCard(fixtureCard).catch(() => undefined);
     for (const id of switchedOff) await rpc.request("plugin.setEnabled", { id, enabled: true }, 30_000).catch(() => undefined);
     for (const id of installed.reverse()) {
@@ -330,7 +257,6 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
       if (rm?.card !== undefined) await ctx.approveCard(rm.card).catch(() => undefined);
     }
     setFront(false);
-    rmSync(join(ctx.root, MIRROR_ID.island), { recursive: true, force: true });
     rmSync(join(ctx.root, MIRROR_ID.pill), { recursive: true, force: true });
   }
 }

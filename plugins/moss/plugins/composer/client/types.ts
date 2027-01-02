@@ -160,6 +160,7 @@ export interface ComposerContext {
 
 /** The folders of the environment a session runs on, to add one from (`/add-dir` where it isn't this one). */
 export interface ComposerFolders {
+  more?: boolean;
   environment: string;
   /** The one the session goes on in is chosen, not one more. */
   change?: true;
@@ -192,6 +193,16 @@ export interface ComposerGoBack {
   onLeave: () => void;
 }
 
+/** The card the session's agent left as it ended its turn. */
+export interface ComposerClosing {
+  card: { recap: string; ask?: string; actions?: readonly string[] };
+  /** An answer is on its way. */
+  busy: boolean;
+  /** Sends the answer's words as the person's message, from inside their press. */
+  onAnswer: (words: string) => void;
+  onAway: () => void;
+}
+
 /** That the plan of the session's agent runs out before it resets: a line over the box. */
 export interface ComposerPlanNote { note: PlanNote; onOpen?: () => void; onAway: () => void }
 
@@ -201,10 +212,11 @@ export interface ComposerWaiting {
   text: string;
   /** How many files and pictures go with it. */
   attachments: number;
-  onSendNow: () => void;
-  onTakeBack: () => void;
+  /** Each says whether it was done: a refused one can be pressed again. */
+  onSendNow: () => void | Promise<boolean>;
+  onTakeBack: () => void | Promise<boolean>;
   /** Back into the box; absent where its files can't come with it. */
-  onEdit?: () => void;
+  onEdit?: () => void | Promise<boolean>;
 }
 
 export interface ComposerProps {
@@ -218,8 +230,11 @@ export interface ComposerProps {
    *  bot's conversation, and where nothing is said); null: not known yet. */
   whileRunning?: "joins" | "waits" | "interrupts" | null;
   planNote?: ComposerPlanNote;
+  closing?: ComposerClosing;
   /** The messages that wait for the turn's end, in the order they go. */
   waiting?: ComposerWaiting[];
+  /** Whose they are: another session's list keeps nothing of this one's. */
+  waitingOf?: string;
   /** A short line by the composer: why the last send did not go (the draft is still in the box). */
   /** Messages the person might write next, over an empty box. A press puts one into it. */
   next?: { messages: readonly string[]; onPick: (text: string) => void };
@@ -258,7 +273,9 @@ export interface ComposerProps {
   onContextOpen?: () => void;
   /** The meter comes with the session's first answer: its room is kept until then, so nothing in the row moves under the pointer. */
   contextLater?: boolean;
-  /** What the branch's name can do; none: the name alone. */
+  /** Its session is still being read: the row under the box keeps its room, so the box stands from its first drawing where it stays. */
+  rowLater?: boolean;
+  /** What the branch's name can do; none: the name alone. There with no branch in `place`: the folder is on a commit alone. */
   branches?: ComposerBranches;
   /** The plugins this session has, in the + menu, each with a switch for this session; the way to their page. */
   plugins?: { list: { id: string; name: string; needSignIn: boolean; off?: boolean }[]; onOpen: (id?: string) => void; onSwitch?: (id: string, on: boolean) => void };
@@ -328,6 +345,8 @@ export interface ComposerTalkNow {
   why?: string;
   /** What the voices cost, once it is known. */
   costUsd?: number;
+  /** Nobody knows what it cost: the voice's model has no price here. */
+  unpriced?: boolean;
   onEnd?: () => void;
   onMicrophone?: (on: boolean) => void;
   /** The voice stops; the talk goes on. */

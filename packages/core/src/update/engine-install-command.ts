@@ -21,6 +21,7 @@ import { resolveMossProfile } from "../profile";
 import { SystemClock } from "../clock/system-clock";
 import { codesignCheck, engineBinaryPath, engineCopyRequirement, engineTreePath, ENGINE_MARKER, installedSetProblem, placeEngine, readEngineMarker, verifyStagedEngine, verifyStagedSidecar, type CodeCheck, type CopyPolicy } from "./engine-copy";
 import { cachedCodeCheck, CODE_CHECKS_FILE } from "./code-check-cache";
+import { STAGING_NOTES } from "./staging";
 import { EngineReleaseHome } from "./release-home";
 import { LOCAL_MODEL_FOLDER, placeLocalModel } from "../local-model/where";
 import { appPeerRequirement } from "../platform/peer-signature";
@@ -80,7 +81,10 @@ export async function runEngineInstall(argv: readonly string[], env: EngineInsta
       },
       // Whole: every file of the set is there and passes, and no optional file this bundle carries is missing from it (a copy of the
       // same release and build placed by a bundle without srt-win.exe, the mount helper or the installer is placed again from one with them).
-      intact: () => installedSetProblem(env.home, { ...policy, check: placedCheck }) === undefined
+      // A killed swap can leave all the right names but sidecars from another release.
+      // Staging ends only after the marker commits the set. Re-place from the app on the next start.
+      intact: () => !existsSync(join(env.home, STAGING_NOTES))
+        && installedSetProblem(env.home, { ...policy, check: placedCheck }) === undefined
         && (!existsSync(join(dirname(dirname(exec)), "plugins")) || existsSync(engineTreePath(env.home)))
         && !engineSidecars(platform).some((s) => s.optional === true && existsSync(join(dirname(exec), s.file)) && !existsSync(join(dirname(dest), s.file))),
     });
@@ -112,6 +116,8 @@ export async function runEngineReset(env: Pick<EngineInstallEnv, "home" | "platf
   const platform = env.platform ?? process.platform;
   const running = await (env.engineRunning ?? (() => endpointAnswers(resolveEndpoint(join(env.home, "run"), platform === "win32" ? "win32" : platform === "darwin" ? "darwin" : "linux").path)))();
   if (running) { env.err("engine reset: MOSS is running; quit MOSS Code (and MOSS) first, then run this again"); return 1; }
+  // No bin/ yet: no app ever put an engine here, and the install's lock has no folder to stand in.
+  if (!existsSync(join(env.home, "bin"))) { env.out(JSON.stringify({ reset: true, removed: [] })); return 0; }
   const lock = tryFileLock(join(env.home, ENGINE_INSTALL_LOCK));
   if (lock === undefined) { env.err("engine reset: an engine install is running; try again in a moment"); return 1; }
   const removed: string[] = [];
@@ -119,7 +125,7 @@ export async function runEngineReset(env: Pick<EngineInstallEnv, "home" | "platf
     const bin = engineBinaryPath(env.home, platform);
     const tree = engineTreePath(env.home);
     const sidecars = engineSidecars(platform).flatMap((s) => { const f = join(dirname(bin), s.file); return [f, `${f}.new`, `${f}.old`]; });
-    const targets = [bin, `${bin}.new`, `${bin}.old`, ...sidecars, tree, `${tree}.new`, `${tree}.old`, join(env.home, "bin", LOCAL_MODEL_FOLDER), join(env.home, ENGINE_MARKER), join(env.home, "bin", ".restarted-into.json"), join(env.home, "bin", CODE_CHECKS_FILE), ...MOSS_PROGRAMS.map((p) => join(env.home, APP_RECORDS_DIR, `${p}.json`))];
+    const targets = [bin, `${bin}.new`, `${bin}.old`, ...sidecars, tree, `${tree}.new`, `${tree}.old`, join(env.home, "bin", LOCAL_MODEL_FOLDER), join(env.home, ENGINE_MARKER), join(env.home, "bin", ".restarted-into.json"), join(env.home, "bin", CODE_CHECKS_FILE), join(env.home, STAGING_NOTES), ...MOSS_PROGRAMS.map((p) => join(env.home, APP_RECORDS_DIR, `${p}.json`))];
     try { for (const e of readdirSync(join(env.home, "bin"))) if (e.startsWith(".verify-")) targets.push(join(env.home, "bin", e)); } catch { /* no bin/ */ }
     const held = heldWait({ platform });
     for (const t of targets) if (existsSync(t)) { held(t, () => rmSync(t, { recursive: true, force: true })); removed.push(t.slice(env.home.length + 1)); }

@@ -3,18 +3,23 @@
 // hue and no legend; the table is the chart's numbers as text; plan states come with words, never colour alone.
 
 import { ownTimeZone } from "@waifucave/moss-plugin-sdk/own-day";
-import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { useState, type ReactElement } from "react";
+import { FadingText, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { Fragment, useState, type ReactElement } from "react";
 import {
   breakdown,
   compactCount,
+  costBasis,
+  costName,
   costWords,
   dayBars,
   formatCost,
+  groupTitle,
+  namedCost,
   planRows,
   quietRows,
   rangeOf,
   RANGES,
+  speedWords,
   tokensOf,
   totals,
   type BreakdownRow,
@@ -29,7 +34,7 @@ import { isEnglish, language, t } from "../strings";
 import { useUsageRead } from "./data";
 import { useUsageStyles } from "./styles";
 
-const GROUPINGS: readonly GroupBy[] = ["source", "model", "bot", "computer"];
+const GROUPINGS: readonly GroupBy[] = ["source", "model", "bot", "session", "computer"];
 const METRICS: readonly Metric[] = ["cost", "tokens"];
 
 export interface UsageViewProps {
@@ -77,11 +82,26 @@ function shortDate(at: number): string {
 }
 
 const OWN = " own";
-/** The part of a bot's row it did by itself, right under it. */
-const ownRow = (row: BreakdownRow, own: UsageGroup, metric: Metric): BreakdownRow => {
+/** A bot's own work and service charges are part of the parent total. */
+const partRow = (row: BreakdownRow, own: UsageGroup, metric: Metric): BreakdownRow => {
   const value = (g: { inputTokens: number; outputTokens: number; costUsd?: number }): number => (metric === "cost" ? g.costUsd ?? 0 : g.inputTokens + g.outputTokens);
-  return { key: `${row.key}${OWN}`, title: t("moss.usage.own"), inputTokens: own.inputTokens, outputTokens: own.outputTokens, costUsd: own.costUsd, share: value(row) > 0 ? row.share * value(own) / value(row) : 0 };
+  return { key: `${row.key} ${own.key}${OWN}`, title: own.key === "own" ? t("moss.usage.own") : groupTitle(own.key, "kind"), inputTokens: own.inputTokens, outputTokens: own.outputTokens, costUsd: own.costUsd, reportedUsd: own.reportedUsd, inPlan: own.inPlan, share: value(row) > 0 ? row.share * value(own) / value(row) : 0 };
 };
+
+/** A single service may have both a receipt and uses with no price. */
+function parts(row: BreakdownRow, details: UsageGroup[], metric: Metric): BreakdownRow[] {
+  const result = new Map<string, BreakdownRow>();
+  for (const part of details) {
+    const key = part.key.replace(/^unpriced:/, "service:");
+    const before = result.get(key);
+    if (!before) result.set(key, partRow(row, part, metric));
+    else {
+      const sum = totals([before, part]);
+      result.set(key, { ...partRow(row, { key, ...sum }, metric), partlyPriced: sum.partlyPriced });
+    }
+  }
+  return [...result.values()];
+}
 
 export function UsageView(props: UsageViewProps): ReactElement {
   useUsageStyles();
@@ -93,18 +113,21 @@ export function UsageView(props: UsageViewProps): ReactElement {
 
   const state = useUsageRead(
     api,
-    async (a) => {
+    async (a, opened) => {
       const at = now();
       const timeZone = props.timeZone ?? ownTimeZone();
       const period = rangeOf(range, at);
-      const [days, groups, plans] = await Promise.all([a.summary({ ...period, groupBy: "day", timeZone }), a.summary({ ...period, groupBy: by }), a.plans()]);
-      // How much of each bot's was its own doing (its looks and what came of them), for the bots shown.
-      const own = new Map<string, UsageGroup>();
-      if (by === "bot") await Promise.all(groups.filter((g) => g.key !== "-").slice(0, 20).map(async (g) => {
-        const mine = (await a.summary({ ...period, groupBy: "kind", bot: g.key }).catch(() => [])).find((k) => k.key === "own");
-        if (mine !== undefined) own.set(g.key, mine);
-      }));
-      return { days, groups, plans, period, at, timeZone, own };
+      const [days, groups, models, plans] = await Promise.all([a.summary({ ...period, groupBy: "day", timeZone }), a.summary({ ...period, groupBy: by }), by === "model" ? undefined : a.summary({ ...period, groupBy: "model" }), a.plans(opened)]);
+      const own = new Map<string, UsageGroup[]>();
+      if (by === "bot" || by === "session") {
+        // Either metric can be selected without a new read. Fetch details only for the rows that can appear.
+        const shown = new Set(METRICS.flatMap((m) => breakdown(groups, by, m).map((g) => g.key)));
+        await Promise.all(groups.filter((g) => g.key !== "-" && shown.has(g.key)).map(async (g) => {
+          const kinds = await a.summary({ ...period, groupBy: "kind", [by]: g.key }).catch(() => []);
+          own.set(g.key, kinds.filter((k) => (by === "bot" && k.key === "own") || /^(service|unpriced):/.test(k.key)));
+        }));
+      }
+      return { days, groups, models: models ?? groups, plans, period, at, timeZone, own };
     },
     `${range}:${by}`,
   );
@@ -126,27 +149,36 @@ export function UsageView(props: UsageViewProps): ReactElement {
     );
   }
 
-  const { days, groups, plans, period, at, timeZone, own } = state.data;
-  const sum = totals(groups);
-  // Where all of it was free the cost draws an empty chart and shares of 0: how much was used says something.
-  const drawn: Metric = metric === "cost" && sum.costUsd === 0 ? "tokens" : metric;
+  const { days, groups, models, plans, period, at, timeZone, own } = state.data;
+  // By model, whatever the table is by: a model has a price or none, so only these say whether the sum is all of it.
+  const sum = totals(models);
+  // Where all of it was free, or came with a plan, the cost draws an empty chart and shares of 0: how much was used says something.
+  const drawn: Metric = metric === "cost" && (sum.costUsd === 0 || sum.inPlan === true) ? "tokens" : metric;
   const bars = dayBars(days, period.from, period.to, drawn, timeZone);
   const max = Math.max(...bars.map((b) => b.value), 0);
   const rows = breakdown(groups, by, drawn);
   const plansShown = planRows(plans.readings, at);
   const quiet = quietRows(plans, at, timeZone);
-  const amount = (b: (typeof bars)[number]) => (drawn === "tokens" ? t("moss.usage.tokens", { count: compactCount(b.value) }) : tokensOf(b) === 0 ? formatCost(0) : costWords(b));
+  // One name stands over the chart and the column where all of it is of one kind; else each amount we reckoned says so beside it.
+  const basis = costBasis(sum);
+  const besides = (g: { costUsd?: number; reportedUsd?: number }): string | undefined => {
+    const own = basis === "partly" ? costBasis(g) : undefined;
+    return own === "estimated" ? t("moss.usage.estimated") : own === "partly" ? t("moss.usage.partlyEstimated") : undefined;
+  };
+  const perDay = t(drawn === "cost" && basis === "estimated" ? "moss.usage.perDay.estimatedCost" : `moss.usage.perDay.${drawn}`);
+  const amount = (b: (typeof bars)[number]) => (drawn === "tokens" ? t("moss.usage.tokens", { count: compactCount(b.value) }) : days.some((d) => d.key === b.key) ? [costWords(b), besides(b)].filter(Boolean).join(" · ") : formatCost(0));
   const hero = metric === "cost" ? costWords(sum) : t("moss.usage.tokens", { count: compactCount(sum.inputTokens + sum.outputTokens) });
 
   return (
     <div className="cl-usage">
       {filters}
+      {state.error && <p role="status" className="cl-usage__muted">{t("moss.usage.stale")}</p>}
 
       {groups.length === 0 ? null : <div className="cl-usage__totals">
         <span className="cl-usage__hero">{hero}</span>
         <span className="cl-usage__muted">
-          {t("moss.usage.totalIn", { count: compactCount(sum.inputTokens) })} · {t("moss.usage.totalOut", { count: compactCount(sum.outputTokens) })}
-          {metric === "tokens" && sum.costUsd !== undefined ? ` · ${costWords(sum)}` : ""}
+          {metric === "cost" && basis !== undefined ? `${costName(basis)} · ` : ""}{t("moss.usage.totalIn", { count: compactCount(sum.inputTokens) })} · {t("moss.usage.totalOut", { count: compactCount(sum.outputTokens) })}
+          {metric === "tokens" && (sum.costUsd !== undefined || sum.inPlan === true) ? ` · ${namedCost(sum)}` : ""}
         </span>
         {metric === "cost" && sum.partlyPriced ? <span className="cl-usage__muted">{t("moss.usage.partlyPriced")}</span> : null}
       </div>}
@@ -155,8 +187,8 @@ export function UsageView(props: UsageViewProps): ReactElement {
         <p className="cl-usage__empty">{t("moss.usage.none")}</p>
       ) : (
         <>
-          <section className="cl-usage__chart" aria-label={t(`moss.usage.perDay.${drawn}`)}>
-            <h4 className="cl-usage__subhead">{t(`moss.usage.perDay.${drawn}`)}</h4>
+          <section className="cl-usage__chart" aria-label={perDay}>
+            <h4 className="cl-usage__subhead">{perDay}</h4>
             <div className="cl-usage__plot" role="list" onMouseLeave={() => setHovered(null)}>
               {bars.map((bar, i) => {
                 const words = t("moss.usage.dayTip", { date: shortDate(bar.at), amount: amount(bar) });
@@ -185,24 +217,27 @@ export function UsageView(props: UsageViewProps): ReactElement {
                   <th scope="col">{t(`moss.usage.by.${by}`)}</th>
                   <th scope="col">{t("moss.usage.column.input")}</th>
                   <th scope="col">{t("moss.usage.column.output")}</th>
-                  <th scope="col">{t("moss.usage.column.cost")}</th>
+                  <th scope="col">{t(basis === "estimated" ? "moss.usage.estimatedCost" : "moss.usage.column.cost")}</th>
                   <th scope="col">{t("moss.usage.column.share")}</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.flatMap((row) => { const mine = own.get(row.key); return mine === undefined ? [row] : [row, ownRow(row, mine, drawn)]; }).map((row) => (
-                  <tr key={row.key} data-own={row.key.endsWith(OWN) || undefined}>
-                    <td title={row.title}>{row.title}</td>
-                    <td>{compactCount(row.inputTokens)}</td>
-                    <td>{compactCount(row.outputTokens)}</td>
-                    <td>{costWords(row)}</td>
-                    <td>
+                {rows.flatMap((row) => [row, ...parts(row, own.get(row.key) ?? [], drawn)]).map((row) => (
+                  <Fragment key={row.key}>
+                  <tr data-own={row.key.endsWith(OWN) || undefined}>
+                    <td title={row.title}><FadingText text={row.title} /></td>
+                    <td>{tokensOf(row) === 0 ? "—" : compactCount(row.inputTokens)}</td>
+                    <td>{tokensOf(row) === 0 ? "—" : compactCount(row.outputTokens)}</td>
+                    <td>{costWords(row)}{row.partlyPriced ? " + ?" : ""}{besides(row) === undefined ? null : <span className="cl-usage__basis">{besides(row)}</span>}</td>
+                    {(drawn === "cost" && row.costUsd === undefined || drawn === "tokens" && !tokensOf(row)) ? <td>—</td> : <td>
                       <span className="cl-usage__share" aria-hidden="true">
                         <span style={{ width: `${row.share * 100}%` }} />
                       </span>
                       {Math.round(row.share * 100)}%
-                    </td>
+                    </td>}
                   </tr>
+                  {row.speed === undefined ? null : <tr data-speed><td colSpan={5} title={t("moss.usage.speedTip")}>{speedWords(row.speed)}</td></tr>}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -235,7 +270,8 @@ export function UsageView(props: UsageViewProps): ReactElement {
               <span>
                 {row.title}{row.side === undefined ? null : <> <span className="cl-usage__muted">· {row.side}</span></>}
               </span>
-              <span className="cl-usage__status">{row.status}</span>
+              {row.status === undefined ? null : <span className="cl-usage__status">{row.status}</span>}
+              {row.waits === undefined ? null : <span className="cl-usage__muted" data-plan-note>{row.waits}</span>}
             </div>
           ))}
         </div>

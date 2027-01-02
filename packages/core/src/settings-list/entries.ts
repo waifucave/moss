@@ -8,19 +8,21 @@
 //
 // Not in the list: pairing, approving a device and comparing words, the devices list and removing one (their own calls
 // and cards); a plugin's on/off switch and the keys of providers with no key stored yet (hundreds of each: the Plugins
-// and Keys pages keep their own calls); a bot's instructions, effort and speed (the bot's page keeps them).
-import type { AppAccessAnswer, BotRecordView, Level, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
-import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
+// and Keys pages keep their own calls); a bot's instructions (the bot's page keeps them).
+import type { AppAccessAnswer, BotRecordView, Level, ModelListing, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
+import { LEVELS, levelAbove, CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS } from "@waifucave/moss-protocol";
 import { categories, switches } from "@waifucave/moss-service-shared/telemetry";
 import type { Reporting } from "../telemetry";
+import { parseProxyUrl, type BrowserProxySetting } from "../browser/proxy";
 import { blocking, during, point } from "../loop-watch";
 import { OPENSKY_ROWS } from "../approvals/opensky-rows";
 import { ContractError } from "../contracts/common";
 import { MAX_HELPERS } from "../agents/moss-code/helper-limit";
 import { scriptWorkerAvailable } from "../runtime-sdk/script-worker";
-import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
+import { REASONING_EFFORTS, AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE, validRelayUrl, type InternalJobRole } from "../settings";
 import { bytesText } from "../computers/copy-room";
 import type { ModelFilesState } from "../local-model/files";
+import { botLevel, BOT_LEVELS } from "../bots/level";
 import { DESK_LEVELS, type DeskLevel } from "../notify/desk-notices";
 import { LOCAL_MODEL_LIMIT } from "../local-model/model";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "../local-model/offline";
@@ -28,12 +30,24 @@ import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline }
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
 export interface SetHow {
   terminal: boolean;
+  localApp?: boolean;
   confirmed: boolean;
+  /** The person's own press in a window here: not a tool's, nor another device's. */
+  hand: boolean;
 }
+
+/** Why a proxy's address isn't taken, where the person types it. The address itself is never said back. */
+export const PROXY_SIGN_IN = "MOSS can't use a proxy with a name and password. Type an address without them.";
+export const PROXY_ADDRESS = "Type a proxy's address, like http://192.168.1.5:3128 or socks5://proxy.example:1080.";
+
+/** Why a relay server's address isn't taken, where the person types it. */
+export const RELAY_ADDRESS = "A relay server's address is an https:// address.";
 
 /** One entry of this environment's list, with the setter that calls the owning handler (none: it is shown only). */
 export interface OwnSetting {
   entry: SettingsRecordEntry;
+  /** Choices fetched with settings.choices when they don't fit inline. */
+  options?: SettingChoice[];
   set?: (value: SettingValue, how: SetHow) => Promise<void>;
   /** What is asked for is so already, though it is none of the choices any more: another window was a moment sooner. Nothing is done then, and it is no error. */
   already?: (value: SettingValue) => boolean;
@@ -42,24 +56,62 @@ export interface OwnSetting {
 /** What the list reads and calls, all of it this engine's own handlers (the daemon gives them; a test gives fakes). */
 type AppearancePlugin = { pluginId: string; name?: unknown; themes: { id: string }[]; locales: { lang: string }[] };
 
-export type LocalFilesAct = "on" | "paused" | "removed" | "again";
+/** Why this text is no proxy's address MOSS can use; undefined for one that is. Never what was typed. */
+export function proxyAddressRefused(typed: string): string | undefined {
+  const address = typed.trim();
+  if (address === "") return undefined;
+  if (address.includes("@")) return PROXY_SIGN_IN;
+  try { parseProxyUrl(address); return undefined; } catch { return PROXY_ADDRESS; }
+}
+
+export interface BrowserProxyRow { mode: BrowserProxySetting["mode"]; address: string }
+
+export type LocalFilesAct = "on" | "paused" | "removed" | "again" | "keep";
 
 /** The one line of the local model's files: where they stand is its value, and what can be done about it are its other choices. */
-export function localFilesChoices(s: ModelFilesState): { value: string; choices: SettingChoice[] } {
+/** `off`: the local model is switched off, so nothing is fetched whatever is asked for; what is here can go. */
+export function localFilesChoices(s: ModelFilesState, off = false): { value: string; choices: SettingChoice[] } {
   const size = bytesText(s.total);
   const far = "bytes" in s ? `${Math.floor((s.bytes / s.total) * 100)}% of ${size}` : size;
-  const pause = { value: "paused", title: "Pause" }, remove = { value: "removed", title: "Remove" };
+  const beside = "beside" in s && s.beside === true;
+  // While a new copy comes, the way out is to keep the one that is here, not to lose both.
+  const pause = { value: "paused", title: "Pause" }, remove = beside ? { value: "keep", title: "Keep the one here" } : { value: "removed", title: "Remove" };
+  if (off && beside) return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, { value: "removed", title: "Remove" }] };
+  if (off && "bytes" in s) return { value: s.at, choices: [{ value: s.at, title: `Off, with ${far} downloaded` }, remove] };
   switch (s.at) {
-    case "here": return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, { value: "again", title: "Download again" }, remove] };
+    case "here": return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, ...(off ? [] : [s.tight === true ? { value: "again", title: "No room for both: remove it and download again", confirm: true as const } : { value: "again", title: "Download again" }]), remove] };
     case "coming": return { value: "coming", choices: [{ value: "coming", title: `Downloading, ${far}` }, pause, remove] };
     case "waiting": return { value: "waiting", choices: [{ value: "waiting", title: s.why ?? (s.bytes > 0 ? `Goes on by itself, ${far}` : "Starts by itself in a few minutes") }, { value: "on", title: "Download now" }, pause, remove] };
-    case "stopped": return { value: "stopped", choices: [{ value: "stopped", title: s.why }, { value: "on", title: "Try again" }, remove] };
+    case "stopped": return { value: "stopped", choices: [{ value: "stopped", title: cut(s.why, 200) }, { value: "on", title: "Try again" }, remove] };
     case "paused": return { value: "paused", choices: [{ value: "paused", title: `Paused, ${far}` }, { value: "on", title: "Go on" }, remove] };
     case "removed": return { value: "removed", choices: [{ value: "removed", title: "Not on this environment" }, { value: "on", title: `Download, ${size}` }] };
   }
 }
 
+export const JOB_MODELS = [
+  ["model.titles", "titles.model", "Conversation titles", "Conversation title effort"],
+  ["model.reviewer", "reviewer.model", "Command safety check", "Command safety check effort"],
+  ["model.dream", "pins.dream", "Memory upkeep", "Memory upkeep effort"],
+  ["model.cleaner", "pins.cleaner", "Session cleanup", "Session cleanup effort"],
+] as const;
+
+export const REVIEW_WAY_TITLE = "Command safety check uses";
+export const REVIEW_WAY_HELP = "A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. Without one, or when it isn't sure, the chat model decides.";
+export const REVIEW_WAYS: SettingChoice[] = [{ value: "chat", title: "Chat model" }, { value: "decisions", title: "Decision model" }];
+
 export interface SettingsSources {
+  zone?: {
+    read(): { pin: string; device: string | null };
+    pin(value: string): void;
+    report(value: string): void;
+  };
+  jobs?: {
+    get(role: InternalJobRole): { model: string | null; explicit: boolean; effort: string | null; efforts: string[] | null; permitted: { models: string[] }[] };
+    set(role: InternalJobRole, model?: string | null, effort?: string | null): void;
+  };
+  /** How the command reviewer is asked (`settings.reviewer.way`), and its writer. */
+  reviewWay?(): "chat" | "decisions";
+  setReviewWay?(way: "chat" | "decisions"): Promise<void>;
   telemetry?: Reporting;
   alerts?: {
     ready(): boolean;
@@ -76,7 +128,8 @@ export interface SettingsSources {
   setLocalModel?(on: boolean): Promise<void>;
   /** Where its files stand (`local-model/files.ts`), and the person's word on them. */
   localFiles?(): ModelFilesState | undefined;
-  setLocalFiles?(what: LocalFilesAct): Promise<void>;
+  /** `first`: he said yes to letting the ones here go before the new ones come. */
+  setLocalFiles?(what: LocalFilesAct, first?: boolean): Promise<void>;
   /** What a turn and a routine do with no internet (`local-model/offline.ts`). */
   offline?(): { when: WhenOffline; routines: RoutineOffline };
   setOffline?(patch: { whenOffline?: WhenOffline; routines?: RoutineOffline }): Promise<void>;
@@ -91,6 +144,12 @@ export interface SettingsSources {
   /** Whether this Mac keeps the password that unlocks it for the person's bots and agents (screen/unlock.ts), and its deletion. Never the password. */
   unlockKept?(): boolean;
   forgetUnlock?(): Promise<void>;
+  /** Who may unlock this Mac without a card (approvals/unlock-always.ts), by name, and taking it away from one. Nothing here gives it. */
+  unlockWho?(): { holder: string; name: string }[];
+  takeUnlock?(holder: string): Promise<void>;
+  /** The bots that may answer macOS's questions here without a card (approvals/system-question.ts), in the same way. */
+  questionWho?(): { holder: string; name: string }[];
+  takeQuestion?(holder: string): Promise<void>;
   /** Whether the apps the person allowed can still be looked at while this Mac is locked, and the switch; undefined where that doesn't work. */
   whileLocked?(): boolean | undefined;
   setWhileLocked?(on: boolean): Promise<void>;
@@ -119,16 +178,22 @@ export interface SettingsSources {
   setSmallWindow?(on: boolean): Promise<void>;
   attachedPointer?(): boolean | undefined;
   setAttachedPointer?(on: boolean): Promise<void>;
+  /** How the built-in browser reaches the internet (settings.ts's readers), and the address kept for it; and its writer. */
+  browserProxy?(): BrowserProxyRow;
+  setBrowserProxy?(next: BrowserProxyRow): Promise<void>;
+  /** Whether a bot's pages may open what is on the local network. */
+  botLan?(bot: string): boolean;
   /** Another program here has the key for a new session, as the app said last. */
   keyTaken?(): boolean;
   /** This environment. */
-  self(): { name: string; device: string; os: Os; level: Level };
+  self(): { name: string; device: string; os: Os; level: Level; codingStart?: Level; heldBot?: boolean };
   /** The main environment's name, when there is one. */
   mainName(): string | undefined;
   /** Calls one of this engine's methods as the person's app on this environment: the handler that owns the value. */
   call(method: string, params: unknown): Promise<unknown>;
   /** Changes this environment's own level. A raise carries its proof: the person's terminal, or the list's confirmed press. */
-  setLevel(level: Level, proof: "terminal" | "confirmed"): Promise<void>;
+  setLevel(level: Level, proof?: "terminal" | "confirmed"): Promise<void>;
+  setCodingStart?(level: Level, proof?: "terminal" | "confirmed"): Promise<void>;
   /** The person's stored `computers.mode` (settings.ts's one reader), and its writer (settings.json). */
   attach(): string | undefined;
   setAttach(mode: "attached" | "by-folder"): Promise<void>;
@@ -150,6 +215,18 @@ export const LEVEL_TITLES: Record<Level, string> = {
   automatic: "Fully automatic",
 };
 
+/** Keep the saved choice in the owner's record. Only the displayed bot value is projected. */
+function botLevelSetting(saved: Level, held = false) {
+  if (held) return { value: "read-only", choices: [{ value: "read-only", title: "Read only" }], rule: "no" as const };
+  const help = saved === botLevel(saved) ? "What bots and agents on this environment may do without asking you."
+    : "The previous level is no longer available for bots. They now use Ask if risky.";
+  const choices = BOT_LEVELS.map((value) => ({
+    value, title: value === "automatic" ? "Fully automatic" : "Ask if risky",
+    ...(levelAbove(value, saved) ? { confirm: true as const } : {}),
+  }));
+  return { value: saved, choices, help };
+}
+
 /** The language names Settings shows, by tag. */
 const LANGUAGE_NAMES: Record<string, string> = {
   en: "English", "en-US": "English (United States)", de: "Deutsch", es: "Español", fr: "Français", ja: "日本語", "pt-BR": "Português (Brasil)",
@@ -160,8 +237,6 @@ type TranscriptView = "short" | "standard" | "all";
 const TRANSCRIPT_VIEWS: { value: TranscriptView; title: string }[] = [{ value: "short", title: "Short: the answers" }, { value: "standard", title: "Standard: steps in one line" }, { value: "all", title: "Every step" }];
 export const SECTION_ORDER = ["account", "keys", "models", "devices", "appearance", "notifications", "coding", "plugins", "tools", APP_ACCESS_SECTION, "telemetry", "levels"] as const;
 
-/** The most apps the list holds: each travels in this environment's one bounded record. The newest answers stay. */
-export const APP_ROWS_MAX = 60;
 const APP_ANSWER_TITLES: Record<AppAccessAnswer, string> = { always: "Always allow", ask: "Ask", refuse: "Refuse" };
 
 const BOTH: SettingsApp[] = ["moss", "moss-code"];
@@ -175,13 +250,14 @@ export function plainText(t: unknown): string {
   return "";
 }
 
-const cut = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
+const cut = (s: string, n: number): string => (s.length <= n ? s : s.slice(0, n).replace(/[\uD800-\uDBFF]$/, ""));
 const hereLine = (name: string) => `Do this on ${name}`;
 
-/** Where a plugin's settings sit on the pages: MOSS Code's own settings part puts its text size under Appearance; the
- *  notifier's four switches are the Notifications section, the composer's suggested messages stand with the models that make them. Every other plugin has a section of its own, in both apps (the
+/** Where a plugin's settings sit on the pages: on the one its manifest names (`page`), else MOSS Code's own settings part puts its text size under Appearance; the
+ *  notifier's switches are the Notifications section, the composer's suggested messages stand with the models that make them. Every other plugin has a section of its own, in both apps (the
  *  avatar's is MOSS Code's, which draws it). */
-function pluginPlace(pluginId: string, key: string): { section: string; apps: SettingsApp[] } | "skip" {
+function pluginPlace(pluginId: string, key: string, page: string | undefined): { section: string; apps: SettingsApp[] } | "skip" {
+  if (page !== undefined) return { section: page, apps: BOTH };
   if (pluginId === "moss/shell" && key === "appearance.shard") return { section: "appearance", apps: CODE };
   if (pluginId === "moss/settings") return key === "appearance.textSize" ? { section: "appearance", apps: CODE } : "skip";
   if (pluginId === "moss/composer") return { section: "models", apps: CODE };
@@ -272,14 +348,19 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
+  // Keep the catalogue out of the list snapshot. Long choices are read only when opened.
+  const jobs = s.jobs && JOB_MODELS.map(([id, role, title, effortTitle]) => {
+    const { model, explicit, effort, efforts } = s.jobs!.get(role);
+    return { id, role, title, effortTitle, model, explicit, effort, efforts };
+  });
+  return { self, jobs, reviewWay: s.reviewWay?.(), zone: s.zone?.read(), browserProxy: s.browserProxy?.(), telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, unlockWho: s.unlockWho?.() ?? [], questionWho: s.questionWho?.() ?? [], whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "telemetry" | "setHelperLimit" | "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
+export type SettingsSetters = Pick<SettingsSources, "zone" | "jobs" | "setReviewWay" | "telemetry" | "setBrowserProxy" | "setHelperLimit" | "call" | "setLevel" | "setCodingStart" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "takeUnlock" | "takeQuestion" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -301,12 +382,16 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
   const pluginUi = await quiet(async () => s.appearance
     ? { plugins: blocking("settings list: themes and languages", s.appearance) }
     : s.call("plugin.ui", {}) as Promise<{ plugins: AppearancePlugin[] }>);
-  const model = await quiet(async () => s.defaultModel
-    ? state.model
-    : (await s.call("models.list", {}) as { default?: string }).default);
   await rest();
   const keys = (await quiet(() => during("settings list: saved sign-in states", () => s.storedKeys(failed)))) ?? [];
   const bots = (await quiet(() => during("settings list: local bots", () => s.botsHere()))) ?? [];
+  // One catalogue for all the bots. Keep only the choices they use, never a provider's full listing.
+  const listing = bots.length > 0 || !s.defaultModel
+    ? await quiet(() => s.call("models.list", {}) as Promise<{ default?: string; models?: ModelListing[] }>) : undefined;
+  const model = s.defaultModel ? state.model : listing?.default;
+  const modes = (listing?.models ?? []).filter((m) => m.signedIn)
+    .map(({ id, variantOf, efforts }) => ({ id, variantOf, efforts: efforts ?? [] }));
+  await rest();
   const fields: { pluginId: string; views: PluginSettingView[] }[] = [];
   const botFields: { pluginId: string; bots: Record<string, PluginSettingView[]> }[] = [];
   const views = async (params: { id: string; bot?: string }) => (await quiet(() => during("settings list: reading plugin fields", () => s.call("plugin.settings.get", params)) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
@@ -328,9 +413,9 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
   const tools = s.toolRows ? undefined
     : (await quiet(() => during("settings list: tool permissions", () => s.call("tool.permissions", {})) as Promise<{ plugins: ReturnType<NonNullable<SettingsSources["toolRows"]>> }>))?.plugins;
   return {
-    ui, pluginUi, model, keys, fields, botFields, tools,
+    ui, pluginUi, model, modes, keys, fields, botFields, tools,
     // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
-    bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, ownWork: b.ownWork, face: b.face, toolType: s.toolType?.(b.id) })),
+    bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, effort: b.effort, visualAnswers: b.visualAnswers, ownWork: b.ownWork, face: b.face, toolType: s.toolType?.(b.id), lan: s.botLan?.(b.id) })),
     toolType: s.toolType?.(),
     coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript(), notices: s.coding!.notices?.(), statusLabels: s.coding!.statusLabels?.() })),
   };
@@ -347,8 +432,15 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   const { ui, pluginUi, model, bots } = parts;
   const normalOnly = self.os === "windows" && !scriptWorkerAvailable("win32");
   const out: OwnSetting[] = [];
-  const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"], already?: OwnSetting["already"]) =>
-    out.push({ entry, ...(set ? { set } : {}), ...(already ? { already } : {}) });
+  const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"], already?: OwnSetting["already"]) => {
+    const row: OwnSetting = { entry, ...(set ? { set } : {}), ...(already ? { already } : {}) };
+    if ((entry.id === "ui.theme" || entry.id === "ui.language") && entry.choices && entry.choices.length > 64) {
+      const { choices, ...rest } = entry;
+      row.entry = { ...rest, choicesFrom: entry.id };
+      row.options = choices;
+    }
+    out.push(row);
+  };
 
   function alertToggle(key: string, title: string, bot?: string, more?: string) {
     if (!s.alerts || !state.alerts) return;
@@ -401,6 +493,26 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     await s.call("models.setDefault", { model: value });
   });
 
+  const labelOf = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
+  for (const { id, role, title, effortTitle, model, explicit, effort, efforts } of state.jobs ?? []) {
+    const common = { section: "models", apps: BOTH, kind: "choice", belongs: "person", rule: "open" } as const;
+    put({ ...common, id, title, choicesFrom: id, value: explicit ? model : "auto" }, async value => {
+      if (typeof value !== "string" || !value.trim()) throw new ContractError("invalid", "Choose a model.");
+      s.jobs!.set(role, value === "auto" ? null : value);
+    });
+    const choices = [{ value: "default", title: "Default effort" }, ...(efforts ?? []).filter(value => REASONING_EFFORTS.some(e => e === value)).map(value => ({ value, title: labelOf(value) }))];
+    put({ ...common, id: id + ".effort", title: effortTitle, choices, value: effort ?? "default" }, async value => {
+      s.jobs!.set(role, undefined, value === "default" ? null : String(value));
+    });
+    if (role === "reviewer.model" && state.reviewWay !== undefined && s.setReviewWay !== undefined) {
+      const setWay = s.setReviewWay;
+      put({ ...common, id: "model.reviewer.way", title: REVIEW_WAY_TITLE, help: REVIEW_WAY_HELP, choices: REVIEW_WAYS, value: state.reviewWay, belongs: "computer" }, async value => {
+        if (value !== "chat" && value !== "decisions") throw new ContractError("invalid", `${REVIEW_WAY_TITLE} takes one of its choices`);
+        await setWay(value);
+      });
+    }
+  }
+
   const own = state.localModel;
   if (own !== undefined && own.state !== "unavailable" && s.setLocalModel !== undefined) {
     const files = state.localFiles;
@@ -411,11 +523,14 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     });
     // Off, and nothing of it here: there is nothing to say.
     if (files !== undefined && s.setLocalFiles !== undefined && (own.state !== "off" || files.at === "here" || ("bytes" in files && files.bytes > 0))) {
-      const { value, choices } = localFilesChoices(files);
-      put({ id: "model.localFiles", ...size, section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", rule: "open" }, async (value) => {
+      const { value, choices } = localFilesChoices(files, own.state === "off");
+      put({ id: "model.localFiles", ...size, section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", rule: "open" }, async (value, how) => {
         if (value === files.at) return;
-        if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again") throw new ContractError("invalid", "Choose download, pause or remove.");
-        await s.setLocalFiles!(value);
+        if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again" && value !== "keep") throw new ContractError("invalid", "Choose download, pause or remove.");
+        if (own.state === "off" && value !== "removed") throw new ContractError("invalid", "The local model is off. Turn it on first.");
+        // An older phone confirms the download size alone. Only the local app confirms removal.
+        const first = files.at === "here" && files.tight === true && how.localApp === true && how.confirmed;
+        await s.setLocalFiles!(value, first);
       }, (value) => value === "on" && (files.at === "coming" || files.at === "here"));
     }
   } else if (own?.reason !== undefined && own.name !== undefined) {
@@ -455,6 +570,17 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       } else {
         await s.call("device.relay.set", { mode: value });
       }
+    });
+    put({
+      id: "links.relayAddress", section: "devices", title: "Relay server's address", apps: BOTH, kind: "text", value: relay.mode === "custom" ? relay.url ?? "" : "", belongs: "computer", rule: "open",
+      help: "Like https://relay.example.com. Saving an address uses it. Empty: n0's public relays.",
+    }, async (value) => {
+      const typed = (value as string).trim();
+      // (Emptied while another choice stands: that choice stays.)
+      if (typed === "") { if (relay.mode === "custom") await s.call("device.relay.set", { mode: "n0" }); return; }
+      const url = validRelayUrl(typed);
+      if (url === undefined) throw new ContractError("invalid", RELAY_ADDRESS);
+      await s.call("device.relay.set", { mode: "custom", url });
     });
   }
   if (screen !== undefined) {
@@ -504,12 +630,21 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   }
 
   // ---- Appearance
+  if (state.zone) {
+    put({ id: "ui.timeZone", section: "appearance", title: "Routine time zone", help: "Automatic follows the last device you used. Choose a city to keep its time when you travel.", apps: BOTH,
+      kind: "choice", choicesFrom: "timeZones", value: state.zone.pin, belongs: "person", rule: "open" }, async value => {
+      if (typeof value !== "string") throw new ContractError("invalid", "Choose a time zone.");
+      s.zone!.pin(value);
+    });
+    put({ id: "ui.deviceTimeZone", section: "appearance", title: "Last device time zone", apps: BOTH,
+      kind: "state", value: state.zone.device, belongs: "person", rule: "no" });
+  }
   put({ id: "ui.appearance", section: "appearance", title: "Light or dark", apps: BOTH, kind: "choice", choices: [{ value: "light", title: "Light" }, { value: "dark", title: "Dark" }, { value: "system", title: "System" }], value: ui?.appearance ?? "system", belongs: "computer", rule: "open" }, async (value) => {
     await s.call("ui.set", { patch: { appearance: value } });
   });
   const themes = (pluginUi?.plugins ?? []).flatMap((p) => p.themes.map((t) => ({ value: `${p.pluginId}#${t.id}`, title: cut(p.themes.length > 1 ? `${pluginName(p.pluginId)}: ${t.id}` : pluginName(p.pluginId), 200) })));
   if (themes.length > 0) {
-    put({ id: "ui.theme", section: "appearance", title: "Theme", help: "Themes are plugins: install one and it shows here.", apps: CODE, kind: "choice", choices: themes.slice(0, 64), value: ui?.globalTheme ?? themes[0]!.value, belongs: "computer", rule: "open" }, async (value) => {
+    put({ id: "ui.theme", section: "appearance", title: "Theme", help: "Themes are plugins: install one and it shows here.", apps: CODE, kind: "choice", choices: themes, value: ui?.globalTheme ?? themes[0]!.value, belongs: "computer", rule: "open" }, async (value) => {
       await s.call("ui.set", { patch: { globalTheme: value } });
     });
   }
@@ -528,13 +663,13 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   });
   const langs = new Set<string>(["en-US"]);
   for (const p of pluginUi?.plugins ?? []) for (const l of p.locales) langs.add(l.lang);
-  put({ id: "ui.language", section: "appearance", title: "Language", help: "For the app, the cards and the bots' replies to you.", apps: BOTH, kind: "choice", choices: [...langs].slice(0, 64).map((l) => ({ value: l, title: LANGUAGE_NAMES[l] ?? l })), value: ui?.language ?? "en-US", belongs: "computer", rule: "open" }, async (value) => {
+  put({ id: "ui.language", section: "appearance", title: "Language", help: "For the app, the cards and the bots' replies to you.", apps: BOTH, kind: "choice", choices: [...langs].map((l) => ({ value: l, title: LANGUAGE_NAMES[l] ?? l })), value: ui?.language ?? "en-US", belongs: "computer", rule: "open" }, async (value) => {
     await s.call("ui.set", { patch: { language: value } });
   });
 
   // ---- What this computer's desktop tells of coding sessions.
   const desk = s.coding?.setNotices;
-  if (parts.coding?.notices !== undefined && desk) put({ id: "coding.notices", section: "notifications", apps: CODE, title: "Tell me about coding sessions", help: "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this computer, your phone stays quiet about it.", kind: "choice", choices: [...DESK_LEVELS], value: parts.coding.notices, belongs: "computer", rule: "open" }, async (value) => {
+  if (parts.coding?.notices !== undefined && desk) put({ id: "coding.notices", section: "notifications", apps: CODE, title: "Tell me about coding sessions", help: "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this environment, your phone stays quiet about it.", kind: "choice", choices: [...DESK_LEVELS], value: parts.coding.notices, belongs: "computer", rule: "open" }, async (value) => {
     const level = DESK_LEVELS.find((l) => l.value === value)?.value;
     if (level === undefined) throw new ContractError("invalid", "Tell me about coding sessions takes one of its choices");
     await desk(level);
@@ -549,7 +684,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   alertToggle("message", "Messages from bots and agents on your phone");
   alertToggle("agent-finished", "Agent finishes on your phone");
   alertToggle("attention", "Questions and approvals on your phone");
-  alertToggle("approvals", "Answer approvals on your phone", undefined, "Off: an approval waits until you answer it on a computer. Questions still reach your phone.");
+  alertToggle("approvals", "Answer approvals on your phone", undefined, "Off: an approval waits until you answer it on an environment. Questions still reach your phone.");
   for (const session of state.alerts?.sessions ?? []) {
     alertToggle("session." + session.id, ("Phone alerts for " + session.title).slice(0, 200));
   }
@@ -560,7 +695,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   for (const { pluginId, views } of parts.fields) {
     for (const v of views) {
       if (v.hidden === true) continue;
-      const place = pluginPlace(pluginId, v.key);
+      const place = pluginPlace(pluginId, v.key, v.page);
       const field = pluginField(pluginId, v);
       if (place === "skip" || field === undefined) continue;
       const value = v.type === "secret" ? undefined : shownValue(v);
@@ -573,8 +708,8 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
         // A value that feeds what the plugin runs or reaches asks on a card first: changed on the plugin's own page.
         rule: v.asks === true ? "no" : "open",
       };
-      const setter: OwnSetting["set"] = v.asks === true ? undefined : async (val) => {
-        const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val })) as { applied?: boolean };
+      const setter: OwnSetting["set"] = v.asks === true ? undefined : async (val, how) => {
+        const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val, ...(how.hand ? { byHand: true } : {}) })) as { applied?: boolean };
         if (r?.applied === false) throw new ContractError("refused", `${entry.title} asks on a card on ${self.name} first`);
       };
       (place.section.startsWith("plugin:") ? later : out).push({ entry, ...(setter ? { set: setter } : {}) });
@@ -582,7 +717,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   }
 
   // ---- Tools: one entry per plugin, for all of its tools (each tool's own value stays on the Tools page).
-  for (const p of (state.tools ?? parts.tools ?? []).slice(0, 64)) {
+  for (const p of state.tools ?? parts.tools ?? []) {
     const values = new Set(p.tools.map((t) => t.permission));
     put({
       id: `tools:${p.pluginId}`, section: "tools", title: cut(p.name || p.pluginId, 200), help: "What every tool of this plugin may do. Ask follows the environment's level; a connector's tool asks on a card at every level below fully automatic.", apps: BOTH, kind: "choice",
@@ -607,6 +742,28 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       apps: BOTH, kind: "toggle", value: state.attachedPointer, belongs: "computer", rule: "open",
     }, async (value) => { await s.setAttachedPointer!(value as boolean); });
   }
+  const proxy = state.browserProxy;
+  if (proxy !== undefined && s.setBrowserProxy !== undefined) {
+    const save = s.setBrowserProxy;
+    put({
+      id: "browser.proxy", section: APP_ACCESS_SECTION, title: "Proxy for MOSS's browser", apps: BOTH, kind: "choice", value: proxy.mode, belongs: "computer", rule: "open",
+      choices: [{ value: "off", title: "No proxy" }, { value: "system", title: "This system's proxy" }, ...(proxy.address === "" ? [] : [{ value: "explicit", title: "Your own address" }])],
+      help: "How the pages of the built-in browser reach the internet. Pages that are open take a change at once. Your local network is always reached directly.",
+    }, async (value) => {
+      if (value === "explicit" && proxy.address === "") throw new ContractError("invalid", PROXY_ADDRESS);
+      await save({ mode: value as BrowserProxyRow["mode"], address: proxy.address });
+    });
+    put({
+      id: "browser.proxyAddress", section: APP_ACCESS_SECTION, title: "Your proxy's address", apps: BOTH, kind: "text", value: proxy.address, belongs: "computer", rule: "open",
+      help: "Like http://192.168.1.5:3128 or socks5://proxy.example:1080. Saving an address turns it on. Empty: none.",
+    }, async (value) => {
+      const address = (value as string).trim();
+      if (address === "") return save({ mode: proxy.mode === "explicit" ? "off" : proxy.mode, address: "" });
+      const refused = proxyAddressRefused(address);
+      if (refused !== undefined) throw new ContractError("invalid", refused);
+      await save({ mode: "explicit", address });
+    });
+  }
   const browser = state.ownBrowser;
   if (browser !== undefined) {
     put({
@@ -622,13 +779,23 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     id: OPENSKY_ROWS.locked, section: APP_ACCESS_SECTION, title: "See apps while this Mac is locked", apps: BOTH, kind: "toggle", value: state.whileLocked, belongs: "computer", rule: "open",
     help: "Bots and agents can still look at the apps you allowed and use their menus. Clicking and typing in them waits until you unlock it.",
   }, async (value) => { await s.setWhileLocked?.(value === true); });
+  if (state.unlockWho.length > 0) put({
+    id: OPENSKY_ROWS.unlockWho, section: APP_ACCESS_SECTION, title: "May unlock this Mac", apps: BOTH, kind: "choice",
+    help: `You chose Always allow on their card. They unlock ${self.name} without asking you, and it is locked again when they are done. When you remove the last one, the password is deleted too.`,
+    choices: [{ value: "who", title: cut(state.unlockWho.map((w) => w.name).join(", "), 200) }, ...state.unlockWho.slice(0, 63).map((w) => ({ value: w.holder, title: cut(`Remove ${w.name}`, 200) }))],
+    value: "who", belongs: "computer", rule: "open",
+  }, async (value) => { if (value !== "who") await s.takeUnlock?.(value as string); });
+  if (state.questionWho.length > 0) put({
+    id: OPENSKY_ROWS.questionWho, section: APP_ACCESS_SECTION, title: "May answer macOS", apps: BOTH, kind: "choice",
+    help: `You chose Always allow on their card. They answer macOS's questions on ${self.name} without asking you: MOSS can then open programs and give them access to this Mac. Passwords stay yours.`,
+    choices: [{ value: "who", title: cut(state.questionWho.map((w) => w.name).join(", "), 200) }, ...state.questionWho.slice(0, 63).map((w) => ({ value: w.holder, title: cut(`Remove ${w.name}`, 200) }))],
+    value: "who", belongs: "computer", rule: "open",
+  }, async (value) => { if (value !== "who") await s.takeQuestion?.(value as string); });
   if (state.unlockKept) put({
-    id: OPENSKY_ROWS.unlock, section: APP_ACCESS_SECTION, title: "Password to unlock this Mac", help: `Kept on ${self.name} alone. MOSS types it at the lock screen only when you press Unlock on its card.`, apps: BOTH, kind: "choice",
+    id: OPENSKY_ROWS.unlock, section: APP_ACCESS_SECTION, title: "Password to unlock this Mac", help: `Kept on ${self.name} alone. MOSS types it at the lock screen only for a bot or session you chose Always allow for.`, apps: BOTH, kind: "choice",
     choices: [{ value: "kept", title: "Kept" }, { value: "removed", title: "Delete" }], value: "kept", belongs: "computer", rule: "open",
   }, async (value) => { if (value === "removed") await s.forgetUnlock?.(); });
-  const kept = new Set([...(state.apps ?? [])].sort((a, b) => b.at - a.at).slice(0, APP_ROWS_MAX).map((a) => a.row));
   for (const a of state.apps ?? []) {
-    if (!kept.has(a.row) && a.at !== 0) continue;
     put({
       id: a.row, section: APP_ACCESS_SECTION, title: cut(a.name, 200), ...(a.help !== undefined ? { help: a.help } : {}), apps: BOTH, kind: "choice",
       choices: APP_ACCESS_ANSWERS.map((value) => ({ value, title: APP_ANSWER_TITLES[value] })),
@@ -656,15 +823,23 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   // ---- Approval level.
   put({
-    id: "computer.level", section: "levels", title: `${self.name}'s level`, help: "What bots and agents on this environment may do without asking you.", apps: BOTH, kind: "choice",
-    choices: LEVELS.map((l) => ({ value: l, title: LEVEL_TITLES[l], ...(l === "automatic" ? { confirm: true as const } : {}) })),
-    value: self.level, belongs: "computer", rule: "level",
+    id: "computer.level", section: "levels", title: `${self.name}'s level`, apps: BOTH, kind: "choice",
+    belongs: "computer", rule: "level", ...botLevelSetting(self.level, self.heldBot),
   }, async (value, how) => {
     const level = value as Level;
-    // The list has judged this change for its caller (who.ts: Fully automatic only with `confirmed`, or from the terminal
-    // here), so every raise it lets through carries the list's proof; a lowering needs none.
-    await s.setLevel(level, how.terminal ? "terminal" : "confirmed");
+    await s.setLevel(level, how.terminal ? "terminal" : how.confirmed ? "confirmed" : undefined);
   });
+
+  if (s.setCodingStart !== undefined) {
+    const start = self.codingStart ?? self.level;
+    const set = s.setCodingStart;
+    put({
+      id: "coding.startLevel", section: "levels", title: "New coding sessions start at", apps: CODE, kind: "choice",
+      help: "Applies to new coding sessions on this environment. Existing sessions keep their own level.",
+      choices: LEVELS.map((value) => ({ value, title: LEVEL_TITLES[value], ...(levelAbove(value, start) ? { confirm: true as const } : {}) })),
+      value: start, belongs: "computer", rule: "level",
+    }, (value, how) => set(value as Level, how.terminal ? "terminal" : how.confirmed ? "confirmed" : undefined));
+  }
 
   if (state.agentsPerBot !== undefined && s.setAgentsPerBot !== undefined) {
     put({
@@ -689,6 +864,15 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   // ---- The plugins' own sections, then each bot this environment runs (MOSS's bot pages).
   out.push(...later);
+  const byModel = new Map(parts.modes.map((m) => [m.id, m]));
+  const variants = new Map<string, SettingChoice[]>();
+  for (const m of parts.modes) {
+    if (!m.variantOf) continue;
+    const base = m.variantOf.model;
+    const choices = variants.get(base) ?? [];
+    choices.push({ value: m.id, title: labelOf(m.variantOf.label) });
+    variants.set(base, choices);
+  }
   for (const bot of bots) {
     const section = `bot:${bot.id}`;
     const belongs = { bot: bot.id };
@@ -697,9 +881,28 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       if (typeof value !== "string" || value.trim() === "" || value.length > 80) throw new ContractError("invalid", "A bot's name is 1 to 80 characters");
       await s.call("bot.edit", { id: bot.id, patch: { name: value } });
     });
-    put({ id: `bot:${bot.id}.model`, section, title: `${name}: model`, help: "None: your default model.", apps: MOSS, kind: "choice", choicesFrom: "models", value: bot.model ?? null, belongs, rule: "open" }, async (value) => {
-      await s.call("bot.edit", { id: bot.id, patch: { model: value === "" ? null : value } });
-    });
+    const running = byModel.get(bot.model ?? model ?? "");
+    const base = running?.variantOf?.model ?? running?.id;
+    const speeds = base === undefined ? undefined : variants.get(base);
+    // As on the desktop, a speed is a model variant. Clear an incompatible effort in the same edit.
+    const chooseModel = async (value: SettingValue) => {
+      const next = typeof value === "string" && value !== "" ? value : null;
+      const chosen = byModel.get(next ?? model ?? "");
+      const clear = bot.effort !== undefined && chosen !== undefined && !chosen.efforts.includes(bot.effort);
+      await s.call("bot.edit", { id: bot.id, patch: { model: next, ...(clear ? { effort: null } : {}) } });
+    };
+    put({ id: `bot:${bot.id}.model`, section, title: `${name}: model`, help: "None: your default model.", apps: MOSS, kind: "choice", choicesFrom: "models", value: bot.model ?? null, belongs, rule: "open" }, chooseModel);
+    if (running && base && speeds && byModel.has(base)) {
+      put({ id: `bot:${bot.id}.speed`, section, title: `${name}: speed`, apps: MOSS, kind: "choice", belongs, rule: "open",
+        choices: [{ value: base, title: "Standard" }, ...speeds.slice(0, 63)], value: running.id }, chooseModel);
+    }
+    if (running?.efforts.length) {
+      put({ id: `bot:${bot.id}.effort`, section, title: `${name}: effort`, apps: MOSS, kind: "choice", belongs, rule: "open",
+        choices: [{ value: "default", title: "Default" }, ...running.efforts.map((value) => ({ value, title: labelOf(value) }))],
+        value: bot.effort ?? "default" }, async (value) => {
+        await s.call("bot.edit", { id: bot.id, patch: { effort: value === "default" ? null : value } });
+      });
+    }
     // Only named traits are settings. The record's stable seed and any other
     // traits are kept by bot.edit, never supplied by a remote caller.
     for (const [key, label, options] of [
@@ -722,20 +925,24 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     put({ id: `bot:${bot.id}.visualAnswers`, section, title: `${name}: visual answers`, help: "Links, photos, maps and sessions in its replies.", apps: MOSS, kind: "toggle", value: bot.visualAnswers !== false, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { visualAnswers: value } });
     });
-    put({ id: `bot:${bot.id}.ownWork`, section, title: `${name}: starts things by itself`, help: "Its own first words, and a look a few times a day for something useful to do. It writes only when it has something, and asks before anything that can't be undone.", apps: MOSS, kind: "toggle", value: bot.ownWork !== false, belongs, rule: "open" }, async (value) => {
+    put({ id: `bot:${bot.id}.ownWork`, section, title: `${name}: sets routines by itself`, help: "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made with no message from you wait.", apps: MOSS, kind: "toggle", value: bot.ownWork !== false, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { ownWork: value } });
+    });
+    if (bot.lan !== undefined) put({ id: `bot:${bot.id}.lan`, section, title: `${name}: local network`, help: "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.", apps: MOSS, kind: "toggle", value: bot.lan, belongs, rule: "open" }, async (value) => {
+      if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");
+      await s.call("bot.setUserLayer", { id: bot.id, patch: { lan: value ? true : null } });
     });
     for (const { pluginId, bots: per } of parts.botFields) {
       for (const v of per[bot.id] ?? []) {
-        if (v.scope !== "bot" || v.hidden === true || v.asks === true) continue;
+        if (v.scope !== "bot" || v.hidden === true || v.asks === true || v.idle === true) continue;
         const field = pluginField(pluginId, v, bot.id);
         const value = v.type === "secret" ? undefined : shownValue(v);
         if (field === undefined || (v.type !== "secret" && v.value !== undefined && value === undefined)) continue;
         put({
           id: `bot:${bot.id}.plugin:${pluginId}.${v.key}`, section, title: cut(`${name}: ${plainText(v.title) || v.key}`, 200), apps: MOSS, ...field,
           ...(v.type === "secret" ? { set: v.set } : { value: value ?? null }), belongs, rule: "open",
-        }, async (val) => {
-          const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val, bot: bot.id })) as { applied?: boolean };
+        }, async (val, how) => {
+          const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val, bot: bot.id, ...(how.hand ? { byHand: true } : {}) })) as { applied?: boolean };
           if (r?.applied === false) throw new ContractError("refused", `${name}'s setting asks on a card on ${self.name} first`);
         });
       }

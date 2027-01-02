@@ -267,6 +267,13 @@ describe("the sessions area's methods", () => {
     // Both are the bot's to read, who says what matters of them itself (the owner, 2026-12-27).
     expect(events.filter((e) => e.type === "note" || e.type === "plugin_message")).toEqual([]);
     expect((await fails(M.sessionPost, { id: "b_alpha", kind: "note", text: "x" }, theUser)).code).toBe(ERR.INVALID_REQUEST);
+    // A session the person turned the plugin off for takes neither.
+    const off = (aPlugin as { pluginId: string }).pluginId;
+    b.host.open({ id: "c_off00001", kind: "coding", computer: "Studio", title: "Work" }, new FakeSessionDriver());
+    b.host.setOwn("c_off00001", { plugin: { id: off, on: false } });
+    const post = b.side.methods({ localDevice: "studio" })[M.sessionPost.name]!;
+    for (const kind of ["note", "message"] as const) await expect((async () => post({ id: "c_off00001", kind, text: "x" }, { caller: aPlugin }))()).rejects.toThrow(`c_off00001 has ${off} turned off, so nothing was sent`);
+    expect(b.host.history("c_off00001").filter((r) => r.type === "input")).toEqual([]);
     await b.shutdown();
   });
 
@@ -332,6 +339,23 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
+  test("a phone hears that its message's turn began, then that its request went out, and reads the same in the conversation's page", async () => {
+    const { b, call } = await setup();
+    const d = Object.assign(b.drivers.for("b_alpha"), { tellsSent: true as const });
+    const live: WireEvent[] = [];
+    await call(M.sessionAttach, { id: "b_alpha" }, thePhone, { stream: { send: (e: WireEvent) => { if (e.type !== "turn_step") live.push(e); }, follows: new Map() } });
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "hi", clientMessageId: "s" } }, thePhone);
+    await flush();
+    const mine = live.find((e) => e.type === "user_message")!.seq;
+    const started = { type: "turn_started", messages: [mine], tellsSent: true }, out = { type: "message_delivery", messages: [mine], state: "taken" };
+    expect(live.slice(-1)).toMatchObject([started]);
+    d.sent(1);
+    await flush();
+    expect(live.slice(-2)).toMatchObject([started, out]);
+    expect((await call(M.sessionHistory, { id: "b_alpha", limit: 500 }, thePhone)).events.slice(-2)).toMatchObject([started, out]);
+    await b.shutdown();
+  });
+
   test("what a bot is doing goes to the person's app and phone in words, never to the CLI or a plugin, and never into the log", async () => {
     const { b, call } = await setup();
     await call(M.sessionSend, { id: "b_alpha", message: { text: "start an OpenCode agent on ember", clientMessageId: "s" } });
@@ -351,6 +375,7 @@ describe("the sessions area's methods", () => {
     const steps = (name: string) => streams.get(name)!.filter((e) => e.type === "turn_step").map((e) => e.text);
     // Whoever starts to follow in the middle of a turn is told the step it is at.
     for (const name of ["app", "phone"]) expect(steps(name)).toEqual(["Listing OpenCode's models", "Starting OpenCode", null]);
+    expect(streams.get("phone")!.filter((e) => e.type === "turn_step").map((e) => e.told)).toEqual([{ key: "step.listingNamedModels", names: { a: "OpenCode" } }, { key: "step.startingNamed", names: { a: "OpenCode" } }, undefined]);
     for (const name of ["cli", "plugin"]) expect(steps(name)).toEqual([]);
     expect(streams.get("app")!.slice(-2).map((e) => e.type)).toEqual(["assistant_message", "turn_step"]);
     expect(TurnStepEvent.safeParse(streams.get("app")!.at(-1)).success).toBe(true);
@@ -387,6 +412,31 @@ describe("the sessions area's methods", () => {
     const log = await call(M.sessionHistory, { id: "b_alpha", limit: 500 });
     expect(log.events.some((e) => e.type === "reply_bubble")).toBe(false);
     expect(log.events.at(-1)).toMatchObject({ type: "assistant_message", text: "Egg fried rice.\n\nBeat two eggs.\n\nWant a list?" });
+    await b.shutdown();
+  });
+
+  test("that the local model is being loaded is told live to whoever follows the session, a code session's window too, and never kept", async () => {
+    const { b, call } = await setup();
+    b.host.open({ id: "s_code", kind: "coding", computer: "Studio" }, new FakeSessionDriver({ canFold: false }));
+    const got = new Map<string, WireEvent[]>();
+    for (const [name, id, caller] of [["window", "s_code", theUser], ["page", "s_code", aPlugin], ["phone", "s_code", thePhone], ["bot", "b_alpha", theUser], ["bot's phone", "b_alpha", thePhone]] as const) {
+      const events: WireEvent[] = [];
+      got.set(name, events);
+      await call(M.sessionAttach, { id }, caller, { stream: { send: (e: WireEvent) => events.push(e), follows: new Map() } });
+    }
+    const loads = (on: boolean) => { for (const id of ["s_code", "b_alpha"]) b.host.modelLoads((s) => s === id, on); };
+    loads(true);
+    for (const id of ["s_code", "b_alpha"]) await call(M.sessionSend, { id, message: { text: "hi", clientMessageId: id } });
+    await flush();
+    loads(true);
+    loads(false);
+    await flush();
+    const steps = (name: string) => got.get(name)!.filter((e) => e.type === "turn_step").map((e) => e.text);
+    for (const name of ["window", "page"]) expect(steps(name)).toEqual(["Loading the local model", null]);
+    for (const name of ["bot", "bot's phone"]) expect(steps(name)).toEqual(["Thinking", "Loading the local model", "Thinking"]);
+    expect(steps("phone")).toEqual([]);
+    for (const events of got.values()) expect(events.some((e) => e.type === "model_loads")).toBe(false);
+    for (const id of ["s_code", "b_alpha"]) expect((await call(M.sessionHistory, { id, limit: 500 })).events.map((e) => e.type).slice(-2)).toEqual(["user_message", "turn_started"]);
     await b.shutdown();
   });
 

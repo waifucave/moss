@@ -132,6 +132,21 @@ describe("a project with no footage", () => {
     expect(dec(w.fs.store.get(path))).not.toContain("Third");
   });
 
+  test("what is changed while a save is being written is in no file, and stays unsaved; the next save has it", async () => {
+    const path = "home/S/work/Intro.ecproj";
+    const w = await motionWorld(files());
+    await w.tool("MediaOpen", { path });
+    const add = (name: string) => w.editor.execute("comp.new", { name });
+    await add("Keyed");
+    await w.editor.refresh();
+    const end = w.fs.writeEnd;
+    w.fs.writeEnd = async (...a: Parameters<typeof end>) => { w.fs.writeEnd = end; await add("Third"); return end(...a); };
+    expect((await w.ctl.save(true)).saved).toBe(true);
+    expect([dec(w.fs.store.get(path)).includes("Keyed"), dec(w.fs.store.get(path)).includes("Third"), w.ctl.view.dirty]).toEqual([true, false, true]);
+    expect((await w.ctl.save(true)).saved).toBe(true);
+    expect([dec(w.fs.store.get(path)).includes("Third"), w.ctl.view.dirty]).toEqual([true, false]);
+  });
+
   test("the project's file changed on disk since it was opened or last saved: neither the bot's save nor the person's writes over it; the same content again refuses nothing", async () => {
     const path = "home/S/work/Intro.ecproj";
     const w = await motionWorld(files());
@@ -150,6 +165,13 @@ describe("a project with no footage", () => {
     expect(w.fs.store.get(path)).toEqual(theirs);
     expect((await w.tool("MediaSave", { replace: true })).text).toStartWith("Saved Intro.ecproj");
     expect(dec(w.fs.store.get(path))).toContain("Second");
+    // Deleted or moved away: said as that, the work stays, and it isn't written back unasked.
+    await w.tool("MediaExecute", { command: "comp.new", params: { name: "Third" } });
+    await settled(() => w.ctl.view.dirty);
+    w.fs.store.delete(path);
+    expect(await w.tool("MediaSave", {})).toMatchObject({ error: true, text: expect.stringContaining("The file isn't there any more") });
+    expect((await w.ctl.save(true)).saved).toBe(false);
+    expect([w.ctl.view.note!.text.includes("Use Save as"), w.ctl.view.dirty, w.fs.store.has(path)]).toEqual([true, true, false]);
   });
 
   test("the editor's own save, which no event tells of, becomes the panel's: the file is written; a copy a bot had made does not", async () => {

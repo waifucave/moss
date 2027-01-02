@@ -28,7 +28,7 @@
 //   (`plugin-bot.ts`), `bot.setUserLayer` and `BotView`'s `theme` and `layout` (§6.1, G8).
 import { z } from "zod";
 import { utf16 } from "./strings";
-import { AnyPluginId, BotId, ChangeResult, DeletionResult, Ok, SessionId, Text, Timestamp } from "./common";
+import { AnyPluginId, BotId, ChangeResult, DeletionResult, Ok, SessionId, Sha256Hex, Text, Timestamp } from "./common";
 import { PluginSettingView } from "./plugins";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
@@ -43,6 +43,32 @@ export const BOT_MOVE_JOURNAL = "user-layers/moved/bots.json";
  *  makes a few bots a day at most; five leaves room for that and for a bad afternoon of trying names, and bounds a lost phone to
  *  five bots a day, which the owner archives on the desktop when he revokes it. The desktop's create has no cap. */
 export const PHONE_BOT_CREATES_PER_DAY = 5;
+
+/** A bot's character on a paired phone (`bot.figure`, `bot.figureRead`): how many files one may have, how large they may be in all and the page
+ *  that draws them, and how much of one a read answers (the phone link carries at most 1 MiB in a frame). */
+export const BOT_FIGURE_FILES_MAX = 512;
+export const BOT_FIGURE_TOTAL_MAX = 256 * 1024 * 1024;
+export const BOT_FIGURE_PAGE_MAX = 16 * 1024 * 1024;
+export const BOT_FIGURE_PIECE = 512 * 1024;
+export const BOT_FIGURE_PIECE_B64_MAX_LENGTH = Math.ceil(BOT_FIGURE_PIECE / 3) * 4;
+/** What a character's file is served to its page as. Data alone: never a document, a script, a style or an SVG. */
+export const BOT_FIGURE_MEDIA = ["application/json", "application/octet-stream", "text/plain", "audio/mpeg", "audio/ogg", "audio/wav", "image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"] as const;
+const BotFigureFile = z.object({
+  /** Its place in the character's folder, as the page asks for it: a name to hand back to the page, never one to ask the engine with. */
+  path: utf16(1_024, 1), sha256: Sha256Hex, size: z.number().int().nonnegative().max(BOT_FIGURE_TOTAL_MAX), media: z.enum(BOT_FIGURE_MEDIA),
+});
+export type BotFigureFile = z.infer<typeof BotFigureFile>;
+/** A bot's character: what it is called, the one module that draws it, and its files. */
+export const BotFigureView = z.object({
+  name: utf16(200),
+  page: z.object({ sha256: Sha256Hex, size: z.number().int().positive().max(BOT_FIGURE_PAGE_MAX) }),
+  files: z.array(BotFigureFile).min(1).max(BOT_FIGURE_FILES_MAX),
+  /** Which of the files the page begins with. */
+  main: utf16(1_024, 1),
+  /** What the plugin tells its own page (the format, for one): handed on as it is, at most 16 KB. */
+  about: z.record(z.string(), z.unknown()),
+});
+export type BotFigureView = z.infer<typeof BotFigureView>;
 
 /** The living-bots kit's traits (§6.9; the controller's ruling of 2026-11-17): a name makes them all, and the person may
  *  pin each of the four. The allowed values mirror the kit's own lists (`apps/moss`'s `SHAPES`, the names of `PALETTE` and `NEUTRAL`,
@@ -96,8 +122,8 @@ export const BotRecord = z.looseObject({
   /** The "visual answers" switch: the bot's instructions carry the catalogue of buttons, charts and forms it may draw in
    *  a reply. Absent reads as on; only an explicit `false` turns it off. */
   visualAnswers: z.boolean().optional(),
-  /** Whether it does things by itself: its own first words, and a look a few times a day for something useful to do. Absent reads as on; only an explicit
-   *  `false` turns it off. */
+  /** "Sets routines by itself": whether it makes routines without being asked. Off, those it made by itself stand paused. Absent reads as on; only an explicit
+   *  `false` turns it off. (Until 2026-12-29 the same switch was "Starts things by itself", and a saved `false` still holds.) */
   ownWork: z.boolean().optional(),
   greeting: utf16(20_000).optional(),
   face: BotFace.optional(),
@@ -106,11 +132,19 @@ export const BotRecord = z.looseObject({
 });
 export type BotRecord = z.infer<typeof BotRecord>;
 
+/** The most characters a bot's picture takes, and all of them together in one answer that lists the bots. */
+export const BOT_PORTRAIT_MAX = 16_384;
+export const BOT_PORTRAITS_MAX = 512 * 1024;
+/** A bot's picture: a small WebP or PNG, inline. */
+export const BOT_PORTRAIT = /^data:image\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$/;
 /** A bot as clients show it: its record, its main session and its state (the activity feed has the finer one). */
 export const BotRecordView = BotRecord.omit({ record: true }).extend({
   mainSession: SessionId,
   /** The instructions file's size, so a client knows it isn't empty without reading it. */
   instructionsBytes: z.number().int().nonnegative(),
+  /** Its picture, where a plugin gave it one (a setting about its `portrait`): square, its face in the middle. What shows a bot small shows
+   *  this in a circle in place of the face its traits draw. */
+  portrait: utf16(BOT_PORTRAIT_MAX).regex(BOT_PORTRAIT).optional(),
 });
 export type BotRecordView = z.infer<typeof BotRecordView>;
 
@@ -129,15 +163,6 @@ export const BotPatch = z.object({
   face: BotFaceInput.nullable().optional(),
 });
 export type BotPatch = z.infer<typeof BotPatch>;
-
-/** One of a bot's looks for something to do by itself, and what came of it: `nothing` worth doing (the usual), something it `did`, `stopped` at its limit,
- *  `failed`, or still `running`. `found`: what it found to do. `said`: how what it then wrote to the person begins; absent when it wrote nothing. */
-export const BotLook = z.object({
-  at: Timestamp, endedAt: Timestamp.optional(),
-  outcome: z.enum(["running", "nothing", "did", "stopped", "failed"]),
-  found: utf16(400).optional(), said: utf16(400).optional(),
-});
-export type BotLook = z.infer<typeof BotLook>;
 
 /** The core tool a bot makes a bot with (the controller's ruling of 2026-11-17): its input, and what the bot is told. The
  *  new bot exists only after the person's yes on the OK card, which names the maker; `model` must be one the person has
@@ -249,7 +274,7 @@ export const BOTS_METHODS = {
     chat: { action: "bot.create" },
     params: z.object({ name: Text, instructions: utf16(200_000).optional(), model: utf16(200).optional(), effort: utf16(32).optional(), face: BotFaceInput.optional() }),
     result: z.object({ bot: BotRecordView }),
-    doc: "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most " + PHONE_BOT_CREATES_PER_DAY + " bots in any 24 hours (the desktop's own create has no such cap). The phone archives, restores or removes no bot and sets no user layer.",
+    doc: "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most " + PHONE_BOT_CREATES_PER_DAY + " bots in any 24 hours (the desktop's own create has no such cap). The phone can archive and restore bots. Permanent deletion and user layers stay on the desktop.",
   }),
   botEdit: defineMethod({
     /** The app's and the user's terminal; a plugin's door to it (`bots.edit`, through the app's door for parts) is lane
@@ -261,7 +286,7 @@ export const BOTS_METHODS = {
     doc: "Changes a bot's record or instructions for the user; the next turn uses it.",
   }),
   botRemove: defineMethod({
-    name: "bot.remove", owner: "BT", roles: ["app", "cli"], userOnly: true,
+    name: "bot.remove", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "bot.remove" },
     params: z.object({ id: BotId }),
     result: Ok,
@@ -278,24 +303,33 @@ export const BOTS_METHODS = {
     doc: "Deletes a bot for good, listed or archived: its record, instructions, conversation and side threads, memory, scratch files, agents' transcripts, routines, the user's changes to it, its plugin settings' values and the rules saved for it. Archive (`bot.remove`) keeps it instead.",
   }),
   botArchived: defineMethod({
-    name: "bot.archived", owner: "BT", roles: ["app", "cli"],
+    name: "bot.archived", owner: "BT", roles: ["app", "cli", "remote"],
     params: z.object({}),
     result: z.object({ bots: z.array(ArchivedBot).max(1024) }),
     doc: "The archived bots the person can bring back.",
   }),
   botRestore: defineMethod({
-    name: "bot.restore", owner: "BT", roles: ["app", "cli"], userOnly: true,
+    name: "bot.restore", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "bot.restore" },
     params: z.object({ id: BotId }),
     result: z.object({ bot: BotRecordView }),
     doc: "Brings an archived bot back as it was; refused while another bot has its id.",
   }),
-  botLooks: defineMethod({
-    name: "bot.looks", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true, chat: "reads",
-    /** `id`: the bot's conversation. */
-    params: z.object({ id: SessionId }),
-    result: z.object({ looks: z.array(BotLook).max(300), /** When it looks next. */ next: Timestamp.optional() }),
-    doc: "A bot's looks for something to do by itself over the last 30 days, the newest first, and when it looks next. The environment that runs the bots has them.",
+  botFigure: defineMethod({
+    name: "bot.figure", owner: "BT", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.noControl,
+    params: z.strictObject({ bot: BotId }),
+    result: z.object({ figure: BotFigureView.optional() }),
+    doc: "The character a plugin gives a bot (its `figures` entry), for a paired phone to draw in place of the bot's face: its name, the page's one module and its files, each with its size and SHA-256. Without one, or where it can't be drawn, `figure` is absent and the face stays.",
+  }),
+  botFigureRead: defineMethod({
+    name: "bot.figureRead", owner: "BT", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.noControl,
+    params: z.strictObject({ bot: BotId, sha256: Sha256Hex, /** From this byte on; the first piece without it. */ offset: z.number().int().nonnegative().max(BOT_FIGURE_TOTAL_MAX).optional() }),
+    result: z.object({
+      dataBase64: utf16(BOT_FIGURE_PIECE_B64_MAX_LENGTH),
+      /** Where the next piece begins, while there is one. */
+      next: z.number().int().positive().optional(),
+    }),
+    doc: "One piece, at most `BOT_FIGURE_PIECE` bytes, of a file `bot.figure` listed for this bot when it was last asked, by its SHA-256. A hash that isn't on that list is refused, and so is a file that changed since: the phone asks `bot.figure` again.",
   }),
   botInstructionsGet: defineMethod({
     /** The person's own client only (`userOnly`): what they edit in MOSS's window, so an edit never writes over text they

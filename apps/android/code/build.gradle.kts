@@ -11,7 +11,7 @@ android {
     defaultConfig {
         applicationId = "com.waifucave.moss.code.android"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = rootProject.extra["mossBuild"] as Int
         versionName = rootProject.extra["mossVersion"] as String
         manifestPlaceholders["mossBuiltAt"] = rootProject.extra["mossBuiltAt"] as String
@@ -32,6 +32,8 @@ android {
     buildFeatures { compose = true }
     // Watching and driving the runner's screen over the real connection: the same row in both apps.
     sourceSets.getByName("androidTestReal").kotlin.directories += "../screenTest"
+    // What the system does to a running app: the same row in both apps.
+    sourceSets.getByName("androidTestFake").kotlin.directories += "../changesTest"
     // The browser suite runs in a second emulator with a current WebView, beside the API 34 suite.
     if (providers.gradleProperty("phoneBrowserSuite").isPresent) {
         sourceSets.getByName("androidTest").kotlin.directories += "../browserTest"

@@ -29,7 +29,7 @@ function frame(kind: number, flags: number, ts: bigint, payload: Uint8Array = ne
 const stillsConfig = () => frame(1, 0, 0n, utf8.encode(JSON.stringify({ codec: "jpeg", width: 960, height: 540, codecString: "jpeg" })));
 const still = (ts: bigint) => frame(2, 1, ts, new Uint8Array([0xff, 0xd8]));
 
-function rig(watch: Record<string, unknown> = {}, computers = [computerView("Laptop", { link: "self" }), computerView("Studio"), computerView("Office", { state: "offline" })], overlayNotices = false) {
+function rig(watch: Record<string, unknown> = {}, computers = [computerView("Laptop", { link: "self" }), computerView("Studio"), computerView("Office", { state: "offline" })]) {
   const written: Uint8Array[] = [];
   const ended = { writer: false, reader: false };
   const queue: (Uint8Array | null)[] = [];
@@ -53,7 +53,7 @@ function rig(watch: Record<string, unknown> = {}, computers = [computerView("Lap
   const api = { computers: { list: async () => computers }, streams };
   const runtime = runtimeWith({ api: () => api, core: () => core });
   const decoders = { decodeImage: async () => ({ image: {} as CanvasImageSource, width: 960, height: 540, close() {} }) };
-  const treeOf = (props?: Record<string, unknown>) => <TestLayer runtime={runtime}><ScreenPanel overlayNotices={overlayNotices} {...(props !== undefined ? { props } : {})} hooks={{ decoders, player: () => ({ packet() {}, close() {} }), moveEveryMs: 0 }} /></TestLayer>;
+  const treeOf = (props?: Record<string, unknown>) => <TestLayer runtime={runtime}><ScreenPanel {...(props !== undefined ? { props } : {})} hooks={{ decoders, player: () => ({ packet() {}, close() {} }), moveEveryMs: 0 }} /></TestLayer>;
   const tree = treeOf();
   const stops = () => core.calls.filter((c) => c.method === "screen.remote.stop");
   return { tree, treeOf, core, written, push, stops, ended };
@@ -167,6 +167,46 @@ describe("the screen panel", () => {
     localStorage.clear();
   });
 
+  test("where one app's sound can be had the button says the choice and its menu has the apps that play; the next screen begins with everything again", async () => {
+    localStorage.clear();
+    const MUSIC = { app: "com.example.music", name: "Music" };
+    const open = async () => {
+      const r = rig();
+      const view = await watching(r);
+      await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(3n)])); });
+      await sleep(30);
+      const says = async (soundFrom: unknown) => { await act(async () => { r.push(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "stats", path: "lan", fps: 1, kbps: 1, maxKbps: 1, sound: true, soundFrom })))); }); await sleep(); };
+      await says({ apps: [MUSIC] });
+      const button = () => view.container.querySelector("[data-screen-sound]") as HTMLButtonElement;
+      const rows = () => [...view.container.querySelectorAll("[data-menu-item]")].map((n) => `${n.querySelector(".cl-menu__label")!.textContent}${n.getAttribute("aria-checked") === "true" ? " *" : ""}`);
+      const pick = async (id: string) => { await act(async () => { fireEvent.click(button()); }); await act(async () => { fireEvent.click(view.container.querySelector(`[data-menu-item="${id}"]`)!); }); };
+      return { view, says, button, rows, pick, asked: () => inputs(r.written).filter((x) => x.kind === "sound" || x.kind === "hear") };
+    };
+    const a = await open();
+    expect([a.button().textContent, a.button().getAttribute("aria-label")]).toEqual(["All sound", "Sound: All sound"]);
+    await act(async () => { fireEvent.click(a.button()); });
+    expect(a.rows()).toEqual(["All sound *", "Only the app in front", "Music", "No sound"]);
+    await act(async () => { fireEvent.click(a.button()); });
+    await a.pick("app:com.example.music");
+    expect([a.button().textContent, a.rows()]).toEqual(["Music", []]);
+    // It ends there: it is silent, it says so, and its row stays.
+    await a.says({ apps: [], gone: true });
+    expect(a.button().textContent).toBe("Music isn't open");
+    await act(async () => { fireEvent.click(a.button()); });
+    expect(a.rows()).toEqual(["All sound", "Only the app in front", "Music *", "No sound"]);
+    await act(async () => { fireEvent.click(a.button()); });
+    await a.pick("front");
+    await a.pick("none");
+    expect(a.button().textContent).toBe("No sound");
+    await a.pick("front");
+    expect(a.button().textContent).toBe("App in front");
+    expect(a.asked()).toEqual([{ kind: "sound", on: true }, { kind: "hear", app: MUSIC.app }, { kind: "hear" }, { kind: "sound", on: false }, { kind: "hear" }]);
+    a.view.unmount();
+    const b = await open();
+    expect([b.button().textContent, b.asked()]).toEqual(["All sound", [{ kind: "sound", on: true }]]);
+    localStorage.clear();
+  });
+
   test("it says which screen it shows; floated, it lets go of it and says where it is; given back, it watches that screen again", async () => {
     const r = rig();
     const shown: unknown[] = [];
@@ -217,23 +257,30 @@ describe("the screen panel", () => {
     expect(acks(r.written)).toEqual([1n]);
   });
 
-  test("the environment's one plain line (control needs Accessibility there) shows over the view as a status line, beside the relay notice's place", async () => {
+  test("a line that lasts stands beside the buttons and covers none of the picture, also while a brief one lies over its lower edge, until it is over", async () => {
     const r = rig();
     const view = await watching(r);
-    expect(view.container.querySelector("[data-screen-notice]")).toBeNull();
-    const line = "Control needs Accessibility: allow it for MOSS Screen in MOSS's Settings. Viewing works without it.";
-    await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "notice", text: line })))])); });
+    const say = async (line: Record<string, unknown>) => { await act(async () => { r.push(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "notice", ...line })))); }); await sleep(); };
+    const over = () => view.container.querySelector("[data-screen-view] .cl-screen__notices [data-screen-notice]");
+    const beside = () => view.container.querySelector("[data-screen-bar] .cl-screen__numbers [data-screen-notice]");
+    await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(1n)])); });
     await sleep(30);
-    const note = view.container.querySelector("[data-screen-notice]");
-    expect(note?.textContent).toBe(`Studio — ${line}`);
-    expect(note?.getAttribute("role")).toBe("status");
+    expect([over(), beside()]).toEqual([null, null]);
+    const stop = view.container.querySelector("[data-screen-stop]");
+    const locked = "this environment is locked or showing a Windows security prompt; the view comes back when it closes";
+    await say({ text: locked });
+    expect([over(), beside()?.textContent, beside()?.getAttribute("role")]).toEqual([null, `Studio — ${locked}`, "status"]);
+    await say({ text: "that window takes no presses", brief: true });
+    expect([over()?.textContent, beside()?.textContent]).toEqual(["Studio — that window takes no presses", `Studio — ${locked}`]);
+    await say({ text: "the view is back", brief: true, over: true });
+    expect([over()?.textContent, beside()]).toEqual(["Studio — the view is back", null]);
+    expect(view.container.querySelector("[data-screen-stop]")).toBe(stop);
   });
 
-  test("the lock notice comes and goes over the same picture, with the controls still beside it", async () => {
-    const r = rig({ relayed: true }, undefined, true);
+  test("that the screen is locked is said beside the buttons and covers nothing of it, where its password field may be; picture and buttons stay", async () => {
+    const r = rig();
     const view = await watching(r);
-    const box = view.container.querySelector("[data-screen-view]")!;
-    expect(box.querySelector("[data-relay-notice]")?.textContent).toBe(RELAY_NOTICE);
+    const box = view.container.querySelector("[data-screen-view]")!, bar = view.container.querySelector("[data-screen-bar]")!;
     const canvas = box.querySelector("canvas");
     const stop = view.container.querySelector("[data-screen-stop]");
     await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(1n)])); });
@@ -241,7 +288,9 @@ describe("the screen panel", () => {
     for (const locked of [true, false]) {
       await act(async () => { r.push(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "stats", path: "direct", fps: 1, kbps: 1, maxKbps: 1, locked })))); });
       await sleep();
-      expect(box.querySelector("[data-screen-session]")?.getAttribute("data-screen-session")).toBe(locked ? "locked" : undefined);
+      expect(bar.querySelector("[data-screen-session]")?.getAttribute("data-screen-session")).toBe(locked ? "locked" : undefined);
+      expect(box.querySelector("[data-screen-session]")).toBeNull();
+      expect(bar.firstElementChild?.className).toBe("cl-screen__numbers");
       expect(view.container.querySelector("[data-screen-view] canvas")).toBe(canvas);
       expect(view.container.querySelector("[data-screen-bar] [data-screen-stop]")).toBe(stop);
     }

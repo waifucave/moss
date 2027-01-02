@@ -3,7 +3,7 @@
 // app (`app.capture` → `app.window.capture`), whose main process takes Electron's own picture of each window's page,
 // never the screen: no Screen Recording permission, no prompt, and no window shown, raised, focused or resized.
 //
-//   moss-core app screenshot [--window main|island|pill|all] --out <dir> [--frames]
+//   moss-core app screenshot [--window main|pill|all] --out <dir> [--frames]
 //   moss-core app frames [--window …]            (the frame list alone, no pictures)
 //   moss-core app open <target> [--window main]  (bot:<id>, app:<key> or a page's key, settings[:<section>], plugins,
 //                                                   archive, code: the route the app's own sidebar uses)
@@ -15,8 +15,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { AppCaptureResult, AppOpenResult, CapturedWindow } from "@waifucave/moss-protocol";
+import { t, usageOfCore } from "./words";
 
-export const APP_USAGE = "usage: moss-core app screenshot [--window main|island|pill|all] --out <dir> [--frames]\n       moss-core app frames [--window main|island|pill|all]\n       moss-core app open <bot:<id>|app:<key>|<page key>|settings[:<section>]|plugins|archive|code> [--window main]\n       moss-core app where";
+export const APP_USAGE = usageOfCore("usage: moss-core app screenshot [--window main|pill|all] --out <dir> [--frames]\n       moss-core app frames [--window main|pill|all]\n       moss-core app open <bot:<id>|app:<key>|<page key>|settings[:<section>]|plugins|archive|code> [--window main]\n       moss-core app where");
 
 export interface AppCliDeps {
   /** One call to the daemon: `app.capture` answers an `AppCaptureResult`, `app.open` and `app.where` an `AppOpenResult`. */
@@ -41,13 +42,13 @@ export function parseAppArgs(argv: readonly string[]): AppArgs | string {
     if (a === "--frames") frames = true;
     else if (a === "--window" || a === "--out") {
       const v = rest[++i];
-      if (v === undefined || v.startsWith("--")) return `${a} takes a value\n${APP_USAGE}`;
+      if (v === undefined || v.startsWith("--")) return `${t("cli.app.takesValue", { flag: a })}\n${APP_USAGE}`;
       if (a === "--window") window = v; else out = v;
-    } else return `unknown argument ${a}\n${APP_USAGE}`;
+    } else return `${t("cli.app.unknown", { flag: a })}\n${APP_USAGE}`;
   }
-  if (!/^[A-Za-z0-9._#/-]{1,128}$/.test(window)) return `--window takes main, island, pill, another window's name, or all\n${APP_USAGE}`;
-  if (sub === "screenshot" && out === undefined) return `screenshot needs --out <dir>, the folder its PNGs go in\n${APP_USAGE}`;
-  if (sub === "frames" && out !== undefined) return `frames takes no --out (it draws no pictures; screenshot --frames does both)\n${APP_USAGE}`;
+  if (!/^[A-Za-z0-9._#/-]{1,128}$/.test(window)) return `${t("cli.app.window")}\n${APP_USAGE}`;
+  if (sub === "screenshot" && out === undefined) return `${t("cli.app.out")}\n${APP_USAGE}`;
+  if (sub === "frames" && out !== undefined) return `${t("cli.app.noOut")}\n${APP_USAGE}`;
   return { sub, window, ...(out !== undefined ? { out } : {}), frames };
 }
 
@@ -69,18 +70,18 @@ export interface WindowLine {
 /** `app open <target> [--window main]` and `app where`: their words, or the problem with them. */
 export function parseNavArgs(argv: readonly string[]): { sub: "open"; target: string } | { sub: "where" } | string {
   const [sub, ...rest] = argv;
-  if (sub === "where") return rest.length === 0 ? { sub } : `where takes nothing more\n${APP_USAGE}`;
+  if (sub === "where") return rest.length === 0 ? { sub } : `${t("cli.app.where")}\n${APP_USAGE}`;
   if (sub !== "open") return APP_USAGE;
   let target: string | undefined;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
     if (a === "--window") {
       const v = rest[++i];
-      if (v !== "main") return `open moves the main window only (--window main)\n${APP_USAGE}`;
-    } else if (a.startsWith("--") || target !== undefined) return `unknown argument ${a}\n${APP_USAGE}`;
+      if (v !== "main") return `${t("cli.app.mainOnly")}\n${APP_USAGE}`;
+    } else if (a.startsWith("--") || target !== undefined) return `${t("cli.app.unknown", { flag: a })}\n${APP_USAGE}`;
     else target = a;
   }
-  if (target === undefined || !/^[A-Za-z0-9._:#/-]{1,200}$/.test(target)) return `open needs a target\n${APP_USAGE}`;
+  if (target === undefined || !/^[A-Za-z0-9._:#/-]{1,200}$/.test(target)) return `${t("cli.app.target")}\n${APP_USAGE}`;
   return { sub: "open", target };
 }
 

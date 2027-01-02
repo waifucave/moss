@@ -16,12 +16,11 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { LeaseMainComputer, type MainComputer } from "../main-computer";
 import { botPaths } from "../paths";
 import { MEMORY_INDEX_MAX_LINES, memoryBlock, readMemoryIndex } from "../prompt";
-import { EXCHANGE_DEPTH_LIMIT } from "../../sessions/exchange-depth";
 import { EngineSessionMessenger } from "../../agents/bridge/messenger";
 import { MethodError, peerSessionMethods, sessionsMethods, type MethodContext } from "../rpc";
 import { pausedFile, readPaused } from "../gate";
 import type { BotRelay } from "../service";
-import { botToolDefs, SEND_MESSAGE_LIMIT, SEND_WINDOW_MS, sendMessageRefusal } from "../tools";
+import { botToolDefs, sendMessageRefusal } from "../tools";
 import { ALPHA_FOLDER, boot, botManifest, pluginFromFolder, removeTemps, tempDir, writePlugin, type Boot } from "./fixtures";
 
 afterEach(() => removeTemps());
@@ -453,7 +452,7 @@ describe("SendMessage and ListAgents (§6.7, §9.3)", () => {
     let r = await send!.run({ to: "luna", message: "Can you take the deploy?" });
     expect(r).toEqual({ text: "Sent to Luna (b_luna): it starts their next turn now.", isError: false });
     await flush();
-    expect(b.drivers.for("b_luna").turns[0]!.input).toEqual({ from: "bot", bot: "alpha", session: "b_alpha", text: "Can you take the deploy?", depth: 1 });
+    expect(b.drivers.for("b_luna").turns[0]!.input).toEqual({ from: "bot", bot: "alpha", session: "b_alpha", text: "Can you take the deploy?" });
     expect(b.drivers.for("b_luna").turns[0]!.origin).toBe("bot");
     r = await send!.run({ to: "LUNA", message: "And the release notes." });
     expect(r.text).toContain("joins their running turn after its next tool call");
@@ -473,7 +472,7 @@ describe("SendMessage and ListAgents (§6.7, §9.3)", () => {
     expect(r.isError).toBe(false);
     expect(r.text).toContain("agent of Alpha");
     await flush();
-    expect(agent.turns[0]!.input).toEqual({ from: "bot", bot: "alpha", session: "s_side", text: "Also run the linter.", depth: 1 });
+    expect(agent.turns[0]!.input).toEqual({ from: "bot", bot: "alpha", session: "s_side", text: "Also run the linter." });
     await b.shutdown();
   });
 
@@ -488,10 +487,10 @@ describe("SendMessage and ListAgents (§6.7, §9.3)", () => {
     expect((await send!.run({ to: "s_lunas", message: "hi" })).text).toContain('belongs to the bot luna; message that bot\'s conversation instead');
     expect((await send!.run({ to: "s_lunaside", message: "hi" })).isError).toBe(true);
     // The owner's ruling of 2026-11-22: a coding session the user started takes a bot's message (as that session's, never the
-    // user's, at depth 1 of the exchange brake); a session another session started does not.
+    // user's); a session another session started does not.
     const sent = await send!.run({ to: "s_code", message: "hi" });
     expect(sent.isError).toBe(false);
-    expect(b.host.history("s_code").find((r) => r.type === "input" && r.input.from === "session")).toMatchObject({ input: { from: "session", session: "b_alpha", text: "hi", depth: 1 } });
+    expect(b.host.history("s_code").find((r) => r.type === "input" && r.input.from === "session")).toMatchObject({ input: { from: "session", session: "b_alpha", text: "hi" } });
     // Its turn is not the user's: the origin is `agent`, so a card it raises waits for the user and is never answered by the message.
     await flush();
     expect(b.host.history("s_code").filter((r) => r.type === "turn_started").at(-1)).toMatchObject({ origin: "agent" });
@@ -510,17 +509,17 @@ describe("SendMessage and ListAgents (§6.7, §9.3)", () => {
     expect((await agentSend!.run({ to: "s_lunaside", message: "hi" })).isError).toBe(true);
     expect((await agentSend!.run({ to: "alpha", message: "Halfway there." })).isError).toBe(false);
     await flush();
-    expect(b.drivers.for("b_alpha").turns[0]!.input).toEqual({ from: "agent", agent: "s_mine", text: "Halfway there.", depth: 1 });
+    expect(b.drivers.for("b_alpha").turns[0]!.input).toEqual({ from: "agent", agent: "s_mine", text: "Halfway there." });
     expect(sendMessageRefusal({ sessionId: "s_x", bot: "alpha" }, { id: "s_y", kind: "agent", bot: "alpha" })).toBeUndefined();
     await b.shutdown();
   });
 
-  test("a reply to a bot: refused until the bot has written to that session, then it lands in the bot's conversation as that session's message, never the user's, and the exchange stops at the limit", async () => {
+  test("a reply to a bot: refused until the bot has written to that session, then it lands in the bot's conversation as that session's message, never the user's", async () => {
     const b = await boot({ home: tempDir(), plugins: await withLuna(), clock: new FakeClock() });
     b.host.open({ id: "s_code", kind: "coding", computer: "Studio", backend: "claude-code", startedBy: { kind: "user" } }, new FakeSessionDriver({ canFold: false }));
     const messenger = new EngineSessionMessenger({
-      sessions: () => b.host.list(), deliver: (to, input) => b.host.deliver(to, input), botsThatWrote: (s) => b.host.botsThatWrote(s), now: () => 0,
-    }, { take: () => true }, b.host.depths);
+      sessions: () => b.host.list(), deliver: (to, input) => b.host.deliver(to, input), botsThatWrote: (s) => b.host.botsThatWrote(s),
+    });
     // Before: the session cannot message the bot (its conversation is not listed for it either), nor the other bot.
     expect("refused" in (await messenger.send("s_code", { message: "hello?", to: "b_alpha" }))).toBe(true);
     expect(messenger.reachable("s_code").map((v) => v.id)).not.toContain("b_alpha");
@@ -531,58 +530,12 @@ describe("SendMessage and ListAgents (§6.7, §9.3)", () => {
     expect(messenger.reachable("s_code").map((v) => v.id)).toContain("b_alpha");
     expect(messenger.reachable("s_code").map((v) => v.id)).not.toContain("b_luna");
     expect("refused" in (await messenger.send("s_code", { message: "hello?", to: "b_luna" }))).toBe(true);
-    // The reply lands as that session's message: its words, its id, a `session` input at the next depth.
+    // The reply lands as that session's message: its words, its id, a `session` input.
     await flush();
-    b.host.depths.turnStarted("s_code", b.host.history("s_code").flatMap((r) => (r.type === "input" ? [r.input] : [])).at(-1) as never);
     expect(await messenger.send("s_code", { message: "thanks, noted", to: "b_alpha" })).toMatchObject({ delivered: "b_alpha" });
     const reply = b.host.history("b_alpha").flatMap((r) => (r.type === "input" ? [r.input] : [])).at(-1);
-    expect(reply).toMatchObject({ from: "session", session: "s_code", text: "thanks, noted", depth: 2 });
+    expect(reply).toMatchObject({ from: "session", session: "s_code", text: "thanks, noted" });
     expect(b.host.history("b_alpha").some((r) => r.type === "input" && r.input.from === "user" && JSON.stringify(r.input).includes("thanks, noted"))).toBe(false);
-    await b.shutdown();
-  });
-
-  test("the exchange brake: a bot's send to a session the user started carries the bot's own turn depth + 1, never a fresh 1", async () => {
-    const b = await boot({ home: tempDir(), plugins: await withLuna(), clock: new FakeClock() });
-    b.host.open({ id: "s_code", kind: "coding", computer: "Studio", backend: "claude-code" }, new FakeSessionDriver());
-    b.host.open({ id: "s_mine", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "codex" }, new FakeSessionDriver({ canFold: false }));
-    const [send] = botToolDefs({ host: b.host, bots: b.bots }, "b_alpha");
-    const alpha = b.drivers.for("b_alpha");
-    const inputsOf = () => b.host.history("s_code").flatMap((r) => (r.type === "input" ? [r.input] : []));
-    const turnAt = async (depth: number | undefined) => {
-      // The bot's turn is started by its agent's message, which carries the depth the engine recorded; a turn that was running ends first.
-      if (alpha.turns.length > 0) alpha.end();
-      await flush();
-      const before = alpha.turns.length;
-      await b.host.deliver("b_alpha", { from: "agent", agent: "s_mine", text: "report", ...(depth === undefined ? {} : { depth }) });
-      await flush();
-      expect(alpha.turns.length).toBe(before + 1);
-      expect(b.host.depths.depthOf("b_alpha")).toBe(depth ?? 0);
-    };
-    // A bot at depth 0 (or its first turn): delivered at 1, as before.
-    await turnAt(undefined);
-    expect((await send!.run({ to: "s_code", message: "m0" })).isError).toBe(false);
-    expect(inputsOf().at(-1)).toMatchObject({ from: "session", session: "b_alpha", text: "m0", depth: 1 });
-    // At depth 7: delivered at 8, the last one the brake lets through.
-    await turnAt(7);
-    const sent = await send!.run({ to: "s_code", message: "m7" });
-    expect(sent.isError).toBe(false);
-    expect(inputsOf().at(-1)).toMatchObject({ text: "m7", depth: 8 });
-    // At depth 8: refused by the brake, in the bridge's words, and nothing is delivered.
-    await turnAt(8);
-    const before = inputsOf().length;
-    const refused = await send!.run({ to: "s_code", message: "m8" });
-    expect(refused).toEqual({ text: "This exchange has gone 8 messages between sessions without the person; stop here and wait for them to write to you.", isError: true });
-    expect(inputsOf().length).toBe(before);
-    // The person writing to the bot lifts it.
-    alpha.end();
-    await flush();
-    await b.host.sendUser("b_alpha", { text: "carry on", device: "studio", sentAt: b.clock.now(), clientMessageId: "u1" });
-    await flush();
-    expect(b.host.depths.depthOf("b_alpha")).toBe(0);
-    expect((await send!.run({ to: "s_code", message: "again" })).isError).toBe(false);
-    expect(inputsOf().at(-1)).toMatchObject({ text: "again", depth: 1 });
-    // The bot's own bot-to-bot sends are untouched (they carry no depth; see the report).
-    expect((await send!.run({ to: "luna", message: "hi" })).isError).toBe(false);
     await b.shutdown();
   });
 
@@ -598,21 +551,6 @@ describe("SendMessage and ListAgents (§6.7, §9.3)", () => {
     expect((await send!.run({ to: "nobody", message: "hi" })).text).toContain("ListAgents");
     expect((await send!.run({ to: "luna", message: "  " })).isError).toBe(true);
     expect((await send!.run({ to: "luna", message: "x".repeat(100_001) })).text).toContain("at most");
-    await b.shutdown();
-  });
-
-  test("a session sends at most SEND_MESSAGE_LIMIT messages a minute, so two bots can't answer each other forever", async () => {
-    const clock = new FakeClock();
-    const b = await boot({ home: tempDir(), plugins: await withLuna(), clock });
-    const [send] = b.side.tools("b_alpha");
-    for (let i = 0; i < SEND_MESSAGE_LIMIT; i++) expect((await send!.run({ to: "luna", message: `ping ${i}` })).isError).toBe(false);
-    const over = await send!.run({ to: "luna", message: "one more" });
-    expect(over.isError).toBe(true);
-    expect(over.text).toContain("in the last minute");
-    // The limit is shared: a fresh set of tools for the same session is still over it.
-    expect((await b.side.tools("b_alpha")[0]!.run({ to: "luna", message: "again" })).isError).toBe(true);
-    clock.advance(SEND_WINDOW_MS);
-    expect((await send!.run({ to: "luna", message: "later" })).isError).toBe(false);
     await b.shutdown();
   });
 
@@ -656,6 +594,30 @@ describe("the memory block (§6.5, pre-C5 paths)", () => {
     expect(index.cut).toBe(true);
     expect(index.text.split("\n")).toHaveLength(MEMORY_INDEX_MAX_LINES);
     expect(memoryBlock({ paths: p, computer: "Studio" })).toContain(`(cut at ${Buffer.byteLength(index.text)} of ${index.bytes} bytes. Read home/memory/MEMORY.md for the rest)`);
+  });
+
+  test("a handwritten memory index shows only complete characters during a save, then the whole change", () => {
+    const p = paths(), file = join(p.memory, "MEMORY.md");
+    const block = () => memoryBlock({ paths: p, computer: "Studio" });
+    expect(block()).toContain("MEMORY.md is empty");
+    const note = "来週はお茶 🍵", bytes = Buffer.from(note);
+    writeFileSync(file, bytes.subarray(0, -1));
+    expect(readMemoryIndex(p)).toEqual({ text: "来週はお茶 ", cut: true, bytes: bytes.length - 1 });
+    expect(block()).not.toContain("�");
+    writeFileSync(file, note);
+    expect(block()).toContain(note);
+    writeFileSync(file, "");
+    expect(block()).toContain("MEMORY.md is empty");
+    rmSync(file);
+    expect(readMemoryIndex(p)).toBeUndefined();
+  });
+
+  test("the last newline of a 200-line memory index doesn't mean another line was left out", () => {
+    const p = paths();
+    const text = "お茶 🍵\n".repeat(MEMORY_INDEX_MAX_LINES);
+    writeFileSync(join(p.memory, "MEMORY.md"), text);
+    expect(readMemoryIndex(p)?.cut).toBe(false);
+    expect(memoryBlock({ paths: p, computer: "Studio" })).not.toContain("for the rest");
   });
 
   test("the memory index names its byte limit and the whole file even when the cut falls inside a character", () => {
@@ -919,17 +881,9 @@ describe("the new sessions methods", () => {
     // From a side thread of the bot that runs on the environment it came from, by the copy of it here: taken.
     lunasThread(b);
     expect(await deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, session: "t_luna1" } }, byLaptop)).toMatchObject({ seq: expect.any(Number) });
-    // The exchange brake's depth crosses the link on a bot's or an agent's message (a whole number only), so two bots on two
-    // computers are braked too; one the schema doesn't take is refused.
-    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, session: "t_luna1", depth: 5 } }, byLaptop)).toMatchObject({ seq: expect.any(Number) });
-    expect(b.host.history("b_alpha").some((r) => r.type === "input" && r.input.from === "bot" && r.input.depth === 5)).toBe(true);
-    // A bot's or an agent's message from a peer with no depth is never a fresh exchange: it counts as the limit (a peer that does not
-    // mark its messages cannot open an exchange at 0), and the engine's own store reads it so.
-    const before = b.host.history("b_alpha").filter((r) => r.type === "input").length;
-    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, session: "t_luna1", text: "unmarked" } }, byLaptop)).toMatchObject({ seq: expect.any(Number) });
-    const unmarked = b.host.history("b_alpha").filter((r) => r.type === "input").slice(before).map((r) => (r.type === "input" ? r.input : undefined));
-    expect(unmarked).toMatchObject([{ from: "bot", text: "unmarked", depth: EXCHANGE_DEPTH_LIMIT }]);
-    // The same on the link's own wire (`link.session.deliver`, strict): a whole depth passes for a bot's and an agent's message.
+    // A MOSS from before 2026-12-29 says how many messages went without the person: taken, and kept nowhere. One the schema doesn't take is refused.
+    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, session: "t_luna1", text: "counted", depth: 8 } as never }, byLaptop)).toMatchObject({ seq: expect.any(Number) });
+    expect(b.host.history("b_alpha").flatMap((r) => (r.type === "input" ? [r.input] : [])).at(-1)).toEqual({ ...fromBot, session: "t_luna1", text: "counted" } as never);
     const wire = (input: unknown) => DEVICES_METHODS.linkSessionDeliver.params.safeParse({ id: "b_alpha", computer: "Laptop", input }).success;
     expect([wire({ ...fromBot, depth: 3 }), wire({ from: "agent", agent: "s_x", text: "hi", depth: 3 }), wire({ ...fromBot, depth: 1.5 }), wire({ ...fromBot, depth: -1 })]).toEqual([true, true, false, false]);
     for (const depth of [-1, 1.5, 1001, "3"]) {

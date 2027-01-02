@@ -64,11 +64,11 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(planForFiles(undefined, "workflow_dispatch", "acceptance-windows").jobs.find((j) => j.id === "acceptance-windows")!.checks).toBe(ON_GITHUB.length);
     for (const only of ["all", "acceptance", "acceptance-linux"]) expect(planForFiles(undefined, "workflow_dispatch", only).jobs.map((j) => j.id)).not.toContain("acceptance-windows");
 
-  test("the device preview job: one macOS runner for `only=preview-device` (and for a scoped run that changes the plugin), never a push's", () => {
+  test("the device preview job: two macOS runners, an iPad's and an iPhone's, for `only=preview-device` (and for a scoped run that changes the plugin), never a push's", () => {
     const none = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>;
     const only = planFor(none, [], "workflow_dispatch", "preview-device");
-    expect(only.jobs.find((j) => j.id === "preview-device")).toMatchObject({ checks: 1, macos: 1 });
-    expect(only.macos).toBe(1);
+    expect(only.jobs.find((j) => j.id === "preview-device")).toMatchObject({ checks: 2, macos: 2 });
+    expect(only.macos).toBe(2);
     expect(only.jobs.map((j) => j.id)).not.toContain("acceptance");
     expect(planFor({ ...none, previewdevice: true }, [], "workflow_dispatch", "all").jobs.map((j) => j.id)).toContain("preview-device");
     expect(planFor(none, [], "workflow_dispatch", "all").jobs.map((j) => j.id)).not.toContain("preview-device");
@@ -197,7 +197,7 @@ describe("own: a lane's own checks", () => {
   const texts = (t: Record<string, string> = {}): ReadFile => (p) => t[p] ?? "export const x = 1;\n";
   const own = (files: string[], t: Record<string, string> = {}, more: { force?: string[]; units?: string[] } = {}) => planForOwn(files, { read: texts(t), ...more });
   const jobIds = (p: { jobs: Array<{ id: string }> }) => p.jobs.map((j) => j.id);
-  const BUILDS = ["machine", "machine-windows", "sealed-core", "sealed-core-windows", "packages", "packages-installed", "stock-ubuntu-26", "installers", "installers-windows", "parity", "windows-fence", "windows-fence-guard", "acceptance", "acceptance-linux", "acceptance-packaged", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
+  const BUILDS = ["machine", "machine-windows", "sealed-core", "sealed-core-windows", "packages", "packages-installed", "stock-ubuntu-26", "installers", "installers-windows-build", "installers-windows", "installers-windows-one-copy", "parity", "windows-fence", "windows-fence-guard", "acceptance", "acceptance-linux", "acceptance-packaged", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
 
   test("own: a core test file alone runs its own job and nothing that builds", () => {
     // The links' tests run in the core's Linux shards (every core file but the macOS ones) and in the link job (scripts/ci/link-tests.ts, over the sidecar).
@@ -486,7 +486,7 @@ describe("own: the core's Linux job for a diff that only feeds its scans", () =>
 describe("ios.yml", () => {
   type InputDef = { type?: string; default?: unknown; description?: string };
   type StepDef = { id?: string; name?: string; if?: string; run?: string; env?: Record<string, string> };
-  type JobDef = { if?: string; needs?: string | string[]; strategy?: { matrix: Record<string, unknown[]> }; steps: StepDef[] };
+  type JobDef = { name?: string; if?: string; needs?: string | string[]; strategy?: { matrix: Record<string, unknown[]> }; steps: StepDef[] };
   type IosWorkflow = { on: { workflow_dispatch: { inputs: Record<string, InputDef> } }; jobs: Record<string, JobDef> };
   const readIos = (): IosWorkflow =>
     Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "ios.yml"), "utf8")) as IosWorkflow;
@@ -524,17 +524,29 @@ describe("ios.yml", () => {
     const ui = jobs.ui!;
     expect(ui.needs).toBe("build");
     expect(ui.if).toBe("${{ !inputs.quick && !inputs.tall_card_repeat }}");
-    expect(ui.strategy!.matrix).toEqual({ app: ["MOSS", "MOSSCode"], part: [1, 2, 3, 4, 5, 6] });
+    // The parts of each app are 1 to the number its tests are dealt into: one short, and the tests dealt to it would run nowhere.
+    const { app, part, exclude } = ui.strategy!.matrix as { app: string[]; part: number[]; exclude: { app: string; part: number }[] };
+    const parts = Object.fromEntries(app.map((a) => [a, part.filter((p) => !exclude.some((e) => e.app === a && e.part === p))]));
+    const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+    expect(parts).toEqual({ MOSS: upTo(12), MOSSCode: upTo(10) });
+    const of = "${{ matrix.app == 'MOSS' && 12 || 10 }}";
+    expect(ui.name).toBe("UI tests · ${{ matrix.app }} · ${{ matrix.part }} of " + of);
+    expect(ui.steps.find((s) => s.run?.includes("ui-parts.py deal"))!.env!.OF).toBe(of);
     const run = ui.steps.map((s) => s.run ?? "").join("\n");
     // The tests are what the built bundle lists, dealt into as many parts as the matrix has; nothing is skipped by name.
     expect(run).toContain("-enumerate-tests");
-    expect(run).toContain('Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" 6');
+    expect(run).toContain('Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" "$OF"');
     expect(run).toContain('Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"');
     expect(run).not.toContain("-skip-testing");
     const gate = jobs.ios!;
     expect(gate.if).toBe("${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}");
-    expect(gate.needs).toEqual(["build", "package", "release", "ui", "quick-ui", "tall-card"]);
-    expect(gate.steps[0]!.env!.WANTED).toBe("build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || 'build') || (inputs.tall_card_repeat && 'tall-card' || 'ui') }}");
+    expect(gate.needs).toEqual(["build", "package", "release", "ui", "smallest", "quick-ui", "tall-card"]);
+    expect(gate.steps[0]!.env!.WANTED).toBe("build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || 'build') || (inputs.tall_card_repeat && 'tall-card' || 'ui smallest') }} ${{ contains(inputs.only_tests, 'SmallestPhoneUITests') && !inputs.tall_card_repeat && 'smallest' || '' }}");
+    // What ui-parts.py leaves out of the parts runs in the job of its own, on every full run, and for both apps.
+    const smallest = jobs.smallest!;
+    expect(smallest.if).toBe("${{ !inputs.tall_card_repeat && (!inputs.quick || contains(inputs.only_tests, 'SmallestPhoneUITests')) }}");
+    expect(smallest.strategy!.matrix.app).toEqual(["MOSS", "MOSSCode"]);
+    expect(smallest.steps.map((s) => s.run ?? "").join("\n")).toContain('"-only-testing:${APP}UITests/SmallestPhoneUITests"');
   });
 
   test("quick runs the builds, the package tests, the Release check and the only_tests UI classes, and no other UI test; the default run and the pictures are unchanged", () => {
@@ -553,5 +565,14 @@ describe("ios.yml", () => {
     expect(wf.jobs["pictures-after"]!.if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
     // The all-day run still dispatches ios.yml and android.yml without quick (full run).
     for (const file of ["ios.yml", "android.yml"]) expect([file, TARGETS.filter((t) => t.file === file).map((t) => t.inputs)]).toEqual([file, [undefined]]);
+  });
+});
+
+describe("the workflows a version waits for", () => {
+  test("end a fetch that brings nothing for a minute, so the checkout tries it again", () => {
+    for (const name of ["ci", "round", "ios", "ios-engine", "android", "android-engine", "windows-fence", "deb-mount", "fedora-mount", "local-ports-apparmor", "services-dry-run", "nightly-lane-int", "release"]) {
+      const { env } = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", `${name}.yml`), "utf8")) as { env?: Record<string, string> };
+      expect([name, env?.GIT_HTTP_LOW_SPEED_LIMIT, env?.GIT_HTTP_LOW_SPEED_TIME]).toEqual([name, "1000", "60"]);
+    }
   });
 });

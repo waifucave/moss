@@ -31,6 +31,22 @@ class DeliveryTest {
         assertEquals(Delivery.Taken, t.message(7, true))
     }
 
+    /** An environment that tells the two apart: a turn's start ends the waiting, and the message is seen once its request went out. */
+    @Test fun aMessageIsSeenOnceItsRequestWentOut() {
+        val t = DeliveryTracker(recordTaken = true)
+        t.message(12, queued = true)
+        t.message(13, queued = false)
+        assertEquals(listOf(MarkChange(12, null)), t.turnStarted(listOf(12, 13), at = 14, tellsSent = true))
+        assertNull(t.mark(13))
+        assertEquals(listOf(MarkChange(12, Delivery.Taken), MarkChange(13, Delivery.Taken)), t.delivery(listOf(12, 13), DeliveryChange.taken, null, at = 15))
+        // Back in line and out again: its second request says so anew.
+        t.delivery(listOf(13), DeliveryChange.waiting, null, at = 16)
+        assertEquals(listOf(MarkChange(13, null)), t.turnStarted(listOf(13), at = 17, tellsSent = true))
+        // Paged back to later, the turn's start changes nothing that came after it.
+        assertEquals(emptyList<MarkChange>(), t.turnStarted(listOf(12, 13), at = 14, tellsSent = true))
+        assertEquals(Delivery.Taken, t.mark(12))
+    }
+
     @Test fun queuedThenTakenRemovesTheMark() {
         val t = DeliveryTracker()
         assertEquals(Delivery.Queued, t.message(12, queued = true))

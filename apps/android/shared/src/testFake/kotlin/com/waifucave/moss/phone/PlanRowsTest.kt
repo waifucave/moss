@@ -4,6 +4,7 @@ import com.waifucave.moss.phone.client.FakeCodeTools
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.PlanAmount
 import com.waifucave.moss.phone.model.PlanRow
+import com.waifucave.moss.phone.model.PlanWait
 import com.waifucave.moss.phone.model.PlansRead
 import com.waifucave.moss.phone.model.UsagePeriod
 import com.waifucave.moss.phone.model.planWindow
@@ -51,6 +52,16 @@ class PlanRowsTest {
         assertEquals(emptyList<PlanRow>(), PlansRead(emptyList(), unread = listOf("codex")).rows(now))
         assertEquals(1, PlansRead(listOf(weekly(46.0, 0))).rows(now).size)
         assertEquals(4, FakeCodeTools().plansRead.rows(SampleData.now).size)
+    }
+
+    @Test fun whatAnAppWaitsForStandsInItsPlace() {
+        val asked = "macOS asks about Claude Code before its first start. Open it once on Studio, then its usage shows here."
+        val waits = listOf(PlanWait("claude-code", "Studio", "not-opened"), PlanWait("opencode", "Studio", "slow", now + 40 * 60_000), PlanWait("codex", "Studio", "of tomorrow"))
+        val rows = PlansRead(listOf(weekly(46.0, 60_000)), unread = listOf("claude-code", "antigravity"), waits = waits).rows(now, ZoneOffset.UTC)
+        assertEquals(listOf("Codex · Pro · Weekly", "Claude Code", "OpenCode", "Antigravity"), rows.map { it.title })
+        assertEquals(listOf("46% used", asked, "OpenCode didn’t answer in time. MOSS asks it again in 40 minutes.", "Not read yet"), rows.map { it.status })
+        // Also where nothing was ever read.
+        assertEquals(listOf(asked), PlansRead(emptyList(), unread = listOf("claude-code"), waits = waits.take(1)).rows(now).map { it.status })
     }
 
     @Test fun windowsAndPlansInWords() {

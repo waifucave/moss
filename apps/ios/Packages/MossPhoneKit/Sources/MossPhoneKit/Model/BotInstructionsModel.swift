@@ -22,6 +22,7 @@ public final class BotInstructionsModel {
         do { let text = try await client.host(HostRequest.instructions(bot)); saved = text; draft = text; note = nil }
         catch is CancellationError {}
         catch is HostSettingsNotOffered { note = HostSettingsNotOffered.line }
+        catch let e as SettingsRefused { note = e.words }
         catch { note = "Couldn't read them. Try again." }
     }
 

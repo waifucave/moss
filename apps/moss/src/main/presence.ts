@@ -1,10 +1,10 @@
 // MOSS's presence (spec §3.5, G2, ruling A; the reviewer's list for lane MA, item 1): MOSS's main process reads from the
 // OS and its own state whether its window is focused and visible and which bot it shows, and reports it to the engine's
 // router (`presence.report`) on every change and at least every `PRESENCE_REFRESH_MS` while the window lives, and again
-// on every new connection (after an engine restart the router has no reports and sends cards to the island until one
+// on every new connection (after an engine restart the router has no reports, and cards wait until one
 // comes). The window's page never reports it: it only says which bot or page it shows, which main checks against the
 // bots it knows.
-import { PRESENCE_REFRESH_MS, type PresenceReport, type Showing } from "@waifucave/moss-protocol";
+import { deviceZoneReporter, PRESENCE_REFRESH_MS, type PresenceReport, type Showing } from "@waifucave/moss-protocol";
 import { MAIN_WINDOW_ID } from "./identity";
 
 export interface WindowReading {
@@ -18,6 +18,7 @@ export interface PresenceClient {
 }
 
 export class PresenceReporter {
+  private readonly reportZone = deviceZoneReporter();
   private reading: WindowReading | undefined;
   private lastSent: string | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -42,6 +43,8 @@ export class PresenceReporter {
       (this.timer as { unref?: () => void }).unref?.();
     }
   }
+
+  input(): void { void this.reportZone(this.client, "input"); }
 
   disconnected(): void {
     this.client = undefined;

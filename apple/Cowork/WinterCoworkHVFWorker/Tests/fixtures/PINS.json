@@ -1,7 +1,7 @@
 {
   "note": "Golden vectors copied byte for byte from the N2 S1 contract. The Python generator and the guards refuse to run if any file's SHA-256 differs. They are the cross-language oracle: S1's TypeScript tests are the source, this package carries its own drift test and never the other way round. Only envelopes, mux-frames and runtime-image are the worker's layers; launcher-lines (L1) and stop-receipts (the launcher's) are carried so a drift in ANY of the five is caught at the pin.",
   "source": {
-    "repository": "yanlingLabs/winter",
+    "repository": "waifucave/moss",
     "pullRequest": 56,
     "branch": "cowork/n2-host-adapter",
     "head": "6c1f04e807df3a10579d6f14a15e39652bd1c7a6",
@@ -172,7 +172,7 @@
   },
   "sourceRevision3": {
     "note": "Contract revision 3 (2026-10-19: host-backed shares, cold resume, the guest file channel). These three files are re-copied byte for byte from that commit because the worker relays bootstrap and runtime frames blind; the other five stay at `source.head` until the worker implements the new L2 kinds (SH3).",
-    "repository": "yanlingLabs/winter",
+    "repository": "waifucave/moss",
     "branch": "cowork/n2-contract-v3",
     "head": "5af774eba6774916e74bcd6c2138cff441beb512",
     "directory": "packages/core/test/cowork/native/vectors",

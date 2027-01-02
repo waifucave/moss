@@ -1,5 +1,7 @@
 // The column beside the conversation, on the runtime: a coding session's (`panel` keyed `session`).
 import { computerView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
+import ja from "../locales/ja.json";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { useState, type ReactNode } from "react";
@@ -77,11 +79,11 @@ describe("the session column", () => {
   });
 
   test("MOSS's own agent here: what it is told and remembers open in Settings; the further repositories are its pull requests'", async () => {
-    const own = { ...SESSIONS[0]!, backend: "moss-code", repository: "acme/moss" };
+    const own = { ...SESSIONS[0]!, backend: "moss-code", branch: "fix", repository: "acme/moss" };
     const pr = (number: number, repo: string) => ({ number, repo, title: `F-${number}`, url: `https://github.com/${repo}/pull/${number}`, state: "open" });
     const { routes } = mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />, [own], { "session.changes": () => ({ label: "fix", added: 1, removed: 0, files: 1, prs: [pr(1, "acme/moss"), pr(2, "acme/site"), pr(3, "acme/site")] }) });
     await act(() => settle());
-    expect([...document.querySelectorAll(".cl-session__section:first-child .cl-session__row")].map((e) => e.textContent)).toEqual(["This environment", "moss · ~/projects", "acme/moss", "acme/site", "Instructions", "Memory", "Keep awake"]);
+    expect([...document.querySelectorAll(".cl-session__section:first-child .cl-session__row")].map((e) => e.textContent)).toEqual(["This environment", "moss · ~/projects", "fix", "acme/moss", "acme/site", "Instructions", "Memory", "Keep awake"]);
     fireEvent.click(screen.getByRole("button", { name: "Instructions" }));
     fireEvent.click(screen.getByRole("button", { name: "Memory" }));
     expect(routes).toEqual([{ route: "settings", params: { section: "coding", item: "coding.instructions" } }, { route: "settings", params: { section: "coding", item: "coding.memory" } }]);
@@ -101,6 +103,14 @@ describe("the session column", () => {
 
   const CODE = SESSIONS[0]!;
   const column = () => <SessionColumn props={{ session: "code-1", sessionKind: "coding" }} />;
+
+  test("a pull request that could not open says so beside the changes", async () => {
+    mount(column);
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: /^F-M2,/ }));
+    await act(() => settle());
+    expect(screen.getByRole("alert").textContent).toBe("The pull request couldn’t open.");
+  });
 
   test("a pull request says its number, what it changes and how its checks stand; the button makes one, the arrow a draft; a refused one says why under it", async () => {
     const pr = (number: number, o: object) => ({ number, repo: "acme/moss", title: `F-${number}`, url: `https://github.com/acme/moss/pull/${number}`, state: "open", ...o });
@@ -150,7 +160,7 @@ describe("the session column", () => {
 
   test("the branch and repository from the session's row; its menu switches, makes a new one, and says why git won't", async () => {
     const { of, say } = mount(column, [{ ...CODE, branch: "fix", repository: "acme/moss" }], {
-      "session.branches": () => ({ current: "fix", branches: [{ name: "fix" }, { name: "main" }, { name: "docs", elsewhere: true }, { name: "shared", remote: true }] }),
+      "session.branches": () => ({ current: "fix", branches: [{ name: "fix" }, { name: "main" }, { name: "docs", elsewhere: true }, { name: "shared", remote: true }, ...Array.from({ length: 200 }, (_, i) => ({ name: `topic-${i}` }))] }),
       "session.switchBranch": ({ branch }) => { if (branch === "main") throw new Error("Changes you haven't committed don't fit main: a.ts. Nothing changed. Commit them first."); return { branch }; },
     });
     await act(() => settle());
@@ -158,6 +168,11 @@ describe("the session column", () => {
     fireEvent.click(screen.getByRole("button", { name: "Branch fix" }));
     await act(() => settle());
     expect(screen.getByRole("button", { name: "docs Open in another folder" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText(/Only some matches/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Find or name a branch" }), { target: { value: "topic-199" } });
+    expect(screen.getByRole("button", { name: "topic-199" })).toBeTruthy();
+    expect(screen.queryByText(/Only some matches/)).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Find or name a branch" }), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "main" }));
     await act(() => settle());
     expect(screen.getByRole("alert").textContent).toContain("Nothing changed. Commit them first.");
@@ -167,6 +182,24 @@ describe("the session column", () => {
     expect(of("session.switchBranch")).toEqual([{ id: "code-1", branch: "main" }, { id: "code-1", branch: "try-two", create: true }]);
     await say({ ...CODE, branch: "try-two" });
     expect(screen.getByRole("button", { name: "Branch try-two" })).toBeTruthy();
+  });
+
+  test("a folder on a commit alone still has the menu: another branch, or a new one from here; a folder with no repository has none", async () => {
+    const { of } = mount(column, [{ ...CODE, branch: undefined, repository: "acme/moss" }], {
+      "session.branches": () => ({ branches: [{ name: "main" }] }), "session.switchBranch": ({ branch }) => ({ branch }),
+    });
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "No branch" }));
+    await act(() => settle());
+    expect([screen.queryByRole("button", { name: "Copy branch name" }), screen.queryByRole("button", { name: "main" }) !== null]).toEqual([null, true]);
+    fireEvent.change(screen.getByRole("textbox", { name: "Find or name a branch" }), { target: { value: "keep-it" } });
+    fireEvent.click(screen.getByRole("button", { name: "New branch keep-it" }));
+    await act(() => settle());
+    expect(of("session.switchBranch")).toEqual([{ id: "code-1", branch: "keep-it", create: true }]);
+    cleanup();
+    mount(column, [{ ...CODE, branch: undefined, repository: undefined }], {});
+    await act(() => settle());
+    expect(screen.queryByRole("button", { name: "No branch" })).toBeNull();
   });
 
   test("a command that serves a page shows its address: a press opens it here; on another environment it only says where", async () => {
@@ -341,6 +374,28 @@ describe("the session column", () => {
     expect(on("Keep awake")).toBe("true");
   });
 
+  test("a refused keep-awake, connector switch or unpin says why under its own rows, and the next one that goes takes the line away", async () => {
+    let off = true;
+    const no = (why: string) => () => { if (off) throw new Error(why); return { ok: true }; };
+    mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding" }} />, [{ ...SESSIONS[0]!, pins: 1 }], {
+      "session.connectors": () => ({ total: 1, needSignIn: 0, items: [{ plugin: "acme/Issues", name: "Issues", needSignIn: false }] }),
+      "session.pins": () => ({ pins: [{ seq: 4, at: 1, text: "Oak, from the north." }] }),
+      "session.setPlugin": no("That connector can't be turned off now."), "session.keepAwake": no("Studio can't be kept awake now."), "session.pin": no("That answer is still pinned."),
+    });
+    await act(() => settle());
+    const lines = () => screen.queryAllByRole("alert").map((e) => [e.closest("[data-section]")?.getAttribute("data-section") ?? e.parentElement?.getAttribute("aria-label"), e.textContent]);
+    const press = async (role: "switch" | "button", name: string) => { fireEvent.click(screen.getByRole(role, { name })); await act(() => settle()); };
+    await press("switch", "Keep awake");
+    expect(lines().map((l) => l[1])).toEqual(["Studio can't be kept awake now."]);
+    await press("switch", "Use Issues in this session");
+    expect(lines().map((l) => l[1])).toEqual(["That connector can't be turned off now."]);
+    await press("button", "Unpin: Oak, from the north.");
+    expect(lines().map((l) => l[1])).toEqual(["That answer is still pinned."]);
+    off = false;
+    await press("switch", "Keep awake");
+    expect(lines()).toEqual([]);
+  });
+
   const now = Date.now();
   // The clock stands still, so "1m 15s" is that on a slow machine too.
   beforeEach(() => { setSystemTime(now); });
@@ -450,6 +505,59 @@ describe("the session column", () => {
     list.splice(1, 1);
     await say({ ...CODE, waiting: { tasks: 0, children: 1 } });
     expect([of("session.tasks").length, texts().length]).toEqual([asked + 1, 1]);
+  });
+
+  test("a task that can't be stopped, all of them, or finished ones that can't be cleared: the panel says why", async () => {
+    const no = (why: string) => () => { throw new Error(why); };
+    mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, { "session.tasks": () => ({ tasks: LIST(), running: 2, finished: 1 }), "session.stopTask": no("Studio isn't connected."), "session.clearTasks": no("They can't be cleared now.") });
+    await act(() => settle());
+    for (const [name, why] of [["Stop Dev server", "Studio isn't connected."], ["Stop all tasks", "Studio isn't connected."], ["Clear finished", "They can't be cleared now."]] as const) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      await act(() => settle());
+      expect(screen.getByRole("alert").textContent).toBe(why);
+    }
+  });
+
+  afterEach(() => setWindowStrings(EMPTY_STRINGS));
+
+  test("a second press on Stop while the first is on its way leaves no line once the task has stopped", async () => {
+    const list = LIST();
+    let asked = 0;
+    const { say } = mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, { "session.tasks": () => ({ tasks: [...list], running: 2, finished: 1 }), "session.stopTask": () => {
+      if (asked++ > 0) throw new Error("That task has ended, or can't be stopped on its own.");
+      list[1] = { ...list[1]!, state: "failed", canStop: false };
+      return { stopped: 1 };
+    } });
+    await act(() => settle());
+    const stop = screen.getByRole("button", { name: "Stop Dev server" });
+    fireEvent.click(stop);
+    fireEvent.click(stop);
+    await say({ ...CODE, waiting: { tasks: 0, children: 1 } });
+    expect([asked, screen.queryByRole("alert")]).toEqual([2, null]);
+  });
+
+  test("in a Japanese window each refusal is said in Japanese, not in the engine's English", async () => {
+    setWindowStrings({ lang: "ja", strings: ja.strings });
+    const no = () => { throw new Error("Studio can't be reached."); };
+    mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, { "session.tasks": () => ({ tasks: LIST(), running: 2, finished: 1 }), "session.stopTask": no, "session.clearTasks": no });
+    await act(() => settle());
+    for (const [name, why] of [["全タスクを停止", "停止できませんでした。"], ["完了した項目を消去", "完了した項目を消去できませんでした。"]] as const) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      await act(() => settle());
+      expect(screen.getByRole("alert").textContent).toBe(why);
+    }
+    cleanup();
+    mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding" }} />, [{ ...SESSIONS[0]!, pins: 1 }], {
+      "session.connectors": () => ({ total: 1, needSignIn: 0, items: [{ plugin: "acme/Issues", name: "Issues", needSignIn: false }] }),
+      "session.pins": () => ({ pins: [{ seq: 4, at: 1, text: "Oak, from the north." }] }),
+      "session.setPlugin": no, "session.keepAwake": no, "session.pin": no,
+    });
+    await act(() => settle());
+    for (const [role, name, why] of [["switch", "スリープを防ぐ", "スリープの設定を変更できませんでした。"], ["switch", /Issues/, "コネクタを切り替えられませんでした。"], ["button", /Oak, from the north/, "ピン留めを解除できませんでした。"]] as const) {
+      fireEvent.click(screen.getAllByRole(role, { name }).at(-1)!);
+      await act(() => settle());
+      expect(screen.getByRole("alert").textContent).toBe(why);
+    }
   });
 
   test("the one a step's \"View live output\" asks for is unfolded, whether the list stands already or not, each ask once; one that is over by then too", async () => {

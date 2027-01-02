@@ -46,7 +46,8 @@ export function slide(column: HTMLElement, sent: HTMLElement, by: number, height
   column.animate([{ overflowY: "clip" }, { overflowY: "clip" }], timing);
   if (distance) {
     const above = column.getBoundingClientRect().bottom - height - distance;
-    for (let row = column.lastElementChild; row; row = row.previousElementSibling) {
+    // (What stands at the end has a box round it only now and then: without one its own rows are pushed.)
+    for (const row of [...column.children].flatMap((r) => (r.matches(".cl-conv-end") && r.getClientRects().length === 0 ? [...r.children] : [r])).reverse()) {
       if (row.getBoundingClientRect().bottom < above) break;
       if (row === sent || row.matches('[data-unit="approval"]') || row.querySelector("iframe[data-moss-sealed]")) continue;
       push(row, distance);

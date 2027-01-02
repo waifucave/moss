@@ -3,11 +3,13 @@
 // hover and always on the selected tab. Closing a tab only closes the tab: the session stays in the sidebar. The tabs narrow
 // to a floor, then the strip scrolls sideways, with the selected tab kept in view. The panel toggles at the bar's right end
 // are not part of this strip.
+/// <reference path="../gallery/svg.d.ts" />
 import { END_LABEL, endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { SessionShard, type ShardAttention, type ShardMood } from "@waifucave/moss-plugin-sdk/ui";
+import appIcon from "./app-icon-rounded.svg" with { type: "text" };
+import { AgentMark, type AgentMarkProps, SessionShard, type ShardAttention, type ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from "react";
-import { IconArchive, IconLibrary, IconProject, IconRoutine, IconOwnPanel, IconPlugin, IconStart } from "./icons";
+import { IconArchive, IconLibrary, IconProject, IconRoutine, IconOwnPanel, IconPlugin } from "./icons";
 import { Name, TabPill } from "./TabPill";
 import { S } from "./strings";
 
@@ -46,6 +48,7 @@ export interface OpenTab {
   environment?: string;
   mark?: TabMark | undefined;
   mood?: ShardMood | undefined;
+  backend?: AgentMarkProps["backend"] | undefined;
   /** Its own picture in the shard's place (a project's). */
   picture?: ReactNode;
 }
@@ -85,6 +88,25 @@ function pageMark(route: string | undefined) {
   if (route === "routines") return <IconRoutine />;
   if (route === "library") return <IconLibrary />;
   return <IconOwnPanel />;
+}
+
+const codeIcon = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(appIcon);
+
+function TabPicture({ tab }: { tab: OpenTab }) {
+  const { picture, backend, mark } = tab;
+  const attention: ShardAttention | undefined = mark !== "running" ? mark : undefined;
+  const mood = tab.mood ?? (mark === "running" ? "thinking" : "idle");
+  const label = mark !== undefined ? markLabel(mark) : mood === "done" ? S.done : undefined;
+  if (picture !== undefined) return <>{picture}{mark && <span className="cl-tab__dot" data-status={mark} role="img" aria-label={label} title={label} />}</>;
+  if (!backend) return <SessionShard mood={mood} attention={attention} size={16} label={label} title={label} className="cl-tab__shard" />;
+  const status = mark ?? (mood === "done" ? "done" : mood === "working" || mood === "thinking" ? "running" : undefined);
+  const title = [typeof backend.name === "string" ? backend.name : backend.id, label ?? (status === "running" ? markLabel(status) : undefined)].filter(Boolean).join(", ");
+  return (
+    <span className="cl-tab__agent" data-mood={mood} role="img" aria-hidden={status === undefined || undefined} aria-label={title} title={title}>
+      <AgentMark backend={backend} size={16} />
+      {status && <span className="cl-tab__dot" data-status={status} aria-hidden="true" />}
+    </span>
+  );
 }
 
 /** The strip's padding at each side: room for the rim and the shadow of the tab in front, not the tabs'. */
@@ -137,15 +159,12 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
     <div className="cl-tabs" role="tablist" aria-label={S.openSessions}>
       {!single && (
         <button type="button" role="tab" className="cl-tab cl-tab--start" aria-selected={startSelected} data-selected={startSelected || undefined} aria-label={S.startTab} title={S.startTab} onClick={onStart}>
-          <IconStart />
+          <img className="cl-tab__icon" width={18} height={18} draggable={false} src={codeIcon} alt="" />
         </button>
       )}
       <div className="cl-tabs__scroll" ref={scroller} role="presentation" data-tight={tight || undefined} data-more-left={more.left || undefined} data-more-right={more.right || undefined} onWheel={onWheel} onScroll={measure}>
         {tabs.map((t) => {
           const on = t.id === selected;
-          const attention: ShardAttention | undefined = t.mark !== undefined && t.mark !== "running" ? t.mark : undefined;
-          const mood: ShardMood = t.mood ?? (t.mark === "running" ? "thinking" : "idle");
-          const label = t.mark !== undefined ? markLabel(t.mark) : undefined;
           return (
             <TabPill
               key={t.id}
@@ -153,7 +172,7 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
               title={t.title}
               others={titles}
               selected={on}
-              lead={<>{t.picture !== undefined ? <>{t.picture}{t.mark !== undefined && <span className="cl-tab__dot" data-status={t.mark} role="img" aria-label={label} title={label} />}</> : <SessionShard mood={mood} attention={attention} size={16} label={label} title={label} className="cl-tab__shard" />}{t.environment && <small className="cl-tab__environment" title={t.environment}><Name title={t.environment} others={[]} className="cl-tab__title" /></small>}</>}
+              lead={<><TabPicture tab={t} />{t.environment && <small className="cl-tab__environment" title={t.environment}><Name title={t.environment} others={[]} className="cl-tab__title" /></small>}</>}
               closeLabel={S.close(t.title)}
               onSelect={() => onSelect(t.id)}
               {...(single ? {} : { onClose: () => onClose(t.id) })}

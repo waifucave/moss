@@ -33,8 +33,9 @@
 //   it (`peerAgents`, made when that computer opened it) vouches for it, to that computer only.
 // * Every delivery carries the sender's id for it (`deliveryId`), the same on each try: the receiver's host takes it once.
 // * Computers are named by their tree name (`DeviceRecord.computer`), as lane D's main computer names them.
+import { missing, type TellsMissing } from "../sessions/missing";
 import { windowWords } from "../mcp-apps/window-words";
-import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_OUTSIDE, LINK_FEATURE_PING, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY, LINK_FEATURE_UNASKED, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
 import { mainSessionIdFor, SESSION_ID_PREFIX } from "../sessions/ids";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { Link, LinkTransport } from "../contracts/link-transport";
@@ -45,7 +46,6 @@ import { type CallFence, fenceOf } from "./peer-call";
 import { failureOf, mayHaveLanded, notDeliveredOff, OUTBOX_USER_ANSWER_MS, senderOfInput, type DeliverySender, type LinkOutbox, type UserRelayParams } from "./outbox";
 import type { RelayParams } from "./relay";
 import { reportWords } from "../projector/failure-words";
-import { fromPeer } from "../sessions/exchange-depth";
 
 /** The link's own request for another session's message to a session on the receiving computer. */
 export const SESSION_DELIVER = "link.session.deliver";
@@ -82,7 +82,7 @@ export function outOfDevices(registry: Pick<FileDeviceRegistry, "list" | "all">,
 
 /** The link's own legs of a delivery and a stop, for the outbox (links/outbox.ts): one try each, the codes as the link
  *  or the receiver gave them, a computer that isn't paired refused. `self`: this computer's tree name. */
-export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string; timeoutMs?: number }): DeliverySender {
+export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"> & Partial<Pick<LinkTransport, "links">>; registry: Pick<FileDeviceRegistry, "list">; self: () => string; timeoutMs?: number }): DeliverySender {
   const device = (computer: string): string => {
     const id = deviceOfComputer(o.registry, computer);
     // Removed from the person's computers (revoked, or gone from the registry): final, never held for it.
@@ -91,8 +91,13 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
   };
   const timeoutMs = o.timeoutMs ?? DELIVERY_TIMEOUT_MS;
   return {
+    downSince(computer) {
+      const id = deviceOfComputer(o.registry, computer);
+      const view = o.transport.links?.().find((v) => v.peer === id);
+      return view?.up === false ? view.since : undefined;
+    },
     async deliver(computer, session, input, x) {
-      const link = await o.transport.connect(device(computer));
+      const link = await o.transport.connect(device(computer), { fresh: true });
       return link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), deliveryId: x.deliveryId, input: inputForPeer(wireInput(input), link.view().features), ...(x.fence ? { fence: x.fence } : {}) }, { timeoutMs });
     },
     async sendUser(computer, session, p, x) {
@@ -100,7 +105,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
       if (!id) throw new ContractError("refused", `Not delivered: ${computer} was removed from your environments`);
       // The time the try may take counts from here, the dial included: what the dial used is not given to the request again.
       const began = performance.now();
-      const link = await o.transport.connect(id).catch((err: unknown) => {
+      const link = await o.transport.connect(id, { fresh: true }).catch((err: unknown) => {
         if (err instanceof ContractError && err.detail?.["revoked"] === true) throw new ContractError("refused", `Not delivered: ${computer} has removed this environment from your environments`);
         throw err;
       });
@@ -127,7 +132,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
       }
     },
     async stop(computer, session, reason, x) {
-      const link = await o.transport.connect(device(computer));
+      const link = await o.transport.connect(device(computer), { fresh: true });
       try {
         return await link.request<{ stopped: boolean }>(SESSION_STOP, {
           id: session, computer: o.self(), deliveryId: x.deliveryId, ...(reason === undefined ? {} : { reason: reason.slice(0, 200) }),
@@ -190,10 +195,17 @@ function wireInput(input: DeliveredInput): DeliveredInput {
 /** `input` as the receiving computer takes it: a field an older MOSS doesn't know, and so refuses, only for one whose hello
  *  names it. A notice's `approval` (`LINK_FEATURE_APPROVAL_NOTE`): without it the notice stands alone. A failure's `said`
  *  (`LINK_FEATURE_SAID`): without it the receiver words the text (`worded`), or, older still, shows it. A session's message's `summary`
- *  (`LINK_FEATURE_SUMMARY`): without it the message arrives as it always did. */
-export function inputForPeer(input: DeliveredInput, peerFeatures: readonly string[] | undefined): DeliveredInput {
+ *  (`LINK_FEATURE_SUMMARY`): without it the message arrives as it always did. A message between sessions goes with `depth: 0`: a MOSS from before
+ *  2026-12-29 counts how many went without the person, and takes one that says nothing of it as the last it lets through. */
+export function inputForPeer(whole: DeliveredInput, peerFeatures: readonly string[] | undefined): DeliveredInput {
+  const began = peerFeatures?.includes(LINK_FEATURE_OUTSIDE) === true ? whole : without(whole, "outside");
+  const input = began.from === "routine" || peerFeatures?.includes(LINK_FEATURE_UNASKED) === true ? began : without(began, "unasked");
   if (input.from === "notice" && input.approval !== undefined && peerFeatures?.includes(LINK_FEATURE_APPROVAL_NOTE) !== true) {
     const { approval: _a, ...rest } = input;
+    return inputForPeer(rest, peerFeatures);
+  }
+  if (input.from === "notice" && input.ping !== undefined && peerFeatures?.includes(LINK_FEATURE_PING) !== true) {
+    const { ping: _p, ...rest } = input;
     return rest;
   }
   if ((input.from === "task-notification" || input.from === "routine") && input.said !== undefined && peerFeatures?.includes(LINK_FEATURE_SAID) !== true) {
@@ -207,9 +219,21 @@ export function inputForPeer(input: DeliveredInput, peerFeatures: readonly strin
   }
   if ((input.from === "bot" || input.from === "agent" || input.from === "session") && input.summary !== undefined && peerFeatures?.includes(LINK_FEATURE_SUMMARY) !== true) {
     const { summary: _s, ...rest } = input;
-    return rest;
+    return counted(rest);
   }
-  return input;
+  return counted(input);
+}
+/** Without who began it (`LINK_FEATURE_UNASKED`, `LINK_FEATURE_OUTSIDE`): an older MOSS takes it as it always did. (A routine's own `unasked` is older.) */
+function without(input: DeliveredInput, field: "unasked" | "outside"): DeliveredInput {
+  if (!(field in input)) return input;
+  const { [field]: _f, ...rest } = input as DeliveredInput & { unasked?: true; outside?: true };
+  return rest as DeliveredInput;
+}
+const counted = (input: DeliveredInput): DeliveredInput => (input.from === "bot" || input.from === "agent" || input.from === "session" ? { ...input, depth: 0 } as unknown as DeliveredInput : input);
+/** And the count such a MOSS sends goes nowhere here. */
+function uncounted(input: DeliveredInput): DeliveredInput {
+  const { depth: _d, ...rest } = input as DeliveredInput & { depth?: unknown };
+  return rest as DeliveredInput;
 }
 
 /** A failure that came without the person's sentence (from an older MOSS) gets it here; `text` stays what the model reads. */
@@ -277,7 +301,7 @@ export type DeliveryCheck = (session: string, input: DeliveredInput, peer: { dev
 
 /** The receiver's views, as `sessionDeliveryCheck` reads them (lane D's host, its bots, its synced routines). */
 export interface DeliveryViews {
-  host: { get(id: string): Pick<SessionView, "id" | "kind" | "bot" | "computer" | "startedBy" | "parent"> | undefined; botsThatWrote?(id: string): readonly string[] };
+  host: { get(id: string): Pick<SessionView, "id" | "kind" | "bot" | "computer" | "startedBy" | "parent"> | undefined; botsThatWrote?(id: string): readonly string[] } & TellsMissing;
   bots: { has(bot: string): boolean; computerFor(bot: string): string | undefined };
   /** The synced routines (the bot side's engine): a routine's message must name one of the target bot's. Without
    *  them, no routine's message is taken. */
@@ -306,6 +330,8 @@ export function sessionDeliveryCheck(o: DeliveryViews): DeliveryCheck {
   return (session, input, peer) => {
     const view = o.host.get(session);
     const here = o.computer();
+    // One that can't be read now is asked again, not given up.
+    if (view === undefined && o.host.unsure?.(session) === true) throw missing(o.host, session);
     // The same answer for a session that isn't here and one of a bot that isn't: nothing about what else is here.
     if (view === undefined || ((view.kind === "bot" || view.kind === "side-thread") && (view.bot === undefined || !o.bots.has(view.bot)))) {
       throw new ContractError("refused", `${session} isn't a session here`);
@@ -448,7 +474,7 @@ export function mountSessionDelivery(
     // input is exactly one of the protocol's kinds (strict: no field it doesn't name).
     const p = DEVICES_METHODS.linkSessionDeliver.params.safeParse(raw);
     if (!p.success || !DELIVERED_FROM.has(p.data.input.from)) throw new ContractError("invalid", "not a session's message");
-    const input = worded(fromPeer(p.data.input as DeliveredInput));
+    const input = worded(uncounted(p.data.input as DeliveredInput));
     const computer = peerComputer(registry, from, p.data.computer, raw, opts.leased?.(p.data.id, input) === false ? undefined : opts.isStale);
     opts.check?.(p.data.id, input, { device: from, computer });
     return deliver(p.data.id, input, from, p.data.deliveryId === undefined ? {} : { deliveryId: p.data.deliveryId });
@@ -465,6 +491,7 @@ const STOP_SCAN_RECORDS = 5_000;
 export function sessionStopCheck(o: Pick<DeliveryViews, "host" | "computer"> & { history?(id: string, opts: { afterSeq?: number; limit?: number }): readonly { type: string; input?: { from?: string } }[] }): StopCheck {
   return (session, _peer, x) => {
     const view = o.host.get(session);
+    if (view === undefined && o.host.unsure?.(session) === true) throw missing(o.host, session);
     if (view === undefined || view.kind === "bot") throw new ContractError("refused", `${session} isn't a session here that can be stopped`);
     if (!sameName(view.computer, o.computer())) throw new ContractError("refused", `${session} runs on ${view.computer}, not ${o.computer()}`);
     if (x?.seenSeq !== undefined && o.history !== undefined) {

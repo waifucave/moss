@@ -1,3 +1,4 @@
+import { actorField, targetLevel } from "./session-level";
 // The folder tree, as one computer's core sees it (spec §9.1, the contract in `contracts/tree.ts`; the owner's items
 // 88 and 89). `home/<Computer>/` for each connected computer and `bots/<bot>/` for each bot, every call run by the
 // computer that holds the files: this computer's own part through its `LocalHolder`, every other computer's over the
@@ -12,7 +13,7 @@
 // * A move between two computers, and any copy, takes the direct path (`transfer.ts`; edit J8, review S1): the
 //   destination's holder takes the files straight from the source's, each judging the whole operation once, and for a
 //   move the source lets go of what it sent only once the files are in place.
-import type { Caller, FileStat, Level, Os } from "@waifucave/moss-protocol";
+import type { Caller, FileStat, Level, Os, TreePatchChange, TreeWas } from "@waifucave/moss-protocol";
 import { DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
 import { ContractError, type Unsubscribe } from "../contracts/common";
@@ -31,6 +32,8 @@ export interface TreeComputer {
   aliases: readonly string[];
   online: boolean;
   level: Level;
+  /** Omitted by older environments. */
+  botLevel?: Level;
   /** Its home folder's real path and its OS; unknown until its first hello over the link. */
   home?: string;
   os?: Os;
@@ -206,9 +209,19 @@ export class CoreTree implements Tree {
     return holder.read(path, { ...call, ...(opts.encoding === undefined ? {} : { encoding: opts.encoding }), ...(opts.noFollow ? { noFollow: true } : {}) });
   }
 
-  async write(path: string, data: TreeData, opts: TreeCallOptions & { executable?: boolean }): Promise<void> {
+  async write(path: string, data: TreeData, opts: TreeCallOptions & { executable?: boolean; was?: TreeWas }): Promise<void> {
     const { holder, call } = this.#reach([path], opts);
-    await holder.write(path, data, { ...call, ...(opts.executable === undefined ? {} : { executable: opts.executable }) });
+    await holder.write(path, data, { ...call, ...(opts.executable === undefined ? {} : { executable: opts.executable }), ...(opts.was === undefined ? {} : { was: opts.was }) });
+  }
+
+  /** Several files of one environment changed together, all of them or none (tree 1.5): `unsupported` where that isn't known. */
+  async patch(changes: readonly TreePatchChange[], opts: TreeCallOptions): Promise<{ already: boolean }> {
+    const paths = changes.flatMap((c) => (c.from === undefined ? [c.path] : [c.path, c.from.path]));
+    const computers = this.computersFor(paths);
+    if (computers.length !== 1) throw new ContractError("invalid", `a patch changes the files of one environment, and these are on ${computers.join(" and ")}`);
+    const { holder, call } = this.#reach(paths, opts);
+    if (holder.patch === undefined) throw new ContractError("unsupported", `${computers[0]} takes its files one by one`, { computer: computers[0] });
+    return holder.patch(changes, call);
   }
 
   async list(path: string, opts: TreeCallOptions): Promise<FileStat[]> {
@@ -337,15 +350,17 @@ export class CoreTree implements Tree {
     if (!opts || typeof opts.as !== "object" || opts.as === null) throw new ContractError("invalid", "a tree call says whom it is for (`as`)");
     const computers = [...new Set(paths.map((p) => this.#computerOf(p)))];
     const levels: Level[] = [];
+    const { actor } = actorField(opts.as);
     for (const name of computers) {
       const c = this.#o.directory.get(name);
       if (c === undefined) {
         // A phone: whether it can be reached is asked of it (`phone-link.ts`), and its files go by this environment's level.
-        levels.push(this.#o.directory.get(this.#o.directory.self())?.level ?? DEFAULT_LEVEL);
+        const self = this.#o.directory.get(this.#o.directory.self());
+        levels.push(self ? targetLevel(self, actor) : DEFAULT_LEVEL);
         continue;
       }
       if (!c.online) throw new ContractError("computer_offline", `${c.name} is offline`, { computer: c.name });
-      levels.push(c.level ?? DEFAULT_LEVEL);
+      levels.push(targetLevel(c, actor) ?? DEFAULT_LEVEL);
     }
     const self = this.#o.directory.self();
     const remote = computers.some((c) => c !== self);

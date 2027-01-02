@@ -6,6 +6,8 @@ import SwiftUI
 @MainActor
 final class RowBlocks {
     static let size = 8
+    /// The same for an earlier page, whose blocks come in one after the other (`BlockSight.comes`): each is a picture's work while the person may be reading on.
+    static let early = 2
     struct Block: Identifiable, Equatable {
         /// Its first row.
         let id: String
@@ -30,7 +32,7 @@ final class RowBlocks {
     private var seen: [ChatMessage] = []
     private var blocks: [Block] = []
 
-    /// `whole`: one block (a coding session, whose rows are drawn as they always were).
+    /// `whole`: one block after the first rows, however long it grows (a coding session, whose rows are drawn as they always were); a page that comes in before it is cut all the same.
     func of(_ all: [ChatMessage], whole: Bool) -> [Block] {
         if same(all, seen) { return blocks }
         seen = all
@@ -44,11 +46,14 @@ final class RowBlocks {
         })
         var cuts: [Int] = []
         for i in messages.indices where starts.contains(messages[i].rowID) { cuts.append(i) }
-        if whole || messages.isEmpty { cuts = messages.isEmpty ? [] : [0] } else {
+        if messages.isEmpty { cuts = [] } else if whole, cuts.isEmpty {
+            // (Its first rows apart: what comes in before them changes how the first one begins, and all in its block are gone through for it.)
+            cuts = messages.count > 2 * Self.size ? [0, Self.size] : [0]
+        } else {
             // Before the first known block (earlier messages were loaded), and after the last one.
             let first = cuts.first ?? messages.count
-            cuts.insert(contentsOf: Array(stride(from: 0, to: first, by: Self.size)), at: 0)
-            while let last = cuts.last, messages.count - last > Self.size { cuts.append(last + Self.size) }
+            cuts.insert(contentsOf: Array(stride(from: 0, to: first, by: cuts.isEmpty ? Self.size : Self.early)), at: 0)
+            while !whole, let last = cuts.last, messages.count - last > Self.size { cuts.append(last + Self.size) }
         }
         starts = Set(cuts.map { messages[$0].rowID })
         var questions: [String: String] = [:]
@@ -85,6 +90,7 @@ final class RowBlocks {
         if asked.isEmpty { return (all, [:], links, ups) }
         let cards = Dictionary(all.compactMap { m in m.question.map { ($0.callId, m.id) } }, uniquingKeysWith: { _, b in b })
         var out: [ChatMessage] = [], given: [String: [QuestionAnswer]] = [:], pick: String?
+        for (id, q) in asked where q.given != nil { given[id] = q.given }
         for m in all {
             if m.role == .user, let id = m.answersQuestion, let q = asked[id] {
                 let answers = m.answers ?? [.init(question: q.text, answer: m.text)]
@@ -154,6 +160,49 @@ final class BlockSight {
     /// The ones that came back a moment ago: they keep the height they had.
     private(set) var back: Set<String> = []
     private static let loads = Duration.seconds(3)
+    /// Something goes in above what is read, and the view is moved by as much: between the two its numbers say that it shows something else. What was in sight
+    /// stays, and what is said meanwhile counts once it is over.
+    @ObservationIgnored private var kept = false
+    @ObservationIgnored private var said: Shown?
+    func keeps(_ on: Bool) {
+        kept = on
+        guard !on, let now = said else { return }
+        said = nil
+        shows(now)
+    }
+    #if DEBUG
+    /// How many blocks were taken down, and how many were drawn again.
+    @ObservationIgnored private(set) var changes = (down: 0, again: 0)
+    #endif
+
+    /// A block of an earlier page on its way in: until it is its turn nothing of it is drawn, and it takes no room.
+    @MainActor @Observable final class Turn {
+        fileprivate(set) var came = false
+        @ObservationIgnored fileprivate let rows: Int
+        init(rows: Int) { self.rows = rows }
+    }
+    @ObservationIgnored private var turns: [String: Turn] = [:]
+    /// The blocks that wait for their turn, the nearest to what is read last.
+    @ObservationIgnored private var ahead: [String] = []
+    var someWait: Bool { !ahead.isEmpty }
+    /// A page of earlier messages went in, and nothing of it is drawn yet. Its blocks come one after the other, the nearest first, each in a picture of its own: all
+    /// its rows laid out in one picture held the screen for half a second.
+    func comes(_ blocks: [RowBlocks.Block]) {
+        let there = Set(order)
+        guard !there.isEmpty else { return }
+        let new = blocks.prefix { !there.contains($0.id) && turns[$0.id] == nil }
+        for b in new { turns[b.id] = Turn(rows: b.rows.count) }
+        ahead.insert(contentsOf: new.map(\.id), at: 0)
+    }
+    /// The next block comes in.
+    func brings() {
+        guard let next = ahead.popLast(), let turn = turns[next] else { return }
+        turn.came = true
+        #if DEBUG
+        PageTimes.shared.comes(rows: turn.rows)
+        #endif
+    }
+    func waits(_ id: String) -> Bool { turns[id].map { !$0.came } ?? false }
 
     /// The blocks there are now, in order.
     func holds(_ blocks: [RowBlocks.Block]) { order = blocks.map(\.id) }
@@ -163,6 +212,7 @@ final class BlockSight {
         settle()
     }
     func shows(_ now: Shown) {
+        if kept { said = now; return }
         // Another width sets the rows anew.
         if let shown, shown.width != now.width { heights = [:] }
         shown = now
@@ -170,7 +220,11 @@ final class BlockSight {
     }
     /// The text's size changed: every height is another.
     func forget() { heights = [:]; settle() }
-    func want(_ id: String?) { wanted = id; settle() }
+    func want(_ id: String?) {
+        // All that stands between it and what is read comes with it.
+        if let id, ahead.contains(id) { while ahead.contains(id) { brings() } }
+        wanted = id; settle()
+    }
 
     /// The height of the empty space a block stands as; none: it is live.
     func space(for id: String, _ look: Look) -> CGFloat? {
@@ -210,6 +264,10 @@ final class BlockSight {
         }
         guard out != far else { return }
         let came = far.subtracting(out)
+        #if DEBUG
+        changes.down += out.subtracting(far).count
+        changes.again += came.count
+        #endif
         far = out
         if came.isEmpty { return }
         back.formUnion(came)
@@ -226,10 +284,14 @@ struct BlockPlace<Rows: View & Equatable>: View, Equatable {
     let id: String
     let look: BlockSight.Look
     let sight: BlockSight?
+    /// Who knows whether it waits for its turn to come in.
+    let line: BlockSight?
     let rows: Rows
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.look == b.look && a.sight === b.sight && a.rows == b.rows }
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.look == b.look && a.sight === b.sight && a.line === b.line && a.rows == b.rows }
     var body: some View {
-        if let space = sight?.space(for: id, look) {
+        if line?.waits(id) == true {
+            EmptyView()
+        } else if let space = sight?.space(for: id, look) {
             Color.clear.frame(height: space)
         } else {
             let least = sight?.least(for: id, look)
@@ -286,7 +348,7 @@ struct ConversationRows: View, Equatable {
     }
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.room != nil && a.room === b.room && a.model === b.model && a.speaker == b.speaker && a.seenID == b.seenID && a.lastAnswer == b.lastAnswer
+        a.room === b.room && a.model === b.model && a.speaker == b.speaker && a.seenID == b.seenID && a.lastAnswer == b.lastAnswer
             && a.open?.callId == b.open?.callId && a.now == b.now && a.day == b.day && a.places.count == b.places.count
             && a.places.allSatisfy { id, p in b.places[id].map { $0.end == p.end && $0.top == p.top } ?? false }
             && a.block.id == b.block.id && a.block.version == b.block.version
@@ -322,18 +384,29 @@ struct ConversationRows: View, Equatable {
                         TurnFailure(message: m, model: model, card: chat)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if chat { room?.measured(ChatRoom.piece(m.rowID, 0), $0) } }
                             .modifier(MakesRoom(place: places[m.rowID]?.end ?? BubblePlace(), room: chat ? room : nil))
+                    } else if let name = m.savedSecret {
+                        SavedSecretBlock(name: name)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.piece(m.rowID, 0), $0) }
                     } else if let warning = m.warning {
-                        WarningCard(words: m.text, red: warning == .modelEnded)
+                        WarningCard(words: PhoneWords.current.told(m.told, m.text, warning.code), red: warning == .modelEnded)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.piece(m.rowID, 0), $0) }
                             .modifier(MakesRoom(place: places[m.rowID]?.end ?? BubblePlace(), room: room))
-                    } else if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {
-                        AnsweredQuestionView(question: q, asker: speaker, answers: block.given[q.callId] ?? []).modifier(SeatOf(id: m.id, flight: model.flight))
-                    } else {
+                    } else if chat, let q = m.question {
+                        Group {
+                            if let open, q.callId == open.callId { answering(open) } else {
+                                AnsweredQuestionView(question: q, asker: speaker, answers: block.given[q.callId] ?? []).modifier(SeatOf(id: m.id, flight: model.flight))
+                            }
+                        }
+                        .modifier(QuestionSeat(call: q.callId, place: places[m.rowID]?.end ?? BubblePlace(), room: room))
+                    } else if let open, m.question?.callId == open.callId { answering(open) } else {
                         if let words = block.quotes[m.id] {
                             ReplyLine(words: words) { model.open(threadOf: m.id) }
                                 .disabled(m.message == nil)
                                 .modifier(ReturnToReplyLine(id: m.id, model: model))
+                                .modifier(ShowsAsItRises(chat && room?.awake == true && m.role == .bot && MessageMotion.comes(m.cameAt)))
                                 .modifier(LeavesForThread(id: m.id, flight: model.flight, line: true))
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if chat { room?.measured(ChatRoom.quote(m.rowID), $0) } }
+                                .modifier(MakesRoom(place: places[m.rowID]?.top ?? BubblePlace(), room: chat ? room : nil))
                         }
                         if m.takenBack { TakenBack(who: m.role == .user ? phoneText("You") : speaker).modifier(SeatOf(id: m.id, flight: model.flight)) } else {
                         MessageRow(message: m, botName: speaker, place: places[m.rowID]?.end ?? BubblePlace(), room: room,
@@ -355,7 +428,7 @@ struct ConversationRows: View, Equatable {
                         if KeyboardTrace.shared.enabled && m.id == model.messages.last?.id { KeyboardMarker(composer: false) }
                     }
                     #endif
-                    .padding(.top, divider ? 0 : ChatRhythm.extra(after: chat ? prev?.stands : prev?.role, before: chat ? m.stands : m.role, followsSeen: followsSeen))
+                    .padding(.top, divider ? 0 : chat ? ChatRhythm.extra(after: prev, before: m, seen: seenID) : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
                 if let place = versions[m.id] { VersionsLine(place: place) { model.opens = .version($0, at: place.at, unsent: nil) } }
                 if !chat, board != nil, m.agent != nil || m.reportSession != nil { ReportSourceLink(message: m) }
                 if !chat, m.failedTurn, let board, board.canRetry(m) {

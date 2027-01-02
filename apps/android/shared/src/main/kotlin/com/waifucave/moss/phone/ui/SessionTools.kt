@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.waifucave.moss.phone.vm.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
@@ -55,18 +56,10 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
         }
         return
     }
-    if (page == CodePage.Icon) {
-        fun set(icon: String?) = action.run {
-            model.engine.setSessionIcon(id, icon)
-            sessions.load()
-            close()
-        }
-        IconPickerSheet(row, SessionIcons.shown(row.icon, row.id), { set(it) }, { set(null) }, ::close)
-        if (action.notice != null) AlertDialog(onDismissRequest = ::close, title = { Text(phoneText("Couldn’t change the icon")) }, confirmButton = { TextButton(::close) { Text(phoneText("Done")) } })
-        return
-    }
     if (page == CodePage.Simulator) {
-        Dialog(::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val column = LocalPanelColumn.current
+        if (column != null) Beside(column) { SimulatorPanel(model.engine, row, ::close) }
+        else Dialog(::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             SimulatorPanel(model.engine, row, ::close)
         }
         return
@@ -87,7 +80,8 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
         }
         return
     }
-    BottomSheet(phoneText(page.title), "tools-" + page.name, ::close) {
+    val panel = page in setOf(CodePage.Terminal, CodePage.Browser, CodePage.Connectors)
+    val drawn: @Composable ColumnScope.() -> Unit = {
         action.Status()
         when (page) {
             CodePage.Usage, CodePage.Projects, CodePage.MoveProject, CodePage.Memory, CodePage.Routines ->
@@ -116,7 +110,12 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
             }
             CodePage.Label -> {
                 var label by remember { mutableStateOf(model.turnInfo.label.orEmpty()) }
+                // Those that are in use already, to be used again.
+                var used by remember { mutableStateOf(emptyList<String>()) }
+                LaunchedEffect(id) { used = workReply { usedLabels(model.engine.codeDirectory().details.values.mapNotNull { it.turn?.label }) }.orEmpty() }
                 CodeField(phoneText("Label"), label, "session-label") { label = it }
+                val offered = used.filter { it != label.trim() }
+                if (offered.isNotEmpty()) SheetSection(phoneText("Labels")) { offered.forEach { name -> SheetRow(name, null, false, "label-use", enabled = !action.busy) { label = name } } }
                 TextButton(enabled = label.trim().length <= 40 && !action.busy, onClick = {
                     val value = label.trim().ifEmpty { null }
                     action.run { sessions.organize(id, SessionEdit.Label(value)); model.turnInfo = model.turnInfo.copy(label = value); close() }
@@ -124,6 +123,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
             }
             CodePage.Tools -> {
                 var query by remember { mutableStateOf("") }
+                if (!row.chat && "pluginPanels" in code.controls.collectAsState().value.features) LaunchedEffect(id) { workReply { model.engine.host(PanelCalls.list(id)) }?.let(model.panels::know) }
                 CodeField(phoneText("Find an action"), query, "action-search") { query = it }
                 SheetGroup {
                     val pages = listOfNotNull(CodePage.Overview.takeUnless { row.chat }, CodePage.Tasks.takeUnless { row.chat }, CodePage.Files, CodePage.Browser,
@@ -132,7 +132,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                         CodePage.Branch.takeUnless { row.chat }, CodePage.Rewind.takeUnless { row.chat },
                         CodePage.Folders.takeIf { FoldersModel.can(row) && box?.folders != null },
                         CodePage.Move.takeIf { MoveModel.can(row) }, CodePage.Context,
-                        CodePage.Style.takeIf { !box?.styles.isNullOrEmpty() }, CodePage.Turns, CodePage.Transcript, CodePage.Label, CodePage.Icon, CodePage.Export,
+                        CodePage.Style.takeIf { !box?.styles.isNullOrEmpty() }, CodePage.Turns, CodePage.Transcript, CodePage.Label, CodePage.Export,
                         CodePage.Projects, CodePage.MoveProject.takeUnless { row.chat || row.isProjectLead || row.parent != null },
                         CodePage.Usage, CodePage.Memory, CodePage.Routines,
                         CodePage.Options, CodePage.Connectors, CodePage.Plugins, CodePage.Help)
@@ -140,6 +140,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                         SheetRow(phoneText(to.title), null, false, "tool-" + to.name) { show(to) }
                     }
                     if (!row.chat && phoneText("Changes").contains(query, true)) SheetRow(phoneText("Changes"), null, false, "tool-changes") { close(); model.opens = BoxPanel.Changes }
+                    model.panels.added.filter { it.title.contains(query, true) }.forEach { added -> SheetRow(added.title, phoneText("From plugins"), false, "tool-plugin-" + added.id) { close(); model.pluginPanel = added } }
                     if (phoneText("Permissions").contains(query, true)) SheetRow(phoneText("Permissions"), null, false, "tool-level") { close(); model.opens = BoxPanel.Permissions }
                 }
                 box?.many?.let { group ->
@@ -158,7 +159,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                         CodeNote(item.name + if (item.on) phoneText(" · On") else phoneText(" · Off"))
                         SessionPageLinks(item, id, model.engine)
                         if (item.signIn && "plugins" in features) TextButton(enabled = !action.busy, onClick = {
-                            action.run(phoneText("Finish sign-in on {0}.", row.computer)) {
+                            action.run {
                                 code.connectorSignIn(id, item.id)
                                 action.notice = phoneText("Finish sign-in on {0}.", row.computer)
                             }
@@ -170,8 +171,8 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                 var query by remember { mutableStateOf("") }
                 CodeField(phoneText("Find command"), query, "command-search") { query = it }
                 SheetGroup {
-                    model.commands.filter { it.name.contains(query.trimStart('/'), true) || it.about.contains(query, true) }.forEach { command ->
-                        SheetRow("/" + command.name, command.off ?: command.about, false, "insert-command", enabled = command.off == null) {
+                    model.commands.filter { it.name.contains(query.trimStart('/'), true) || phoneText(it.about).contains(query, true) }.forEach { command ->
+                        SheetRow("/" + command.name, phoneText(command.off ?: command.about), false, "insert-command", enabled = command.off == null) {
                             model.draft = "/" + command.name + " " + model.draft
                             close()
                         }
@@ -198,7 +199,17 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
             else -> Unit
         }
     }
+    val column = LocalPanelColumn.current?.takeIf { panel }
+    if (column != null) Beside(column) {
+        Column(Modifier.fillMaxSize().testTag("tools-" + page.name)) {
+            PanelHead(PanelTab.Own(page), ::close)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp), content = drawn)
+        }
+    } else BottomSheet(phoneText(page.title), "tools-" + page.name, ::close, under = { if (panel) PanelTabs(PanelTab.Own(page), Modifier.padding(horizontal = 16.dp)) }, content = drawn)
 }
+
+/** The labels in use, each once, in their order. */
+internal fun usedLabels(all: List<String>): List<String> = all.filter { it.isNotBlank() }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
 
 @Composable
 private fun ContextPanel(model: ConversationModel, id: String, action: SheetOperation) {

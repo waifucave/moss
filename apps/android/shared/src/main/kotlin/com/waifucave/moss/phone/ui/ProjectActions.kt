@@ -22,11 +22,14 @@ internal fun ProjectStartScreen(model: NewSessionModel, sessions: SessionsListMo
     var refresh by remember { mutableIntStateOf(0) }
     var waiting by remember { mutableStateOf(true) }
     val id = created
+    val kept = LocalKeptForms.current
+    fun forget() { kept?.set("new-project/name", null) }
     BackHandler(enabled = model.starting) {}
     if (id == null) {
-        NewProjectScreen(model, onStarted = { created = it }, onCancel = { if (!model.starting) close(null) })
+        NewProjectScreen(model, onStarted = { created = it }, onCancel = { if (!model.starting) { forget(); close(null) } })
         return
     }
+    LaunchedEffect(id) { forget() }
     LaunchedEffect(id, refresh) {
         waiting = true
         sessions.load()
@@ -82,7 +85,7 @@ internal fun ProjectFields(model: NewSessionModel) {
                     }
                 }
             }
-            Text(model.leadHint, style = MossType.footnote, color = c.secondary)
+            Text(phoneText(model.leadHint), style = MossType.footnote, color = c.secondary)
         }
     }
 }
@@ -92,9 +95,10 @@ internal fun FinishProjectDialog(row: SessionRow, sessions: SessionsListModel, c
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var reason by remember { mutableStateOf<String?>(null) }
     if (failed) {
         AlertDialog(onDismissRequest = close, title = { Text(phoneText("Couldn’t finish the project")) },
-            text = { Text(phoneText("Stop the main agent or wait until it is done, and check that its environment is on.")) },
+            text = { Text(reason ?: phoneText("Stop the main agent or wait until it is done, and check that its environment is on.")) },
             confirmButton = { TextButton(onClick = close) { Text("OK") } })
         return
     }
@@ -108,7 +112,7 @@ internal fun FinishProjectDialog(row: SessionRow, sessions: SessionsListModel, c
                         sessions.finishProject(row.id)
                         close()
                     } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { failed = true }
+                    catch (e: Exception) { reason = (e as? com.waifucave.moss.phone.model.EnvironmentRefused)?.words; failed = true }
                     finally { busy = false }
                 }
             }) { Text(phoneText("Finish and keep sessions")) }

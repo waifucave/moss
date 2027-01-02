@@ -250,6 +250,7 @@ export class PeerRoots {
         if (live !== null && !live.some((x) => same(x, r.path))) {
           const now = this.#read();
           if (now !== null) { now.roots = now.roots.filter((x) => !same(x.path, r.path)); this.#write(now); }
+          this.#o.log?.(`[peer-folder] the grant another environment's commands had on ${r.path} was gone already at this start`);
           continue;
         }
         await this.forget(r.path);

@@ -194,7 +194,7 @@ async function main(): Promise<void> {
   if (platformPackage !== undefined) {
     log(`using the installed platform package: ${platformPackage.binPath} (version ${platformPackage.version}) — winterSource will be platform-package`);
   } else if (existsSync(DIST_WINTER)) {
-    log(`WARNING: no @yanlinglabs/winter-agent-sdk-darwin-arm64 platform package installed — falling back to the already-built ${DIST_WINTER} (winterSource=checkout-build, the weaker row-16 path)`);
+    log(`WARNING: no winter-agent-sdk-darwin-arm64 platform package installed — falling back to the already-built ${DIST_WINTER} (winterSource=checkout-build, the weaker row-16 path)`);
     stageOpts = { ...stageOpts, winterPath: DIST_WINTER, winterSource: "checkout-build" };
   } else {
     log(`WARNING: no platform package installed and no ${DIST_WINTER} found — stageRuntimes will call buildWinter() (a real SDK-checkout build, winterSource=checkout-build)`);

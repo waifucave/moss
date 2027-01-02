@@ -29,10 +29,13 @@ export async function revision(path: string): Promise<string> {
   return s ? [s.dev, s.ino, s.ctimeNs, s.mtimeNs, s.size].join("/") : "absent";
 }
 
-export async function replaceUnchanged(path: string, was: string, rename: () => Promise<void>): Promise<void> {
+/** `rename` may have to wait for a file that is open elsewhere: before each further try it asks `still`, which refuses a file that was written meanwhile. */
+export async function replaceUnchanged(path: string, was: string, rename: (still: () => Promise<void>) => Promise<void>): Promise<void> {
   const end = writing(path, true);
+  // Without the time its other properties changed: a scanner or a tag does that.
+  const content = (r: string) => r.split("/").filter((_, i) => i !== 2).join("/");
   try {
     if (await revision(path) !== was) throw conflict();
-    await rename();
+    await rename(async () => { if (content(await revision(path)) !== content(was)) throw conflict(); });
   } finally { end(); }
 }

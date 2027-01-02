@@ -114,9 +114,20 @@ final class CodeLayoutPictures: XCTestCase {
         let sound = app.buttons["Sound"], clipboard = app.buttons["Clipboard"], more = app.buttons["More"]
         try ready(sound)
         XCTAssertEqual(sound.value as? String, "Off", "off at every opening")
+        func says(_ words: String) {
+            let it = NSPredicate { _, _ in sound.value as? String == words }
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: it, evaluatedWith: nil)], timeout: 15), .completed, "\(words), not \(String(describing: sound.value))")
+        }
         sound.tap()
-        let on = NSPredicate { _, _ in sound.value as? String == "On" }
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: on, evaluatedWith: nil)], timeout: 15), .completed)
+        try capture("screen-watch-sound-menu", when: item("No sound"))
+        for name in ["All sound", "Only the app in front", "Browser", "Music"] { XCTAssertTrue(item(name).exists, name) }
+        item("All sound").tap()
+        says("On")
+        sound.tap()
+        try ready(item("Music"))
+        item("Music").tap()
+        says("Music")
+        try capture("screen-watch-sound-app", when: sound)
         app.buttons["Display"].tap()
         try ready(item("Display 2"))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
@@ -166,22 +177,28 @@ final class CodeLayoutPictures: XCTestCase {
         try focus()
         try capture("layout-open", when: app.buttons["composer-permission"])
         app.buttons["session-more"].tap()
-        try capture("layout-session-menu", when: item("Copy session ID"))
+        try capture("layout-session-menu", when: item("Organize"))
+        item("Organize").tap()
+        try ready(item("Copy session ID"))
     }
 
     /// A chat's menu: no changes to a project in it.
     func testChat() throws {
         try launch("session", session: "chat1", scenario: "chats")
         app.buttons["session-more"].tap()
-        try capture("chats-menu", when: item("Copy session ID"))
+        try capture("chats-menu", when: item("Organize"))
         XCTAssertTrue(item("Files").exists)
         XCTAssertFalse(item("Changes").exists)
+        item("Organize").tap()
+        try ready(item("Copy session ID"))
     }
 
     /// A chat goes to another environment, and one whose environment is off goes on with a copy.
     func testMove() throws {
         try launch("session", session: "chat1b", scenario: "chatVersions")
         app.buttons["session-more"].tap()
+        try ready(item("Organize"))
+        item("Organize").tap()
         try ready(item("Move"))
         item("Move").tap()
         try capture("chats-move", when: identified("move-to-Laptop"))
@@ -199,6 +216,8 @@ final class CodeLayoutPictures: XCTestCase {
         try launch("session", session: "c2", scenario: "branches")
         try capture("branch-answer", when: app.buttons["branch-answer"])
         app.buttons["session-more"].tap()
+        try ready(app.buttons["Organize"].firstMatch)
+        app.buttons["Organize"].firstMatch.tap()
         try capture("branch-menu", when: item("Branch off"))
         item("Branch off").tap()
         try capture("branch-where", when: app.buttons["branch-worktree"])
@@ -214,6 +233,8 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("branch-held", when: app.buttons["Go on from here in a new session"].firstMatch)
         try launch("session", session: "c4", scenario: "branches")
         app.buttons["session-more"].tap()
+        try ready(app.buttons["Organize"].firstMatch)
+        app.buttons["Organize"].firstMatch.tap()
         try ready(item("Branch off"))
         item("Branch off").tap()
         try capture("branch-refused", when: app.descendants(matching: .any)["branch-refused"].firstMatch)
@@ -223,6 +244,8 @@ final class CodeLayoutPictures: XCTestCase {
     func testSideAsk() throws {
         try launch("session", session: "c2", scenario: "branches")
         app.buttons["session-more"].tap()
+        try ready(app.buttons["More"].firstMatch)
+        app.buttons["More"].firstMatch.tap()
         try capture("side-ask-menu", when: item("Side chats"))
         item("Side chats").tap()
         try capture("side-ask-first", when: identified("side-ask-field"))
@@ -240,6 +263,8 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("side-ask-begun", when: identified("side-chats-back"))
         try launch("session", session: "c1", scenario: "sideChats")
         app.buttons["session-more"].tap()
+        try ready(app.buttons["More"].firstMatch)
+        app.buttons["More"].firstMatch.tap()
         try ready(item("Side chats"))
         item("Side chats").tap()
         try capture("side-ask-list", when: identified("side-ask-field"))
@@ -249,10 +274,13 @@ final class CodeLayoutPictures: XCTestCase {
     func testNest() throws {
         try launch("session", session: "c3", scenario: "nested")
         app.buttons["session-more"].tap()
-        try capture("nest-menu", when: item("Move to top level"))
+        try capture("nest-menu", when: item("Organize"))
         // Every entry stands in the menu whole, over the message box.
-        for name in ["New session", "Folders", "Options"] { XCTAssertTrue(app.buttons[name].firstMatch.isHittable, name) }
+        for name in ["New session", "Folders", "Options", "More"] { XCTAssertTrue(app.buttons[name].firstMatch.isHittable, name) }
         XCTAssertLessThanOrEqual(app.buttons["Options"].firstMatch.frame.maxY, identified("chrome-composer").frame.minY)
+        XCTAssertLessThanOrEqual(app.buttons["More"].firstMatch.frame.maxY, identified("chrome-composer").frame.minY)
+        item("Organize").tap()
+        try capture("nest-organize", when: item("Move to top level"))
         item("Nest under").tap()
         try capture("nest-under", when: identified("nest-under-c1"))
         XCTAssertTrue(identified("nest-under-c2").isSelected)
@@ -265,6 +293,48 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("nest-put", when: identified("list-row"))
     }
 
+    /// The menu with every entry there is, the way back and forward too: all of it stands over the message box, and so does what its rows open.
+    func testFullMenu() throws { try fullMenu([]) }
+    func testFullMenuDark() throws { try fullMenu(["-dark"]) }
+    private func fullMenu(_ look: [String]) throws {
+        app.launchArguments = ["-screen", "session", "-scenario", "branches", "-open", "c1", "-everyPlace", "-stillMotion"] + look
+        app.launch()
+        try ready(identified("session-title"))
+        identified("sidebar-open").tap()
+        let other = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'list-row' AND label BEGINSWITH 'Move the settings page'")).firstMatch
+        try ready(other)
+        other.tap()
+        // A page opened and left stays the way forward.
+        app.buttons["session-more"].tap()
+        try ready(app.buttons["Files"].firstMatch)
+        app.buttons["Files"].firstMatch.tap()
+        try ready(app.buttons["Done"].firstMatch)
+        app.buttons["Done"].firstMatch.tap()
+        func stands(_ names: [String]) {
+            let menu = identified("session-menu"), foot = identified("chrome-composer").frame.minY
+            for name in names {
+                let entry = menu.buttons[name].firstMatch
+                XCTAssertTrue(entry.exists && entry.isHittable, name)
+                XCTAssertLessThanOrEqual(entry.frame.maxY, foot, name)
+            }
+            XCTAssertEqual(Set(menu.buttons.allElementsBoundByIndex.map(\.label)), Set(names))
+            // A green run keeps nothing but its log: the picture is in it.
+            AuditRunner.printScreen("code-menu-\(names[0])-\(look.isEmpty ? "light" : "dark")", header: nil)
+        }
+        XCTAssertTrue(app.buttons["session-more"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+        app.buttons["session-more"].tap()
+        try capture("full-menu", when: item("Organize"))
+        stands(["New session", "Back", "Forward", "Pin", "Rename", "Organize", "Archive", "Delete", "Changes", "Files", "Folders", "Options", "More"])
+        item("Organize").tap()
+        try capture("full-menu-organize", when: item("Nest under"))
+        stands(["Organize", "Move", "Move to project", "Branch off", "Nest under", "Copy session ID", "Copy branch", "Export session"])
+        identified("session-menu-back").tap()
+        try ready(identified("session-menu").buttons["More"].firstMatch)
+        identified("session-menu").buttons["More"].firstMatch.tap()
+        try capture("full-menu-more", when: item("Session controls"))
+        stands(["More", "Side chats", "Session tabs", "Screen", "Overview", "Go to message", "Voice conversation", "Device preview", "Background tasks", "Panels", "Terminal", "Browser", "Session controls"])
+    }
+
     /// With the largest letters the menu's entries don't all fit: it scrolls to the last one.
     func testMenuLargest() throws {
         app.launchArguments = ["-screen", "session", "-scenario", "nested", "-open", "c3", "-stillMotion",
@@ -273,6 +343,8 @@ final class CodeLayoutPictures: XCTestCase {
         try ready(app.buttons["session-more"])
         app.buttons["session-more"].tap()
         try capture("nest-menu-largest", when: app.buttons["Pin"].firstMatch)
+        app.buttons["Organize"].firstMatch.tap()
+        try ready(app.buttons["Nest under"].firstMatch)
         app.buttons["Nest under"].firstMatch.tap()
         try capture("nest-under-largest", when: identified("nest-under-c1"))
         app.buttons["Done"].firstMatch.tap()
@@ -341,8 +413,15 @@ final class CodeLayoutPictures: XCTestCase {
     }
 
     /// The Usage page: the plans running now, the last known one, the one never read; then all time by bot, with what a bot did by itself.
+    /// (A row for each language and one for the largest letters: together they took four and a half minutes at best, and on a slow Mac more than the
+    /// eight a test may go on for.)
     func testUsage() throws {
         try usagePictures { name, element in try self.capture(name, when: element) }
+    }
+    func testUsageJapanese() throws {
+        try usagePictures(japanese: true) { name, element in try self.capture(name, when: element) }
+    }
+    func testUsageLargest() throws {
         try launch("sessions", scenario: "work")
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
@@ -394,10 +473,12 @@ final class CodeLayoutPictures: XCTestCase {
         let folder = app.textFields["code-routine-folder"].firstMatch, path = "/Users/me/Projects/moss/apps/ios/Packages/MossPhoneKit"
         try ready(app.textFields["code-routine-name"].firstMatch)
         for _ in 0..<5 where !(folder.exists && folder.isHittable) { app.swipeUp(velocity: .slow) }
-        folder.tap()
-        folder.typeText(path)
+        // The last used folder stands in it already.
+        folder.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        let had = (folder.value as? String) ?? ""
+        folder.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: had.count) + path)
         XCTAssertEqual(folder.value as? String, path)
-        app.textFields["code-routine-agent"].firstMatch.tap()
+        folder.typeText("\n")
         XCTAssertEqual(folder.value as? String, path)
         try capture("routine-folder", when: folder)
     }
@@ -425,12 +506,21 @@ final class CodeLayoutPictures: XCTestCase {
     private func listMenu(_ name: String, _ path: [String], last: String) throws {
         try launch("sessions", scenario: "threeHosts")
         app.buttons["sessions-more"].tap()
-        for step in path {
-            try ready(app.buttons[step].firstMatch)
-            Thread.sleep(forTimeInterval: 0.8)
-            app.buttons[step].firstMatch.tap()
+        for step in path { try pressStill(app.buttons[step].firstMatch) }
+        // A button alone is asked for: a look through everything on the page, with two menus over it, took longer than a busy Mac gives it.
+        try capture("list-menu-" + name, when: app.buttons[last].firstMatch)
+    }
+    /// Presses an entry once its menu has come to rest: where it stands is read until it stays the same.
+    private func pressStill(_ entry: XCUIElement) throws {
+        try ready(entry)
+        var at = entry.frame
+        for _ in 0..<20 {
+            Thread.sleep(forTimeInterval: 0.4)
+            let now = entry.frame
+            if now == at, !now.isEmpty { break }
+            at = now
         }
-        try capture("list-menu-" + name, when: item(last))
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.midY)).tap()
     }
 
     func testListMenuLargest() throws {
@@ -498,37 +588,35 @@ extension XCTestCase {
         XCTAssertTrue(app.navigationBars[japanese ? "使用状況" : "Usage"].firstMatch.waitForExistence(timeout: 10))
     }
 
-    /// In English and Japanese: as it opens, then all time by bot.
-    @MainActor func usagePictures(dark: Bool = false, shot: (String, XCUIElement) throws -> Void) throws {
+    /// As it opens, then all time by bot.
+    @MainActor func usagePictures(japanese: Bool = false, dark: Bool = false, shot: (String, XCUIElement) throws -> Void) throws {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
-        for japanese in dark ? [false] : [false, true] {
-            app.launchArguments = ["-screen", "sessions", "-scenario", "work", "-stillMotion", "-moss.phone.language", japanese ? "ja" : "en"] + (dark ? ["-dark"] : [])
-            app.launch()
-            try openUsage(app, japanese: japanese)
-            let after = japanese ? "-ja" : ""
-            try shot("usage" + after, app.descendants(matching: .any).matching(identifier: "usage-plan-unread-antigravity").firstMatch)
-            func choose(_ row: String, _ name: String) {
-                let field = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
-                // Up the list only as far as it takes: a pull at its top would close the sheet.
-                for _ in 0..<6 where !(field.exists && field.isHittable) { app.swipeDown(velocity: .slow) }
-                field.tap()
-                let choice = app.buttons[name].firstMatch
-                XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 10), name)
-                choice.tap()
-            }
-            // An earlier day tapped.
-            let chart = app.descendants(matching: .any).matching(identifier: "usage-chart").firstMatch, sum = app.descendants(matching: .any).matching(identifier: "usage-sum").firstMatch
-            for _ in 0..<4 where !(sum.exists && sum.isHittable) { app.swipeUp(velocity: .slow) }
-            let day = app.descendants(matching: .any).matching(identifier: "usage-day-chosen").firstMatch, latest = day.label
-            chart.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.5)).tap()
-            XCTAssertNotEqual(day.label, latest)
-            try shot("usage-chart" + after, sum)
-            choose(japanese ? "表示" : "Show", japanese ? "トークン" : "Tokens")
-            choose(japanese ? "グループ化" : "Group by", japanese ? "ボット" : "Bot")
-            choose(japanese ? "期間" : "Period", japanese ? "全期間" : "All time")
-            let own = app.descendants(matching: .any).matching(identifier: "usage-own").firstMatch
-            for _ in 0..<4 where !(own.exists && own.isHittable) { app.swipeUp() }
-            try shot("usage-bots" + after, own)
+        app.launchArguments = ["-screen", "sessions", "-scenario", "work", "-stillMotion", "-moss.phone.language", japanese ? "ja" : "en"] + (dark ? ["-dark"] : [])
+        app.launch()
+        try openUsage(app, japanese: japanese)
+        let after = japanese ? "-ja" : ""
+        try shot("usage" + after, app.descendants(matching: .any).matching(identifier: "usage-plan-unread-antigravity").firstMatch)
+        func choose(_ row: String, _ name: String) {
+            let field = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+            // Up the list only as far as it takes: a pull at its top would close the sheet.
+            for _ in 0..<6 where !(field.exists && field.isHittable) { app.swipeDown(velocity: .slow) }
+            field.tap()
+            let choice = app.buttons[name].firstMatch
+            XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 10), name)
+            choice.tap()
         }
+        // An earlier day tapped.
+        let chart = app.descendants(matching: .any).matching(identifier: "usage-chart").firstMatch, sum = app.descendants(matching: .any).matching(identifier: "usage-sum").firstMatch
+        for _ in 0..<4 where !(sum.exists && sum.isHittable) { app.swipeUp(velocity: .slow) }
+        let day = app.descendants(matching: .any).matching(identifier: "usage-day-chosen").firstMatch, latest = day.label
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.5)).tap()
+        XCTAssertNotEqual(day.label, latest)
+        try shot("usage-chart" + after, sum)
+        choose(japanese ? "表示" : "Show", japanese ? "トークン" : "Tokens")
+        choose(japanese ? "グループ化" : "Group by", japanese ? "ボット" : "Bot")
+        choose(japanese ? "期間" : "Period", japanese ? "全期間" : "All time")
+        let own = app.descendants(matching: .any).matching(identifier: "usage-own").firstMatch
+        for _ in 0..<4 where !(own.exists && own.isHittable) { app.swipeUp() }
+        try shot("usage-bots" + after, own)
     }
 }

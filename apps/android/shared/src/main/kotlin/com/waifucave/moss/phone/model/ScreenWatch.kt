@@ -161,6 +161,8 @@ interface ScreenWatching {
     /** The next Opus packet of what the computer plays, waiting while the sound is off; `null` once the watch has ended or was stopped. */
     suspend fun nextSound(): ByteArray?
     fun setSound(on: Boolean)
+    /** Hears one app there, or with `null` whichever is in front, in place of what was heard. Only where it said that it can (`soundFrom`). */
+    fun hear(app: String?)
     /** This phone puts what is copied there on the person's clipboard: the computer sends it from now on, after his own press. */
     fun takeCopies()
     /** Something the person pastes: on the computer's clipboard before what is sent after it. Throws [ScreenRefused] with the words that say why not. */
@@ -169,8 +171,8 @@ interface ScreenWatching {
     fun mark(id: Long)
     /** This phone's figures, for the computers' logs. */
     fun report(numbers: ScreenNumbers)
-    /** Takes the screen over from a bot, through this watch: the bot stops there until it is given back. Throws [ScreenRefused] with the words that say why not. */
-    suspend fun takeFrom(bot: String)
+    /** Takes the screen over from a bot or a coding session, through this watch: it stops there until it is given back. Throws [ScreenRefused] with the words that say why not. */
+    suspend fun takeFrom(worker: ScreenWorker)
     /** Stops watching: what was queued is written, then the computer is told; [nextPiece] returns `null`. */
     fun stop()
 }
@@ -178,9 +180,32 @@ interface ScreenWatching {
 /**
  * What a bot does on an environment's screen now (`screen.bot`). [whole]: the whole screen, or the part of it the bot looked at; else one app's window. [doing]
  * is in its own words. [number] is the newest picture's, [picture] that JPEG where it is a new one, [pointer] the bot's own pointer in it, as parts of its width
- * and height. [taken]: one of the person's devices has the screen, and the bot waits.
+ * and height. [taken]: one of the person's devices has the screen, and the bot waits. [work]: the same as the environments tell of it for the card (`screen.work`), where
+ * it was asked so: it says which device has it.
  */
-class BotScreenNow(val whole: Boolean = false, val app: String? = null, val doing: String? = null, val number: Long? = null, val picture: ByteArray? = null, val pointer: Pt? = null, val taken: Boolean = false)
+class BotScreenNow(val whole: Boolean = false, val app: String? = null, val doing: String? = null, val number: Long? = null, val picture: ByteArray? = null, val pointer: Pt? = null, val taken: Boolean = false, val work: ScreenWork? = null)
+
+/** Whose work on a computer it is. */
+sealed interface ScreenWorker {
+    val id: String
+    data class OfBot(override val id: String) : ScreenWorker
+    data class OfSession(override val id: String) : ScreenWorker
+}
+
+/**
+ * A computer in use (`screen.works`, `screen_work_changed`): what a bot or a coding session does there now. [computer]: the environment, by its name. [doing]: in the
+ * words the agent gave its step. [picture]: the newest one's number, none while there is no picture. [pointer]: the agent's own in it, as parts of its width and
+ * height. [tab]: the browser's, on that environment. [taken]: one of the person's devices has it, and the agent waits.
+ */
+data class ScreenWork(val worker: ScreenWorker, val computer: String, val on: On = On.screen, val app: String? = null, val doing: String? = null, val picture: Long? = null,
+    val pointer: Pt? = null, val tab: String? = null, val taken: Taken? = null) {
+    enum class On { app, screen, browser }
+    /** This phone has it, or another device, by its name where that is known. */
+    data class Taken(val mine: Boolean = false, val by: String? = null)
+}
+/** The newest picture of one, a JPEG, with its number. */
+class ScreenPicture(val number: Long, val jpeg: ByteArray)
+class ScreenWorkNow(val now: ScreenWork, val picture: ScreenPicture?)
 
 // Touches
 

@@ -93,6 +93,25 @@ test("the library still opens familiar rows and remembers a newer row and its ex
   expect(saved).toMatchObject({ extra: true, sessions: { later: before.sessions.later, s0: { extra: 2, read: { extra: 3 } } } });
 });
 
+test("what was found in a session's log stays while the session can't be read, and goes once it is gone", async () => {
+  const t = set(["s0", "s1"]);
+  writeFileSync(t.log("s0"), t.shows("/Users/me/plan.md", 1_000));
+  writeFileSync(t.log("s1"), t.shows("/Users/me/tree.png", 2_000));
+  let unread = true;
+  const read: string[] = [], l = t.library({ host: { list: () => t.views, movedOf: () => undefined, runsElsewhere: () => false, unsure: (id: string) => unread && !t.views.some((v) => v.id === id) } });
+  expect((await settled(l)).map((f) => f.name)).toEqual(["tree.png", "plan.md"]);
+  const gone = t.views.splice(0, 1);
+  await settled(l);
+  const keeps = async () => { const end = Date.now() + 2_000; do { await Bun.sleep(20); read.splice(0, read.length, ...Object.keys((await Bun.file(join(t.home, "library.json")).json()).sessions)); } while (Date.now() < end && read.includes("s0") !== unread); return read.includes("s0"); };
+  expect(await keeps()).toBe(true);
+  t.views.unshift(...gone);
+  expect((await settled(l)).map((f) => f.name)).toEqual(["tree.png", "plan.md"]);
+  t.views.splice(0, 1);
+  unread = false;
+  await settled(l);
+  expect(await keeps()).toBe(false);
+});
+
 test("a file's kind is its name's", () => {
   expect(["a.html", "a.MD", "a.whiteboard", "a.xlsx", "a.datapage", "a.pptx", "a.png", "a.mov", "a.mp3", "a.zip", "README", ".env"].map(libraryKind)).toEqual(["page", "document", "document", "sheet", "sheet", "slides", "picture", "video", "sound", "file", "file", "file"]);
 });
@@ -286,4 +305,28 @@ test("a bot's conversation, a routine's run and an agent it started are in it as
   expect((await settled(l, { by: "bots" })).map((f) => f.name)).not.toContain("second.md");
   (t.views.find((v) => v.id === "t_run") as { updatedAt: number }).updatedAt = 2;
   expect((await settled(l, { by: "bots" })).map((f) => f.name)).toContain("second.md");
+});
+
+test("a file is found whichever way its name is spelled: a Mac's own, wide letters, an accent left out, a phrase in quotes", async () => {
+  const t = set(["s0"]);
+  writeFileSync(t.log("s0"), t.shows("/w/がくふ.pdf".normalize("NFD"), 1) + t.shows("/w/会議２０２６.txt", 2) + t.shows("/w/Café menu.md", 3) + t.shows("/w/menu of the café.md", 4));
+  const l = t.library(), names = async (query: string) => (await settled(l, { query })).map((i) => i.name.normalize("NFC"));
+  expect(await names("がくふ")).toEqual(["がくふ.pdf"]);
+  expect(await names("かくふ")).toEqual([]);
+  expect(await names("2026")).toEqual(["会議２０２６.txt"]);
+  expect(await names("cafe menu")).toEqual(["menu of the café.md", "Café menu.md"]);
+  expect(await names('"cafe menu"')).toEqual(["Café menu.md"]);
+});
+
+test("by name, the next page goes on where the last one ended also when that file was deleted in between", async () => {
+  const t = set(["s0"]), out = outdirPath(t.home, "s0");
+  mkdirSync(out, { recursive: true });
+  for (const n of ["a", "b", "c", "d", "e"]) writeFileSync(join(out, `${n}.txt`), n);
+  const l = t.library();
+  await settled(l);
+  const first = await l.list({ sort: "name", limit: 2 });
+  expect(first.items.map((i) => i.name)).toEqual(["a.txt", "b.txt"]);
+  rmSync(join(out, "b.txt"));
+  await settled(l);
+  expect((await l.list({ sort: "name", limit: 2, cursor: first.cursor! })).items.map((i) => i.name)).toEqual(["c.txt", "d.txt"]);
 });

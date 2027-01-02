@@ -18,6 +18,7 @@
 // * Replays (updates between a `load` or `resume` request and its response) are dropped, never shown again (S5 edit 8).
 // * When a cancel leaves tool calls open, the session closes them itself; refused calls are recorded as refused
 //   whatever the agent reports (S5 edit 5).
+import type { TurnUsageEvent } from "../usage/counter";
 import type { BackendMark, FileEdit, Os, SessionContextFill } from "@waifucave/moss-protocol";
 import type { AgentPermissionOption } from "./approval-broker";
 import type { Unsubscribe } from "./common";
@@ -162,6 +163,13 @@ export interface AgentDetection {
   reason?: string;
 }
 
+/** A program macOS asks about at its first start. `open` starts it for the person and waits for their answer: whether it ran. `waiting`:
+ *  called once it has said nothing for a moment, so the question is likely up. */
+export interface UnopenedProgram {
+  program: string;
+  open(signal?: AbortSignal, waiting?: () => void): Promise<boolean>;
+}
+
 /** The bridge MCP server handed to the agent at `session/new` (§9.3, S5 edit 4): its token is the only secret
  *  handed over, only in this entry's `env`. */
 export interface BridgeServer {
@@ -238,6 +246,8 @@ export type AgentEvent =
   | { type: "usage"; inputTokens: number; outputTokens: number }
   /** The tokens the running turn's model has written so far; shown while it runs, never kept. */
   | { type: "written"; tokens: number }
+  /** What the turn used and cost, by model: for the usage counter, never said to the person. */
+  | { type: "cost"; rows: TurnUsageEvent[] }
   /** The call `id` started a subagent of the agent's own (its `subagents` quirk); said again when its name or model
    *  becomes known. Its end is the call's end. */
   | { type: "subagent"; away?: true; id: string; name: string; model?: string }
@@ -284,6 +294,8 @@ export interface AgentSession {
   configOptions?(): readonly { id: string; category?: string; currentValue?: string; values: readonly string[] }[];
   /** The model a new session came up on before MOSS set any: the agent's own default. Absent: not known (a session taken up again). */
   ownModel?(): string | undefined;
+  /** Whether an effort can be set on the model in use. Absent: it doesn't say. */
+  takesEffort?(): boolean;
   /** The agent's own names for those options and their values, where it gives them. */
   optionLabels?(): ReadonlyMap<string, { name?: string; values: ReadonlyMap<string, string> }>;
   /** The person's pick of one of those options (not the model, the effort or the approval level's mode, which have their
@@ -333,7 +345,11 @@ export interface AgentBackend {
   manyAgents?(model: string | undefined): { atOnce: number; helpers?: true } | undefined;
   /** The model a session with none of its own runs on now. */
   defaultModel?(): string;
-  detect(): Promise<AgentDetection>;
+  /** `background`: nobody asked for this look (a list, a page). A program macOS still has to ask the person about isn't started for it then, nor one
+   *  that ran out of time again and again: it counts as there, its version unknown. */
+  detect(o?: { background?: boolean }): Promise<AgentDetection>;
+  /** The person's programs its start runs that macOS still has to ask them about (`platform/first-open.ts`). None: nothing to wait for. */
+  unopened?(): Promise<UnopenedProgram[]>;
   /** A discovery process gets neither a session bridge nor a prompt. */
   listExternal?(spec: Pick<AgentStartSpec, "sessionId" | "root" | "fence"> & {
     admitted: { path: string; version?: string; sha256?: string };

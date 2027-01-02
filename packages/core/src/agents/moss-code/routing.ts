@@ -10,6 +10,7 @@
 //
 // Only a session recorded as `attached` gets any of it: a coding session in by-folder mode is what it was, with no routing
 // and none of these tools. Never anything that waits on a disk, a link or a process on the engine's main thread.
+import { toolPreview } from "../../tool-preview";
 import type { HookCallbackMatcher } from "@waifucave/clover-agent-sdk";
 import type { Level, ReplyFile } from "@waifucave/moss-protocol";
 import type { ReplyFilesDeps } from "../../sessions/reply-files";
@@ -28,7 +29,7 @@ import { TreeRouter, shellModeOf } from "../../tree/route";
 import type { AgentPauseGate } from "../manager";
 
 /** The tools whose calls go through the tree. */
-const TREE_CALLS: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Monitor", "Read", "Write", "Edit", "Glob", "Grep"]);
+const TREE_CALLS: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Monitor", "Read", "Write", "Edit", "Glob", "Grep", "NotebookEdit", "apply_patch"]);
 /** The longest answer a hook-answered call gives (the runtime's own bound for a tool's answer). */
 const ANSWER_MAX = 100_000;
 const HOOK_TIMEOUT_S = 86_400;
@@ -219,7 +220,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
         const out = await door.runOnOther({ name, input: c.tool_input, callId: id }, r, {}, signal, false);
         if (out.kind === "answered") {
           done.add(id);
-          const content = out.text.length > ANSWER_MAX ? `${out.text.slice(0, ANSWER_MAX - 40)}\n… (cut at ${ANSWER_MAX} characters)` : out.text;
+          const content = toolPreview(out.text, ANSWER_MAX);
           return { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content, isError: out.isError } } };
         }
         return deny(out.kind === "denied" ? out.reason : "this call no longer names another environment's path; run it again");

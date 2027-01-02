@@ -315,7 +315,7 @@ fn card() {
         _ => "right",
     };
     let mut at = (-1, -1);
-    for step in 0u32.. {
+    for step in (0..=u32::MAX).cycle() {
         while let Ok(Some(event)) = conn.poll_for_event() {
             match event {
                 Event::ButtonPress(e) if e.detail == 4 || e.detail == 5 => println!("[screen] linux came=wheel {}", if e.detail == 4 { "up" } else { "down" }),

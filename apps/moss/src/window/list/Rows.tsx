@@ -5,7 +5,6 @@ import { windowText } from "../window-text";
 // under them; over the line a bot is pinned or let go. While one is held nothing else changes places, and Escape puts it back.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { edgeScroll, landing, room, type Slot } from "./reorder";
-import { bridge } from "../bridge";
 import { BotItem } from "./BotItem";
 import { barColour } from "./RailFace";
 import type { BotRow } from "../../shared/view";
@@ -22,6 +21,7 @@ const SETTLE_MS = 180;
 const still = (): boolean => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 
 export function Rows(props: {
+  onPlace: (id: string, to: { pinned: boolean; index: number }) => void;
   bots: BotRow[]; selected: string | undefined; waiting: ReadonlySet<string>;
   /** Others are still being read. */ more?: boolean;
   /** The card beside a face, when it is open: its id, and whose it is. */ tip?: { id: string; bot: string };
@@ -89,7 +89,7 @@ export function Rows(props: {
       if (!moved) { setKept(undefined); return; }
       rest.splice(at, 0, { id: h.id, pinned: to.pinned });
       setKept(rest);
-      bridge().placeBot(h.id, to);
+      props.onPlace(h.id, to);
     }, still() ? 0 : SETTLE_MS);
   };
 
@@ -147,7 +147,7 @@ export function Rows(props: {
       : index + by >= (isPinned ? pinned : shown.length - pinned) || index + by < 0 ? undefined : { pinned: isPinned, index: index + by };
     if (to === undefined) return;
     stepped.current = id;
-    bridge().placeBot(id, to);
+    props.onPlace(id, to);
   };
   const onKey = (e: KeyboardEvent<HTMLUListElement>): void => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;

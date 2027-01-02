@@ -1,6 +1,16 @@
 {
   "description": "Google Gemini API's models, through its own adapter, and a voice and a listener for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
   "contributes": {
+    "moss.image.providers": [
+      {
+        "id": "google",
+        "name": "Google",
+        "ready": "imageReady",
+        "models": "imageModels",
+        "quote": "imageQuote",
+        "draw": "imageDraw"
+      }
+    ],
     "moss.voice.providers": [
       {
         "id": "google",
@@ -10,6 +20,7 @@
         "price": "About $0.19 an hour",
         "about": "It costs about $0.19 an hour on your own Google account, and what you say goes to Google.",
         "speak": "speak",
+        "voices": "voices",
         "ownVoice": true,
         "models": [
           {

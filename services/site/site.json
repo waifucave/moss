@@ -1,14 +1,29 @@
 {
-  "$comment": "The site's switches. release.state: 'unreleased' shows 'not released yet' and the repository; 'released' shows a download per system and architecture, named by scripts/release/artifacts.ts for release.version. homebrew and winget: true once the owner has published the cask to waifucave/homebrew-moss and the manifests to winget (docs/release-by-hand.md).",
+  "$comment": "The site's switches. release.state: 'unreleased' shows 'not released yet' and the repository; 'released' shows a download per system and architecture, named by scripts/release/artifacts.ts for the version in the repository's VERSION file, with the sizes in sizes.json (scripts/release/say-released.ts). release.beta: the release is a beta, and the page says so. contact: always empty here, because this repository is public; who answers for the privacy policy comes from the file MOSS_SITE_CONTACT names (README.md), and a released site is not built without a name, an email address and the day the policy holds from. homebrew and winget: true once the owner has published the cask to waifucave/homebrew-moss and the manifests to winget (docs/release-by-hand.md).",
   "release": {
     "state": "unreleased",
-    "version": "1.111.1",
+    "beta": true,
     "homebrew": false,
     "winget": false
   },
   "repository": "https://github.com/waifucave/moss",
+  "contact": {
+    "name": "",
+    "address": "",
+    "email": "",
+    "since": ""
+  },
   "phones": {
-    "$comment": "What /.well-known/ says about the phone apps, so a phone's own Camera opens a pairing link in the right app. appleTeamId: the Apple team that signs the iPhone apps. It is the Mac apps' team (packages/core/src/bundled-identities.ts); the owner must confirm it is the team the iPhone apps will be signed with (Xcode > Settings > Accounts), and a value that isn't real is left out of the file. androidSha256: SHA-256 fingerprint(s) of the certificate that signs the Android apps people install, as 32 colon-separated hex bytes; empty until a release key exists, and then assetlinks.json is an empty list and the Camera opens the /pair/ page. Where to find it: Play Console > the app > Test and release > App integrity > App signing > 'App signing key certificate' SHA-256 (once the apps are on Google Play), plus the SHA-256 of the owner's own release key for APKs shared outside Play. A REPLACE_WITH_ value is never written to a file.",
+    "$comment": "state: 'unreleased' says the phone apps aren't out yet; 'released' shows where each is got. apple: each app's public TestFlight link, or later its App Store address. play: each app's Google Play address; the APKs are at the release (scripts/release/artifacts.ts). The rest is what /.well-known/ says about the phone apps, so a phone's own Camera opens a pairing link in the right app. appleTeamId: the Apple team that signs the iPhone apps. It is the Mac apps' team (packages/core/src/bundled-identities.ts); the owner must confirm it is the team the iPhone apps will be signed with (Xcode > Settings > Accounts), and a value that isn't real is left out of the file. androidSha256: SHA-256 fingerprint(s) of the certificate that signs the Android apps people install, as 32 colon-separated hex bytes; empty until a release key exists, and then assetlinks.json is an empty list and the Camera opens the /pair/ page. Where to find it: Play Console > the app > Test and release > App integrity > App signing > 'App signing key certificate' SHA-256 (once the apps are on Google Play), plus the SHA-256 of the owner's own release key for APKs shared outside Play. A REPLACE_WITH_ value is never written to a file.",
+    "state": "unreleased",
+    "apple": {
+      "moss": "",
+      "code": ""
+    },
+    "play": {
+      "moss": "",
+      "code": ""
+    },
     "appleTeamId": "37N77U9RSZ",
     "androidSha256": []
   }

@@ -53,6 +53,8 @@ export interface BelongState extends GroupSet {
   seen?: Record<string, Seen>;
   /** This device is out: the outs that said so, told at its door to a member that hasn't heard, and the members it had. */
   parted?: { outs: OutStatement[]; from: string[] };
+  /** The devices this one is no longer with because it was the one that went: none of them was removed. */
+  leftBehind?: string[];
 }
 
 /** `gen`: the stay it is about. `since`: from the one it was paired with. */
@@ -358,6 +360,13 @@ export const SEAL_AGAIN_MS = 60_000;
 
 const lastSeenPath = (registry: string): string => join(dirname(registry), "last-seen.json");
 
+/** The devices this one (`me`) is no longer with because it was the one that went. An older MOSS didn't note them (`leftBehind`): there they are the ones it parted
+ *  from, and once it is paired again the ones it cut with no removal of them to show, where it holds an out about itself. */
+export function leftBehindOf(s: BelongState, me: string): string[] {
+  if (s.leftBehind !== undefined || s.parted !== undefined) return s.leftBehind ?? s.parted!.from;
+  return [...s.mine, ...s.outs].some((o) => o.device === me) ? s.cut.filter((id) => !s.outs.some((o) => o.device === id)) : [];
+}
+
 export class FileDeviceRegistry implements DeviceRegistry {
   readonly #path: string;
   readonly #clock: Pick<Clock, "now">;
@@ -367,6 +376,9 @@ export class FileDeviceRegistry implements DeviceRegistry {
   #rotationItems: FileDeviceRegistryOptions["rotationItems"];
   #oldNames: (() => ReadonlyArray<{ device?: string; name: string }>) | undefined;
   #state: FileShape;
+  /** A confirmed move being sent to the service. Until it answers, keep the
+   *  live group unchanged but make every save restartable as a pending join. */
+  #moving: GroupRecord | undefined;
   /** When the record a new one replaces was made, by device. */
   readonly #removedAt = new Map<string, number>();
   readonly #seal: DeviceListSeal | undefined;
@@ -451,6 +463,24 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const reg = new FileDeviceRegistry(path, state, opts);
     await reg.#seal?.begin().catch((e: unknown) => reg.#log(`[devices] the key store didn't take that the list is sealed; asked again at the next start: ${e instanceof Error ? e.message : String(e)}`));
     return reg;
+  }
+
+  /** This computer has a new key (devices/new-key.ts): the list is written for it. Its own row goes on under the new id; what an app signed for the old one is
+   *  made anew by the app. The devices the person removed stay removed, the others were with the old key. */
+  static async withNewKey(home: string, old: string, key: DeviceKey): Promise<void> {
+    const path = join(home, "devices", "registry.json");
+    const st = readJsonFile<FileShape>(path);
+    if (st === undefined || st.self !== old) return;
+    const own = st.devices.find((d) => d.id === old);
+    if (own === undefined) throw new ContractError("conflict", "the device registry has no row of its own device");
+    const { answerKey: _a, answerKeys: _k, ...self } = own;
+    const behind = new Set(st.belong === undefined ? [] : leftBehindOf({ ...NO_GROUP, ...st.belong }, old));
+    await writeJsonFile(path, {
+      v: 1, self: key.id,
+      devices: [{ ...self, id: key.id, publicKey: key.publicKeyBase64 }, ...st.devices.filter((d) => d.id !== old && d.revokedAt !== undefined && !behind.has(d.id))],
+      pairs: (st.pairs ?? []).filter((p) => p.endedAt !== undefined), rotations: st.rotations ?? [], updates: {}, boxKeys: {}, answerKeyGone: {}, pendingRevokes: st.pendingRevokes ?? [],
+      groupsLeft: { ...st.groupsLeft, ...(st.group === undefined ? {} : { [st.group.id]: { at: Date.now(), how: "removed" as const } }) },
+    } satisfies FileShape);
   }
 
   /** Which entries count (devices/entry-seal.ts); true when it wrote the file. The group's statements are read again too, each by its signature. */
@@ -619,6 +649,30 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return this.phoneFamily(id).some((x) => this.#find(x)?.app === app);
   }
 
+  /** The key of the phone's other app here, by the signed introduction of one of the two. */
+  otherApp(id: string): string | undefined {
+    const other = this.#phoneApps(id).find((x) => x !== id);
+    return other === undefined || this.#find(other)?.revokedAt !== undefined ? undefined : other;
+  }
+
+  /** Whether `other` is the key that the phone's other app, `app`, has here now: what an introduction in its place may name. */
+  isOtherApp(id: string, other: string, app: DeviceRecord["app"]): boolean {
+    return this.otherApp(id) === other && this.#find(other)?.app === app;
+  }
+
+  /** An app of a phone that THIS engine was pairing again as it ended: both of its keys are here. `whole`: the new one's pairing was written down. A key
+   *  that came by the group is another member's exchange, which the group's statements settle. */
+  cutExchange(): { old: string; now: string; whole: boolean } | undefined {
+    const on = this.#state.devices.filter((d) => d.kind === "phone" && d.revokedAt === undefined);
+    for (const now of on) {
+      const first = now.phoneParent === undefined ? undefined : on.find((d) => d.id === now.phoneParent);
+      if (!first || now.addedBy !== "code") continue;
+      const old = on.find((d) => d.id !== now.id && d.app === now.app && on.indexOf(d) < on.indexOf(now) && (d.phoneParent === first.id || d.id === first.phoneParent));
+      if (old) return { old: old.id, now: now.id, whole: this.pairWith(now.id) !== undefined };
+    }
+    return undefined;
+  }
+
   #phoneApps(id: string): string[] {
     const d = this.#find(id);
     if (d?.kind !== "phone") return [id];
@@ -652,10 +706,12 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const record: DeviceRecord = { ...stripUndefined(device), ...computer, addedAt: this.#addedNow(device.id), addedBy: proof.via };
     if ("phoneParent" in proof) {
       const first = this.#find(proof.phoneParent);
-      if (!first || first.kind !== "phone" || first.runsCore || first.revokedAt !== undefined || first.phoneParent || !first.app ||
+      // In place of the key the other app has here, or as the phone's first other app.
+      const fits = first !== undefined && (proof.replaces === undefined ? first.phoneParent === undefined && !this.phoneHasApp(first.id, device.app) : this.isOtherApp(first.id, proof.replaces, device.app));
+      if (!first || !fits || first.kind !== "phone" || first.runsCore || first.revokedAt !== undefined || !first.app ||
           !first.answerKey || !(this.pairWith(first.id) || first.addedBy === "group") || device.kind !== "phone" || device.runsCore || !device.app ||
           first.app === device.app || !device.answerKey || first.answerKey.publicKey === device.answerKey.publicKey ||
-          first.os !== device.os || this.phoneHasApp(first.id, device.app)) throw new ContractError("refused", "this phone cannot add another app");
+          first.os !== device.os) throw new ContractError("refused", "this phone cannot add another app");
       record.phoneParent = first.id;
       record.name = first.name;
     }
@@ -1031,7 +1087,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return true;
   }
 
-  // ---- a peer's program keys (lane XC: a yes pressed in MOSS, MOSS Code or on the host's island, checked here) ----
+  // ---- a peer's program keys (lane XC: a yes pressed in MOSS, MOSS Code or on the host's own card, checked here) ----
 
   /** Takes a paired computer's program answer keys from what IT sent over its own link: `id` is the device the link
    *  authenticated (never a field of the message, so no computer passes on a third one's keys), and its link key signs
@@ -1208,8 +1264,8 @@ export class FileDeviceRegistry implements DeviceRegistry {
   }
 
   /** Ends the pairs with a device that goes on being paired: a new one takes their place in the same step. Returns those that were in use. */
-  endPairs(peer: string): PairRecord[] {
-    const live = this.#state.pairs.filter((x) => x.peer === peer && x.endedAt === undefined);
+  endPairs(peer: string, keep?: string): PairRecord[] {
+    const live = this.#state.pairs.filter((x) => x.peer === peer && x.endedAt === undefined && x.pairId !== keep);
     for (const x of live) x.endedAt = this.#clock.now();
     if (live.length > 0) void this.#save();
     return live.map((x) => ({ ...x }));
@@ -1238,6 +1294,34 @@ export class FileDeviceRegistry implements DeviceRegistry {
 
   group(): GroupRecord | undefined {
     return this.#state.group ? { ...this.#state.group, members: { ...this.#state.group.members } } : undefined;
+  }
+
+  /** Save a confirmed move before the service can retire the old membership.
+   *  The usual pendingJoin is enough to finish the same request after restart.
+   *  No active member of the new group is published ahead of the service. */
+  async prepareGroupMove(next: GroupRecord): Promise<(accepted: boolean) => Promise<void>> {
+    const from = next.pendingJoin?.from;
+    if (!from || from !== this.#state.group?.id || this.#moving) throw new ContractError("conflict", "the pairing could not be completed");
+    this.#moving = next;
+    try {
+      await this.#save();
+    } catch (error) {
+      this.#moving = undefined;
+      // Supersede the failed write in the retry queue as well.
+      await this.#save().catch(() => undefined);
+      throw error;
+    }
+    return async (accepted) => {
+      this.#moving = undefined;
+      if (this.#state.group?.id !== from) throw new ContractError("conflict", "the pairing could not be completed");
+      if (accepted) {
+        const { pendingJoin: _done, ...active } = next;
+        this.#state.groupsLeft[from] = { at: this.#clock.now(), how: "moved" };
+        this.setGroup(active);
+      } else {
+        await this.#save();
+      }
+    };
   }
 
   setGroup(group: GroupRecord): void {
@@ -1452,7 +1536,12 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const seal = this.#seal, st = this.#state;
     const unsure = this.#unsure;
     if (seal !== undefined && unsure?.asked !== false) st.seals = Object.fromEntries(st.devices.filter((d) => d.id !== st.self && d.revokedAt === undefined && unsure?.ids.has(d.id) !== true).map((d) => [d.id, seal.of(d)]));
-    const saved = this.#unread.length === 0 ? st : { ...st, seals: { ...this.#unreadSeals, ...st.seals } };
+    const move = this.#moving, from = move?.pendingJoin?.from, via = move?.pendingJoin?.via;
+    const peer = via === undefined ? undefined : this.#find(via);
+    const checkpoint = move && from && from === st.group?.id && peer && peer.revokedAt === undefined
+      ? { ...st, group: move, groupsLeft: { ...st.groupsLeft, [from]: { at: this.#clock.now(), how: "moved" as const } } }
+      : st;
+    const saved = this.#unread.length === 0 ? checkpoint : { ...checkpoint, seals: { ...this.#unreadSeals, ...st.seals } };
     return writeJsonFile(this.#path, this.#apart.length + this.#unread.length === 0 ? saved : { ...saved, devices: [...st.devices, ...this.#apart, ...this.#unread] });
   }
 

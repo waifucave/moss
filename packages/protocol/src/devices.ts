@@ -27,6 +27,7 @@ import { SignedCardAnswer } from "./approvals";
 import { NOT_A_SETTING } from "./chat-reach";
 import { LIBRARY_LINK, LIBRARY_LINK_CALLS } from "./library";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
+import { PingWhen } from "./ping";
 import { SEND_SUMMARY_MAX } from "./session-graph";
 import { CommandApprovalNote, RoutineRunView, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, SessionWork, SpokenWords, UserMessageInput } from "./sessions";
 
@@ -272,6 +273,21 @@ export const LINK_FEATURE_SAID = "session-deliver.said";
 /** The same for a session's message's `summary`: its one line on the person's screens. An older MOSS takes the message without it. */
 export const LINK_FEATURE_SUMMARY = "session-deliver.summary";
 
+/** The same for a session's message's or report's `unasked`: the turn it comes from goes back to a bot alone. An older MOSS takes the message without it. */
+export const LINK_FEATURE_UNASKED = "session-deliver.unasked";
+
+/** The same for its `outside`: that turn goes back to a message from outside that a plugin handed in, so what it sets going spends none of the person's
+ *  money. An older MOSS takes the message without it. */
+export const LINK_FEATURE_OUTSIDE = "session-deliver.outside";
+
+/** The same for a notice's `ping`: a person's or a script's `moss ping`, which waits for the running turn's end or joins it (`now`). An older MOSS takes
+ *  the notice without it, and lets it join as any other. */
+export const LINK_FEATURE_PING = "session-deliver.ping";
+
+/** The hello's feature of an environment where a background command another one started outlives a lost link (`tool.run`'s `keep`, `tool.follow`). On one that
+ *  doesn't name it, the command ends with the link. */
+export const LINK_FEATURE_KEPT_COMMANDS = "tool-run.keep";
+
 /** The hello's feature of an environment that takes a bot's routine from another (`link.routines`). One that doesn't name it is sent none: the routine runs on where it is. */
 export const LINK_FEATURE_ROUTINES = "routines-1";
 
@@ -294,8 +310,8 @@ export type HandedRoutine = z.infer<typeof HandedRoutine>;
 export const PhonePush = z.object({
   v: z.literal(1), front: z.boolean().optional(), off: z.boolean().optional(),
   registration: z.object({
-    app: PhoneApp, env: z.enum(["sandbox", "production", "fcm"]), token: z.string().min(64).max(4096),
-    publicKey: z.string().length(43), at: Timestamp, signature: z.string().length(86),
+    app: PhoneApp, env: z.enum(["sandbox", "production", "fcm"]), token: utf16(4096, 64),
+    publicKey: utf16(43, 43), at: Timestamp, signature: utf16(86, 86),
   }).optional(),
 });
 export type PhonePush = z.infer<typeof PhonePush>;
@@ -308,9 +324,12 @@ export const DEVICES_METHODS = {
     result: z.object({
       v: z.literal(1), status: z.enum(["setup", "ready", "registered", "off"]),
       account: z.string().optional(), device: DeviceId.optional(), phone: DeviceId.optional(),
-      kid: z.string().length(22).optional(), key: z.string().length(43).optional(),
+      kid: utf16(22, 22).optional(), key: utf16(43, 43).optional(),
+      /** With `front`: how many things wait for the person in this phone's app, for its icon, and what they are about (a bot's id, else a session's): a
+       *  notification about anything else is over. Without `waits` there are too many to name. */
+      badge: z.number().int().nonnegative().optional(), waits: z.array(utf16(200, 1)).max(40).optional(),
     }),
-    doc: "A paired phone reports presence, requests the signing context, registers for sealed alerts or withdraws.",
+    doc: "A paired phone reports presence and hears what waits for the person, requests the signing context, registers for sealed alerts or withdraws.",
   }),
   deviceList: defineMethod({
     name: "device.list", owner: "H", roles: ["app", "cli", "remote", "layer"], capability: "devices.read",
@@ -341,6 +360,8 @@ export const DEVICES_METHODS = {
       /** The signed statements of who belongs, as this environment holds them (core's devices/belong.ts): a phone takes an environment
        *  only on these, checked by itself, never on the list alone. */
       statements: z.object({ ins: z.array(z.unknown()).max(1024), outs: z.array(z.unknown()).max(1024), same: z.array(z.unknown()).max(1024) }),
+      /** The key that the phone's other app has here, when it has one: what the app that asks names when it introduces that app once more. */
+      otherApp: DeviceId.optional(),
     }),
     doc: "The person's environments with what a paired phone needs to link with each of them: paired with one, it belongs to all, and each takes its link and checks its answers itself (§8.1).",
   }),
@@ -390,14 +411,14 @@ export const DEVICES_METHODS = {
     name: "device.pair.join", owner: "H", roles: ["app", "cli"], userOnly: true,
     chat: { hand: "pairJoin" },
     params: z.object({ code: utf16(4096, 1) }), result: PairingView,
-    doc: "Joins by code or QR. The joining app shows the returned name and words while the host approves its card. A terminal still confirms the words.",
+    doc: "Joins by code or QR. The joining app or terminal shows the returned name and words, asks nothing, and follows the confirm made on the environment that shows the code.",
   }),
   devicePairConfirm: defineMethod({
     name: "device.pair.confirm", owner: "H", roles: ["app", "cli"], userOnly: true, change: "sensitive",
     chat: NOT_A_SETTING.answer,
     params: z.object({ pairingId: utf16(128, 1), words: z.array(utf16(32)).length(4) }),
     result: ChangeResult,
-    doc: "Confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
+    doc: "On the environment that shows the code: confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
   }),
   devicePairCancel: defineMethod({
     name: "device.pair.cancel", owner: "H", roles: ["app", "cli"], userOnly: true,
@@ -418,21 +439,22 @@ export const DEVICES_METHODS = {
   }),
   accountStatus: defineMethod({
     name: "account.status", owner: "H", roles: ["app", "cli", "remote"],
-    params: Empty, result: AccountView,
-    doc: "The waifucave account this computer is signed in with, if any (§8.1).",
+    params: z.object({ computer: ComputerName.optional() }), result: AccountView,
+    doc: "The waifucave account this computer, or another of the person's environments (`computer`), is signed in with, if any (§8.1).",
   }),
   accountSignIn: defineMethod({
-    name: "account.signIn", owner: "H", roles: ["app", "cli"], userOnly: true,
+    name: "account.signIn", owner: "H", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { hand: "accountSignIn" },
-    params: z.object({ provider: z.enum(["email", "discord", "google"]) }),
-    result: z.object({ url: z.string().url() }),
-    doc: "Starts a sign-in; the client opens the URL. Signing in is enough to add a device (§8.1).",
+    params: z.object({ provider: z.enum(["email", "discord", "google"]), computer: ComputerName.optional() }),
+    /** Asked from a phone, or for another environment, the page opens in the browser of the environment that signs in, and no address is told: it comes back there. */
+    result: z.object({ url: z.string().url().optional(), opened: z.literal(true).optional() }),
+    doc: "Starts a sign-in; the client opens the URL. For a phone the environment opens the page itself. Signing in is enough to add a device (§8.1).",
   }),
   accountSignOut: defineMethod({
-    name: "account.signOut", owner: "H", roles: ["app", "cli"], userOnly: true,
+    name: "account.signOut", owner: "H", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "account.signOut" },
-    params: Empty, result: Ok,
-    doc: "Signs this computer out of the account: it leaves the account's device list first, then its sign-in ends here.",
+    params: z.object({ computer: ComputerName.optional() }), result: Ok,
+    doc: "Signs this computer, or another of the person's environments (`computer`), out of the account: it leaves the account's device list first, then its sign-in ends here.",
   }),
   accountDelete: defineMethod({
     /** The person only (the deletion lane, item 1): from an app the engine raises its sealed card naming what goes and
@@ -441,7 +463,7 @@ export const DEVICES_METHODS = {
      *  the engine's caller check, not the typing. */
     name: "account.delete", owner: "H", roles: ["app", "cli"], userOnly: true, change: "sensitive",
     chat: { action: "account.delete" },
-    params: z.object({ confirm: z.literal(true).optional(), typed: z.string().max(16).optional() }),
+    params: z.object({ confirm: z.literal(true).optional(), typed: utf16(16).optional() }),
     result: z.union([
       z.object({ applied: z.literal(true), pending: z.array(AccountDeletionStep).max(5) }),
       z.object({ applied: z.literal(false), card: CardId }),
@@ -540,16 +562,18 @@ export const DEVICES_METHODS = {
        *  receiver takes a delivery once, and answers a repeat with the first answer. Absent from an older sender. */
       deliveryId: DeliveryId.optional(),
       input: z.discriminatedUnion("from", [
-        // `depth`: how far the exchange has gone without the person (the loop brake, sessions/exchange-depth.ts); the receiver
-        // reads one beyond its limit as the limit.
-        z.strictObject({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
-        z.strictObject({ from: z.literal("agent"), agent: utf16(128, 1), text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
+        // `unasked`: the turn it was sent from goes back to a bot alone (`LINK_FEATURE_UNASKED`).
+        // `outside`: it goes back to a message from outside (`LINK_FEATURE_OUTSIDE`).
+        // `depth`: a MOSS from before 2026-12-29 counted there how many messages had gone without the person. Taken and not read; what goes out
+        // says 0 (`inputForPeer`).
+        z.strictObject({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional(), unasked: z.literal(true).optional(), outside: z.literal(true).optional() }),
+        z.strictObject({ from: z.literal("agent"), agent: utf16(128, 1), text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional(), unasked: z.literal(true).optional(), outside: z.literal(true).optional() }),
         /** Another session's `SendMessage` (§9.5): `session` is the sending session, which the receiver's own copy of it
          *  must say runs on the sending computer; the protocol's reach rule (`reachRefusal`) judges it there. */
-        z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
+        z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional(), unasked: z.literal(true).optional(), outside: z.literal(true).optional() }),
         /** The engine's own word to a session that runs on the receiving computer (a message it sent wasn't delivered):
          *  never the person's; it starts a turn as the engine's notice does. */
-        z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000), approval: CommandApprovalNote.optional() }),
+        z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000), approval: CommandApprovalNote.optional(), ping: PingWhen.optional() }),
         /** The engine's own note, which starts no turn (the person took over the session's browser tab): never a plugin's or a
          *  hook's. An older receiver refuses it, and the session hears the notice that follows. */
         z.strictObject({ from: z.literal("note"), label: utf16(120, 1), text: utf16(1_000_000), by: z.strictObject({ kind: z.literal("core") }) }),
@@ -563,7 +587,7 @@ export const DEVICES_METHODS = {
         z.strictObject({
           from: z.literal("task-notification"), agent: utf16(128, 1), backend: utf16(128, 1),
           stopReason: z.enum(["end_turn", "refusal", "cancelled", "stopped", "stalled", "sign-in", "crashed", "error"]),
-          text: utf16(1_000_000), said: utf16(1_000_000).optional(), transcript: utf16(4096),
+          text: utf16(1_000_000), said: utf16(1_000_000).optional(), transcript: utf16(4096), unasked: z.literal(true).optional(), outside: z.literal(true).optional(),
           usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
         }),
       ]),
@@ -691,6 +715,17 @@ export const DeviceChangedEvent = coreEvent("device_changed", { device: DeviceVi
 export const DeviceRemovedEvent = coreEvent("device_removed", { id: DeviceId, revoked: z.boolean() });
 export const LeaseChangedEvent = coreEvent("lease_changed", { lease: LeaseView });
 export const LinkChangedEvent = coreEvent("link_changed", { link: LinkView });
+/** Why a pairing with an environment that was removed didn't go on: `reason` in `pairing_changed`, and what `device.pair.begin` and `join` are refused with.
+ *  Settings says each in the person's language. */
+export const PAIRING_NEW_KEY = "This environment was removed from your devices. MOSS restarts here once to give it a new key. Then pair it again.";
+export const PAIRING_REMOVED_THERE = "The other environment says that this one was removed, but this one still has devices or is signed in. Leave your devices and sign out here first, then pair it again.";
+export const PAIRING_OTHER_REMOVED = "The other environment was removed from your devices. It gets a new key by itself once it hears of that. Then show a new code there.";
+
+/** Which of the three `reason` is, for a page that says it in the person's language. */
+export function pairingRemovalOf(reason: string): "newKey" | "removedThere" | "otherRemoved" | undefined {
+  return reason.includes(PAIRING_NEW_KEY) ? "newKey" : reason.includes(PAIRING_REMOVED_THERE) ? "removedThere" : reason.includes(PAIRING_OTHER_REMOVED) ? "otherRemoved" : undefined;
+}
+
 export const PairingChangedEvent = coreEvent("pairing_changed", {
   pairingId: utf16(128, 1),
   step: z.enum(["waiting", "words", "card", "done", "failed", "expired"]),

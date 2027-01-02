@@ -20,12 +20,12 @@
 
 /* Two rows of steps in a row sit closer than two passages do. */
 .cl-conv__column .cl-conv__unit:is([data-unit="tools"], [data-unit="thinking"], [data-unit="agent-report"], [data-unit="task-notification"], [data-quiet]) + .cl-conv__unit:is([data-unit="tools"], [data-unit="thinking"], [data-unit="agent-report"], [data-unit="task-notification"], [data-quiet]),
-.cl-conv__column .cl-conv__unit[data-quiet] + .cl-conv-working {
+.cl-conv__column .cl-conv__unit[data-quiet] + .cl-conv-end > .cl-conv-working:first-child {
   margin-top: -4px;
 }
 
 /* With the compaction still last, leave 61 points from the working line's middle to the message box. */
-.cl-conv__column .cl-conv__unit[data-quiet]:has(.cl-conv-event-line--plain) + .cl-conv-working:not([data-phase="background"]) {
+.cl-conv__column .cl-conv__unit[data-quiet]:has(.cl-conv-event-line--plain) + .cl-conv-end > .cl-conv-working:first-child:not([data-phase="background"]) {
   margin-bottom: 26px;
 }
 
@@ -52,8 +52,19 @@
   margin-bottom: 26.5px;
 }
 
+/* The working line and what stands last (`conversation.end`): no box of its own, until an entry closes round the line. */
+.cl-conv-end {
+  display: contents;
+}
+
+.cl-conv-end:has([data-closes-round]) {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
 /* Right under its card, nearer (34 to its middle). */
-.cl-conv__unit[data-unit="question"]:has(.cl-conv-ask) + .cl-conv-working[data-phase="asks"] {
+.cl-conv__unit[data-unit="question"]:has(.cl-conv-ask) + .cl-conv-end > .cl-conv-working[data-phase="asks"] {
   margin-top: 6px;
 }
 
@@ -66,7 +77,7 @@
   margin-bottom: 0;
 }
 
-.cl-conv__unit[data-final] + .cl-conv-working {
+.cl-conv__unit[data-final] + .cl-conv-end > .cl-conv-working:first-child {
   margin-top: 5px;
 }
 
@@ -556,8 +567,17 @@
 .cl-conv__column .cl-conv-event-line__name {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
+}
+
+/* The measured title has its own direction, independent of the status beside it. */
+.cl-conv__column .cl-conv-event-line__name[data-overflowing] {
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+}
+
+.cl-conv__column .cl-conv-event-line__name[data-overflowing][data-rtl] {
+  mask-image: linear-gradient(to left, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
 }
 
 .cl-conv__column .cl-conv-event-line__failed {
@@ -709,7 +729,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   overflow: hidden;
   color: var(--moss-color-text);
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-conv-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
@@ -735,7 +755,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-conv-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
@@ -916,7 +936,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-conv-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
@@ -932,7 +952,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   color: var(--moss-color-text);
   font: inherit;
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-conv-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
@@ -1402,7 +1422,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   .cl-conv .cl-conv-folded__name,
   .cl-conv .cl-conv-folded__after,
   .cl-conv .cl-conv-tools[data-tool="sendmessage"] .cl-conv-tools__detail {
-    animation: cl-fade-end linear both !important;
+    animation: cl-conv-fade-end linear both !important;
     animation-timeline: scroll(self inline) !important;
   }
 
@@ -1955,7 +1975,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-conv-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
@@ -2023,7 +2043,7 @@ button.cl-conv-edits__file:hover {
   min-width: 0;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-conv-fade-end linear both;
   animation-timeline: scroll(self inline);
 }
 
@@ -2067,7 +2087,7 @@ button.cl-conv-edits__file:hover {
 @media (prefers-reduced-motion: reduce) {
   .cl-conv .cl-conv-edits__head,
   .cl-conv .cl-conv-edits__title {
-    animation: cl-fade-end linear both !important;
+    animation: cl-conv-fade-end linear both !important;
     animation-timeline: scroll(self inline) !important;
   }
 }

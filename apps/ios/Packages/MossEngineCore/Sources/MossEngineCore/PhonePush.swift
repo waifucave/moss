@@ -9,6 +9,8 @@ private actor PushStore: PhonePushBridge {
     static let shared = PushStore()
     private let signing = KeychainItems(service: "moss.phone.push.signing")
     private let items = KeychainItems(service: AlertEnvelope.service, group: AlertEnvelope.group)
+    private let languages = KeychainItems(service: AlertEnvelope.languageService, group: AlertEnvelope.group)
+    private var language: String?
     private var address: String?
     private var revision = 0
 
@@ -42,9 +44,13 @@ private actor PushStore: PhonePushBridge {
         } catch { /* No credentials or offline. Retry on the next link. */ }
     }
 
-    func presence(_ link: ConnectionLink, front: Bool, off: Bool) async {
+    func presence(_ link: ConnectionLink, host: String, front: Bool, off: Bool) async {
+        let now = await MainActor.run { PhoneLanguage.current }
+        if now != language, (try? languages.save("language", Data(now.utf8))) != nil { language = now }
         guard let link = link as? ConnectionImpl, link.state() == .up else { return }
-        try? await link.c.pushPresence(front: front, off: off)
+        guard let said = try? await link.c.pushPresence(front: front, off: off) else { return }
+        try? await UNUserNotificationCenter.current().setBadgeCount(Int(said.badge))
+        if let waits = said.waits { PhonePushDelegate.takeAway(host: host, waits: waits) }
     }
 
     private func clear(host: String, keeping: String? = nil) throws {
@@ -92,7 +98,17 @@ private actor PushStore: PhonePushBridge {
         }
     }
 
+    /// The notifications about what doesn't wait any more go: it was answered or read, here or on another device, or it was deleted.
+    nonisolated static func takeAway(host: String, waits: [String], done: @escaping @Sendable () -> Void = {}) {
+        UNUserNotificationCenter.current().getDeliveredNotifications { all in
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: AlertEnvelope.over(AlertEnvelope.shown(all), host: host, waits: waits))
+            done()
+        }
+    }
+
+    /// The app's number is cleared as it opens; the engine's answer then says what still waits.
     public static func active(_ front: Bool) {
+        if front, client != nil { UNUserNotificationCenter.current().setBadgeCount(0) }
         pulse?.cancel()
         pulse = Task {
             repeat {
@@ -115,9 +131,16 @@ private actor PushStore: PhonePushBridge {
         }
     }
 
+    /// A quiet push: something is over. The system has set the number; nothing is shown.
+    public func application(_ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any], fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) {
+        guard let (host, said) = AlertEnvelope.waits(info), let waits = said.waits else { return done(.noData) }
+        Self.takeAway(host: host, waits: waits)
+        done(.newData)
+    }
+
     nonisolated public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
         if let (host, text) = AlertEnvelope.decode(response.notification.request.content.userInfo) {
-            Task { @MainActor in AlertDestination.shared.open(host: host, bot: text.bot, session: text.session) }
+            Task { @MainActor in AlertDestination.shared.open(host: host, bot: text.bot, session: text.session, card: text.card) }
         }
         done()
     }

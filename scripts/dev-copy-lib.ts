@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DEV_COPY_ENV, DEV_COPY_MARK_ENV } from "../packages/app-release/src/dev-copy";
+import { DEV_COPY_HOST_ENV } from "../packages/core/src/dev-copy";
+import { sameProcessStart } from "../packages/core/src/platform/process-start";
 import { devDaemonHome } from "./dev-daemon-lib";
 
 /** The one condition the command runs on (the controller's ruling, 12-18): it is started by the controller, who sets this. */
@@ -152,7 +154,7 @@ export interface PsFacts {
 }
 
 /**
- * The recorded processes still running as the program the command started: the same start time and a command line that runs the
+ * The recorded processes still running as the program the command started: the same start time (in whichever region's order it was written) and a command line that runs the
  * recorded executable. Only these are signalled; a pid now held by another program (reused) or gone is left alone. Never by name.
  */
 export function pidsToStop(records: readonly PidRecord[], ps: (pid: number) => PsFacts): { stop: PidRecord[]; leave: { record: PidRecord; why: string }[] } {
@@ -161,7 +163,7 @@ export function pidsToStop(records: readonly PidRecord[], ps: (pid: number) => P
   for (const r of records) {
     const now = ps(r.pid);
     if (now.started === undefined || now.command === undefined) leave.push({ record: r, why: "no longer running" });
-    else if (now.started.trim() !== r.started.trim()) leave.push({ record: r, why: "its pid now belongs to another process (another start time)" });
+    else if (!sameProcessStart(now.started, r.started)) leave.push({ record: r, why: "its pid now belongs to another process (another start time)" });
     else if (now.command !== r.exe && !now.command.startsWith(`${r.exe} `)) leave.push({ record: r, why: "its pid now runs another program" });
     else stop.push(r);
   }
@@ -170,14 +172,34 @@ export function pidsToStop(records: readonly PidRecord[], ps: (pid: number) => P
 
 /** Variables an app or the engine of the dev copy must not inherit: each would start an engine or a host through another door, put
  *  user data or a token elsewhere, or point the Keychain at another service. */
-export const STRIPPED_ENV = ["MOSS_DAEMON_BIN", "MOSS_HOST_COMMAND", "MOSS_USER_DATA", "MOSS_APP_TOKEN", "MOSS_KEYCHAIN_SERVICE", "MOSS_TEST_KEYCHAIN", "ELECTRON_RUN_AS_NODE", DEV_COPY_GATE_ENV] as const;
+export const STRIPPED_ENV = ["MOSS_DAEMON_BIN", "MOSS_HOST_COMMAND", "MOSS_USER_DATA", "MOSS_APP_TOKEN", "MOSS_KEYCHAIN_SERVICE", "MOSS_TEST_KEYCHAIN", "ELECTRON_RUN_AS_NODE", DEV_COPY_GATE_ENV, DEV_COPY_HOST_ENV] as const;
 
-/** The engine's environment: the caller's, less `STRIPPED_ENV`, on the dev home and profile, as the dev copy (no island), with
- *  the mark it says in Settings. */
-export function devCopyEngineEnv(base: Record<string, string | undefined>, home: string, mark: string): Record<string, string | undefined> {
+/** The dev copy's background host: its helper's program, inside the signed MOSS Code Dev.app of the build tree (scripts/dev-app.ts, `host: true`). */
+export function devCopyHostExe(codeApp: string): string {
+  return join(codeApp, "Contents", "Frameworks", "MOSS Host Dev.app", "Contents", "MacOS", "MOSS Host Dev");
+}
+
+/** The dev copy's host still running, to end with it: the pid it wrote in the dev home's lock (`run/host.lock`), only while that process runs the very
+ *  helper this command made. The installed MOSS's host is another program under another home, so never one of these. */
+export function devCopyHostToStop(lock: string | undefined, exe: string, ps: (pid: number) => PsFacts): PidRecord | undefined {
+  const pid = Number((lock ?? "").trim().split(/\s+/)[0]);
+  if (!Number.isInteger(pid) || pid <= 1) return undefined;
+  const now = ps(pid);
+  if (now.started === undefined || now.command === undefined || (now.command !== exe && !now.command.startsWith(`${exe} `))) return undefined;
+  return { name: "MOSS Host Dev", pid, exe, started: now.started };
+}
+
+/** The commands that sign the apps' own add-ons with the dev identity. */
+export function devNativeSignSteps(files: readonly string[], identityHash: string): string[][] {
+  return files.map((f) => ["codesign", "--force", "--sign", identityHash, "--options", "runtime", "--timestamp=none", f]);
+}
+
+/** The engine's environment: the caller's, less `STRIPPED_ENV`, on the dev home and profile, as the dev copy, with the mark it says in
+ *  Settings and (`hostApp`) the app whose helper it starts as its background host. */
+export function devCopyEngineEnv(base: Record<string, string | undefined>, home: string, mark: string, hostApp?: string): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = { ...base };
   for (const k of STRIPPED_ENV) delete env[k];
-  return { ...env, MOSS_HOME: home, MOSS_PROFILE: "dev", [DEV_COPY_ENV]: "1", [DEV_COPY_MARK_ENV]: mark };
+  return { ...env, MOSS_HOME: home, MOSS_PROFILE: "dev", [DEV_COPY_ENV]: "1", [DEV_COPY_MARK_ENV]: mark, ...(hostApp !== undefined ? { [DEV_COPY_HOST_ENV]: hostApp } : {}) };
 }
 
 /** An app's environment: the same (its mark is the window's). No `MOSS_DAEMON_BIN`: an app that has no engine to start registers no
@@ -197,16 +219,16 @@ export function transitionNeeded(o: { macos: boolean; defaultHome: boolean; unlo
 
 /** What the dev copy leaves out, said in every run's output. */
 export const LEFT_OUT: readonly string[] = [
-  "no island in the dev copy (its cards show in the dev window)",
-  "no login item: the command never runs autostart, and the apps get no engine binary to register one with",
+  "no message pill while the installed MOSS runs (its own is there); alone the dev copy has its own",
+  "no login item: the command never runs autostart, and neither the apps nor the background host get an engine binary to register one with",
   "no update check (an unpackaged app never checks) and no engine self-update (no install record)",
   "no browser native host is registered",
-  "no global shortcut or URL handler is registered (the apps have none)",
+  "no global shortcut or URL handler is registered; the four-finger tap is its own only while the installed MOSS doesn't run",
   "the link is on with the dev home's own key, unpaired until you pair it",
 ];
 
-/** Said when the commit predates the dev copy (no packages/core/src/dev-copy.ts in it): its apps carry no mark and draw their island. */
-export const OLDER_COMMIT_LINE = "this commit predates the dev copy: its windows carry no commit mark and MOSS Code Dev draws its own island (it may sit beside the installed app's)";
+/** Said when the commit predates the dev copy (no packages/core/src/dev-copy.ts in it): its apps carry no mark and draw their own parts on the screen. */
+export const OLDER_COMMIT_LINE = "this commit predates the dev copy: its windows carry no commit mark and MOSS Code Dev draws its own message pill (it may sit beside the installed app's)";
 
 /** The first line: the identity the command signs with, by name and hash as `security find-identity` prints it. */
 export function identityLine(identity: { name: string; hash: string } | undefined): string {
@@ -222,8 +244,8 @@ export function describeDevCopyPlan(o: { args: DevCopyArgs; layout: DevCopyLayou
     `  home     ${o.layout.home} (MOSS_PROFILE=dev, Keychain service com.waifucave.moss.core.dev)`,
     `  stop     the previous dev copy, by the pids in ${o.layout.pids} that still run what it started`,
     `  build    only what changed since ${o.layout.stamps}: ${DEV_COPY_STEPS.join(", ")}; the plugins with their pinned fetches`,
-    `  sign     the engine, its sidecars, MOSS Code Dev.app and MOSS Dev.app with the dev identity`,
-    `  start    the engine (daemon run, logs in ${o.layout.logs}), then MOSS Dev and MOSS Code Dev`,
+    `  sign     the engine, its sidecars, MOSS Code Dev.app (with its background host, MOSS Host Dev.app) and MOSS Dev.app with the dev identity`,
+    `  start    the engine (daemon run, logs in ${o.layout.logs}), which starts the background host, then MOSS Dev and MOSS Code Dev; the host goes when both are quit`,
     ...LEFT_OUT.map((l) => `  ${l}`),
   ];
 }

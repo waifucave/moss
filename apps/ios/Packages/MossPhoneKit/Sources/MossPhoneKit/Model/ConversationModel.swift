@@ -28,6 +28,8 @@ public final class ConversationModel {
     var workPanel: String?
     func noAnswerToCopy() { errorText = "No answer to copy." }
     var settingsRevision = 0
+    /// The bot's record was told again: its character may be another, or gone.
+    var characterRevision = 0
     var offersWork = false
     var offersTerminal = false
     var offersStartOver = false
@@ -41,10 +43,41 @@ public final class ConversationModel {
             opens = .version(newID, at: nil, unsent: nil)
         } catch let made as StartedElsewhere { errorText = made.words }
         catch is MayHaveReached { errorText = "Check your session list before trying again. The environment didn’t answer." }
-        catch { errorText = "Couldn’t start a session in this folder." }
+        catch { errorText = (error as? EnvironmentRefused)?.words ?? "Couldn’t start a session in this folder." }
     }
     private var held: [ChatMessage] = [] {
-        didSet { if kind != .bot { projected = drawnRows } }
+        didSet { branchPlaces = nil; if kind != .bot { projected = drawnRows } }
+    }
+    /// From where a new session can go on, as long as nothing of what it hangs on changed.
+    @ObservationIgnored private var branchPlaces: (session: String, running: Bool, from: BranchesFrom, ids: Set<String>)?
+    /// What can be done with a message and hangs on the whole conversation, for its row: another only for the rows it changed for. Asked by each row
+    /// itself, every row was gone through again for each message and each page that came.
+    @MainActor @Observable final class RowMark {
+        fileprivate(set) var branches = false
+        fileprivate(set) var writesAnew = false
+    }
+    struct RowMarks: Equatable { var branches: Set<String> = [], writesAnew: Set<String> = [] }
+    @ObservationIgnored private var rowMarks: [String: RowMark] = [:]
+    @ObservationIgnored private var marked = RowMarks()
+    /// As it is now; the screen asks for it once (`marks`).
+    var rowMarksNow: RowMarks {
+        switch kind {
+        case .bot: RowMarks()
+        default: RowMarks(branches: branchingPlaces, writesAnew: anewPlaces)
+        }
+    }
+    func marks(_ now: RowMarks) {
+        let was = marked
+        marked = now
+        for id in was.branches.symmetricDifference(now.branches) { rowMarks[id]?.branches = now.branches.contains(id) }
+        for id in was.writesAnew.symmetricDifference(now.writesAnew) { rowMarks[id]?.writesAnew = now.writesAnew.contains(id) }
+    }
+    func mark(of id: String) -> RowMark {
+        if let known = rowMarks[id] { return known }
+        let new = RowMark()
+        (new.branches, new.writesAnew) = (marked.branches.contains(id), marked.writesAnew.contains(id))
+        rowMarks[id] = new
+        return new
     }
     /// The newest message but for background tasks that ended after it: what a turn that failed can be tried again from.
     var newest: ChatMessage? { messages.last { !$0.isTasks } }
@@ -87,7 +120,7 @@ public final class ConversationModel {
     @ObservationIgnored private var thinkingTask: Task<Void, Never>?
     /// The words of the bot's thinking bubble now; `nil`: there is none (it answered, or its last message only just came). A coding
     /// session has none.
-    public var stepLine: String? { kind != .bot ? nil : heardAny ? thinking.shown : "Thinking" }
+    public var stepLine: String? { kind != .bot ? nil : heardAny ? thinking.shown : phoneText("Thinking") }
     /// Nothing of a turn was heard yet since the conversation opened: a bot at work says "Thinking".
     private var heardAny = false
     /// When something last moved here (seconds, the system's uptime): the bubbles make room for it.
@@ -146,6 +179,8 @@ public final class ConversationModel {
     public private(set) var question: AskQuestion?
     public private(set) var staged: [StagedImage] = []
     public private(set) var stagedFiles: [StagedFile] = []
+    /// Those of `staged` that were picked in the keyboard's place (`PhotoPicks`).
+    let photos = PhotoPicks()
     /// The environment keeps reactions to this message and what answers it. Without that neither is offered: a reply is a message with the words it answers.
     func keepsReplies(to id: String) -> Bool { client.keepsReplies && held.last { $0.id == id }?.message != nil }
     /// The thread that is open, by its first message, and what of it isn't loaded here (the message that is being answered: `answering`; none: the thread's last).
@@ -232,7 +267,7 @@ public final class ConversationModel {
     public private(set) var changeNote: String?
     public var kind: ConversationKind { if case .bot = source { return .bot } else { return .codingSession } }
 
-    @ObservationIgnored private let client: EngineClient
+    @ObservationIgnored let client: EngineClient
     /// The connectors' pages open in this conversation (`ConnectorPageView`).
     @ObservationIgnored private(set) lazy var pages = ConnectorPages(client: client, session: sessionID)
     @ObservationIgnored private(set) var sessionID: String
@@ -251,10 +286,17 @@ public final class ConversationModel {
 
     /// What the library says of the files in this conversation.
     @ObservationIgnored public let keptFiles: KeptFiles
+    /// The bot's character for the top of its chat.
+    func character(of bot: Bot) -> BotFigureModel { BotFigureModel(bot: bot, client: client) }
+
+    /// The computer it uses now (`AroundScreen`).
+    @ObservationIgnored let computer: ComputerInUse
     public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil, hostID: String = "default", draftStore: HostDraftStore? = nil) {
         self.autoSend = autoSend
         self.source = source; self.client = client; self.makeID = makeID
         keptFiles = KeptFiles(client: client)
+        let worker: ScreenWorker = switch source { case .bot(let b): .bot(b.id); case .session(let s): .session(s.id) }
+        computer = ComputerInUse(worker: worker, client: client)
         self.hostID = hostID; self.draftStore = draftStore; works = draftStore ?? HostDraftStore()
         switch source {
         case .bot(let b): sessionID = b.mainSession
@@ -264,6 +306,7 @@ public final class ConversationModel {
         if let saved = draftStore?.draft(host: hostID, session: draftSessionID), !saved.isEmpty {
             self.draft = saved
         }
+        if kind == .bot { computer.changes = { [weak self] in self?.makesRoom() } }
     }
 
     public var title: String {
@@ -295,8 +338,10 @@ public final class ConversationModel {
     /// What a press that didn't go says under the conversation.
     public static let pressNotSent = "Your choice wasn't sent."
     /// Words, or a picture or a file without any; nothing goes while a file from another app is on its way into the box. A message written anew has none of those, and a quote alone is no answer.
-    public var canSend: Bool { !submitting && picking == 0 && coming.isEmpty && (hasWords || (anew == nil && reply == nil && (!staged.isEmpty || !stagedFiles.isEmpty))) }
-    private var picking = 0
+    public var canSend: Bool { !submitting && uploading.isEmpty && coming.isEmpty && hasSomething }
+    private var hasSomething: Bool { hasWords || (anew == nil && reply == nil && (!staged.isEmpty || !stagedFiles.isEmpty)) }
+    /// Nothing but photos on their way holds the message back: a press on Send counts, and it goes once they are in the box (`PhotoPicks`).
+    var waitsForPhotos: Bool { !submitting && !uploading.isEmpty && coming.isEmpty && anew == nil && (hasSomething || reply == nil) && uploading.allSatisfy(photos.brings) }
     // The box stays editable while the environment answers. The echo counted by 'sending' can come before or after that answer.
     private var submitting = false
     private var hasWords: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -350,8 +395,9 @@ public final class ConversationModel {
     }
 
     @ObservationIgnored private var readingEarlier = false
-    /// `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are.
-    public func loadEarlier(arriving: () -> Void = {}) async {
+    /// `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are. `arrived` right after, before anything
+    /// of it is drawn.
+    public func loadEarlier(arriving: () -> Void = {}, arrived: () -> Void = {}) async {
         guard hasEarlier, !readingEarlier else { return }
         readingEarlier = true
         defer { readingEarlier = false }
@@ -368,6 +414,7 @@ public final class ConversationModel {
                 // (The page may begin again above a page an intent read meanwhile: nothing is shown twice.)
                 let known = Set(held.map(\.id)), earlier = shown(page.messages.filter { !known.contains($0.id) })
                 held = shown(earlier + held)
+                arrived()
                 hasEarlier = page.hasMore
                 if let begins = page.low { low = begins }
                 if earlier.contains(where: { !$0.isSign }) || low == from { break }
@@ -384,6 +431,7 @@ public final class ConversationModel {
     public func prepare() async {
         guard !prepared else { return }
         prepared = true
+        Task { await computer.list() }
         await load()
         await loadComposer()
         await refreshBrowser()
@@ -396,6 +444,7 @@ public final class ConversationModel {
         listener = Task(executorPreference: OwnQueue.link) { @MainActor [weak self] in
             guard let self else { return }
             let stream = await client.events()
+            Task { await self.computer.list() }
             await self.load()
             await self.loadComposer()
             await self.refreshBrowser()
@@ -437,7 +486,7 @@ public final class ConversationModel {
                 pace.come(.replyBubble(subject: subject, text: part, first: begun.isEmpty && i == 0, answers: m.replyTo.map { ReplyLink(id: $0, thread: m.thread ?? $0, said: m.replied) }), letters: part.count, at: now)
             }
             pace.come(event, letters: rest.isEmpty ? 0 : parts.last?.count ?? 0, at: now)
-        case .statusLine(let subject, _) where subject == sessionID, .turnStep(let subject, _) where subject == sessionID,
+        case .statusLine(let subject, _) where subject == sessionID, .turnStep(let subject, _, _) where subject == sessionID,
              .toolActivity(let subject, _, _) where subject == sessionID, .delivered(let subject, _, _) where subject == sessionID,
              .corrected(let subject, _, _) where subject == sessionID, .reacted(let subject, _, _, _, _) where subject == sessionID,
              .questionChanged(let subject) where subject == sessionID, .questionResolved(let subject, _, _, _) where subject == sessionID:
@@ -502,14 +551,20 @@ public final class ConversationModel {
         case .connection(let state) where retry != nil && state != .connected:
             // Whether it still goes on isn't known then: the next one says.
             retries(nil)
+        case .screenWorkChanged(let worker, let place, let now): computer.changed(worker, computer: place, now)
         case .eventsMissed:
+            Task { await self.computer.list() }
             retries(nil)
+            characterRevision += 1
             behind = true
             toolMarks.removeAll()
             reread()
             refreshBox(asking: true)
             if kind == .bot { Task { [rereadTask] in await rereadTask?.value; await self.refreshQuestion() } }
         case .connection(.connected) where !gone:
+            // (What was told while this phone was away wasn't heard.)
+            characterRevision += 1
+            Task { await self.computer.list() }
             // Back after a failed read: read now what was missed.
             if readAgain || errorText == Self.unreachable {
                 readAgain = false
@@ -520,6 +575,8 @@ public final class ConversationModel {
             if kind == .bot { Task { await self.loadComposer() } }
         case .delivered(let subject, let id, let mark) where subject == sessionID:
             boxHeard(id, now: mark)
+            // "Seen" can come well after its message: what stands over it makes room as it does for a new one.
+            if kind == .bot, mark != .takenBack { movedAt = Self.uptime() }
             change { rows in
                 guard let i = rows.firstIndex(where: { $0.id == id }) else { return }
                 if mark != .takenBack { rows[i].delivery = mark }
@@ -541,7 +598,7 @@ public final class ConversationModel {
             turnLine = line
             if line == nil { retries(nil) }
             if line == nil { think { $0.step(nil, at: $1) }; heard = false; comingEnded = true }
-            else if !heard { heard = true; think { $0.step("Thinking", at: $1) } }
+            else if !heard { heard = true; think { $0.step(phoneText("Thinking"), at: $1) } }
             // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
             if (line != nil) != turnRunning {
                 turnRunning = line != nil
@@ -549,9 +606,9 @@ public final class ConversationModel {
                 nextHint()
                 refreshBox()
             }
-        case .turnStep(let subject, let text) where subject == sessionID:
+        case .turnStep(let subject, let text, let told) where subject == sessionID:
             heard = true
-            think { $0.step(text, at: $1) }
+            think { $0.step(text.map { PhoneWords.current.told(told, $0) }, at: $1) }
         case .replyBubble(let subject, let text, let first, let answers) where subject == sessionID:
             // Bubbles of a turn that ended without its answer (it runs again): the new turn's begin anew.
             if first, kind == .bot { held.removeAll(where: \.isCard) }
@@ -575,8 +632,9 @@ public final class ConversationModel {
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
         case .questionResolved(let subject, let callId, let state, let given) where subject == sessionID:
+            if kind == .bot { makesRoom() }
             change { rows in
-                if let i = rows.firstIndex(where: { $0.question?.callId == callId }) { rows[i].question?.state = state; rows[i].question?.given = given }
+                if let i = rows.firstIndex(where: { $0.question?.callId == callId }) { rows[i].question?.state = state; if given != nil { rows[i].question?.given = given } }
             }
         case .sessionChanged(let row) where row.id == sessionID:
             // The computer's own answer for this session: the Mac and the phone show the same values.
@@ -586,6 +644,8 @@ public final class ConversationModel {
         case .sessionRemoved(let id) where id == sessionID:
             markGone()
         case .settingsChanged: settingsRevision += 1
+        case .botRecordChanged(let id):
+            if case .bot(let b) = source, b.id == id { characterRevision += 1 }
         case .botRemoved(let id):
             if case .bot(let b) = source, b.id == id { markGone() }
         default: break
@@ -623,13 +683,15 @@ public final class ConversationModel {
 
     @ObservationIgnored private var comings = 0
     @ObservationIgnored private var comingEnded = false
+    /// Something in the chat is about to change its height: the bubbles go along as they do for a message.
+    func makesRoom() { movedAt = Self.uptime() }
     private static func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
 
     /// What the conversation shows. A bot's chat leaves out what only the bot is told; a started agent is there as its session's card.
     private func shown(_ all: [ChatMessage]) -> [ChatMessage] {
         if kind == .bot { return ChatMessage.settled(all.filter { !$0.forBot }) }
         // A coding session keeps them as lines.
-        return AgentReport.named(all.contains { $0.warning != nil } ? all.map { var m = $0; m.warning = nil; return m } : all)
+        return AgentReport.named(all.contains { $0.warning != nil } ? all.map { var m = $0; m.lineWarning = m.warning ?? m.lineWarning; m.warning = nil; return m } : all)
     }
 
     /// A message that comes while the person is here: where its first bubbles stand already, it takes their place.
@@ -724,6 +786,8 @@ public final class ConversationModel {
         case .bot(let b): page = try await client.conversation(bot: b.id, before: before, limit: 60, from: from, back: back)
         case .session(let s): page = try await client.history(session: s.id, before: before, limit: 60, from: from, back: back)
         }
+        // (Here, while what changes meanwhile is still written down for it.)
+        if before != nil { await Markdown.reads(page.messages, bubbles: kind == .bot) }
         if page.session == sessionID { for edit in pageChanges[read] ?? [] { edit(&page.messages) } }
         return page
     }
@@ -786,6 +850,18 @@ public final class ConversationModel {
         errorText = kind == .bot ? "This bot was deleted on your environment." : "This conversation was deleted on your environment."
     }
 
+    /// The side sheet can close during a send. Its live composer owns the result and all staged copies.
+    var hasSideDraft: Bool {
+        submitting || failed != nil || !draft.isEmpty || reply != nil || !staged.isEmpty || !stagedFiles.isEmpty || !uploading.isEmpty || !coming.isEmpty
+    }
+
+    /// The first question was sent directly, before this conversation had a composer.
+    func restoreQuestion(_ question: SideAsk.Pending) {
+        let message = Submission(session: sessionID, text: question.words, images: [], files: [], replyTo: nil, on: nil)
+        failed = (message, question.id, false)
+        putBack(question.words)
+    }
+
     /// Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture).
     /// `queue`: it waits for the running turn's end, also where the agent would take it now.
     @discardableResult
@@ -794,7 +870,8 @@ public final class ConversationModel {
         guard canSend, !gone else { return false }
         if let anew { return await send(body, inPlaceOf: anew) }
         var waits = queue && isRunning && box != nil
-        if reply == nil, let (command, rest) = SlashCommands.meant(body, in: commands) {
+        // An unchanged first question such as "/compact" was sent as text, even if it looks like a command.
+        if reply == nil, failed?.message.text != body, let (command, rest) = SlashCommands.meant(body, in: commands) {
             switch command.does {
             // A command of the agent's own is only ever a message of its own.
             case .agent(let own): waits = waits || (own && isRunning)
@@ -815,7 +892,9 @@ public final class ConversationModel {
         // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
         // A message sent before that question appeared is still a message when retried.
         if resend == nil, kind == .bot, let asked = question, staged.isEmpty, stagedFiles.isEmpty, reply == nil, openThread == nil {
-            guard await answerQuestion(QuestionRun.answers(to: asked, words: body), to: asked) else { return false }
+            // These words leave the field like any others.
+            sending += 1
+            guard await answerQuestion(QuestionRun.answers(to: asked, words: body), to: asked) else { sending = max(0, sending - 1); return false }
             if draft == sent { draft = "" } else if draft.hasPrefix(sent) { draft.removeFirst(sent.count) }
             return true
         }
@@ -848,7 +927,8 @@ public final class ConversationModel {
             // The words stay in the composer so nothing is lost.
             sending = max(0, sending - 1)
             failed = (message, id, waits)
-            errorText = "Your message wasn't sent. It is still here."
+            errorText = (error as? EnvironmentRefused) == .archivedSession
+                ? EnvironmentRefused.archivedSession.words : "Your message wasn't sent. It is still here."
             return false
         }
     }
@@ -873,12 +953,16 @@ public final class ConversationModel {
     }
 
     /// In a chat at rest: the person's first message after an answer, and the chat's first.
-    func canWriteAnew(_ m: ChatMessage) -> Bool {
-        guard isChat, !isSideChat, !isRunning, !gone, box != nil, staged.isEmpty, stagedFiles.isEmpty, m.role == .user, m.answersQuestion == nil,
-              seq(of: m.id) != nil, !MessageBox.words(of: m.text).isEmpty, let i = messages.firstIndex(where: { $0.id == m.id }) else { return false }
+    func canWriteAnew(_ m: ChatMessage) -> Bool { anewPlaces.contains(m.id) }
+    private var anewPlaces: Set<String> {
+        guard isChat, !isSideChat, !isRunning, !gone, box != nil, staged.isEmpty, stagedFiles.isEmpty else { return [] }
         // Where the chat goes on above what is read, nobody knows what stood before the first message here.
-        guard let before = messages[..<i].last(where: { [.user, .bot, .agent].contains($0.role) }) else { return !hasEarlier }
-        return before.role != .user
+        var out: Set<String> = [], after = !hasEarlier
+        for m in messages {
+            if m.role == .user, after, m.answersQuestion == nil, seq(of: m.id) != nil, !MessageBox.words(of: m.text).isEmpty { out.insert(m.id) }
+            if [.user, .bot, .agent].contains(m.role) { after = m.role != .user }
+        }
+        return out
     }
     /// The message of each place that has versions, as far as it is read.
     func versions(_ places: [ChatVersions.Place]) -> [String: ChatVersions.Place] {
@@ -933,7 +1017,7 @@ public final class ConversationModel {
     @ObservationIgnored private var hintsSeen: [BoxHint] = []
     /// What a command opens: the composer's sheets, or a panel of the session's.
     /// `version`: another version of this chat, at the message with this place, and words that didn't go there.
-    enum BoxPanel: Equatable { case model, permissions, changes, sideChat(String, unsent: String?), ask(about: String?), version(String, at: Int64?, unsent: String?) }
+    enum BoxPanel: Equatable { case model, permissions, changes, sideChat(String, unsent: SideAsk.Pending?), ask(about: String?), version(String, at: Int64?, unsent: String?) }
     var opens: BoxPanel?
     /// The read on its way, if any (tests wait for it).
     @ObservationIgnored private(set) var boxTask: Task<Void, Never>?
@@ -992,9 +1076,16 @@ public final class ConversationModel {
         guard opensSessions, !isSideChat, !gone, box != nil, case .session(let s) = source, s.kind == "coding" else { return nil }
         return agent?.branches
     }
+    private var branchingPlaces: Set<String> {
+        guard let from = branches else { return [] }
+        let all = held, running = isRunning
+        if let was = branchPlaces, was.session == sessionID, was.running == running, was.from == from { return was.ids }
+        let ids = Branches.places(in: all, running: running, from: from) { seq(of: $0.id) }
+        branchPlaces = (sessionID, running, from, ids)
+        return ids
+    }
     func canBranch(_ m: ChatMessage) -> Bool {
-        guard let from = branches else { return false }
-        return Branches.can(m, in: messages, running: isRunning, from: from) { seq(of: $0.id) }
+        branchingPlaces.contains(m.id)
     }
     /// A side chat can be begun beside this session, and shown from here.
     var asksBeside: Bool {
@@ -1032,14 +1123,18 @@ public final class ConversationModel {
             held.removeAll { $0.id == "\(sessionID)#\(m.seq)" }
             draft = draft.isEmpty ? words : words + "\n" + draft
             errorText = m.images + m.files > 0 ? "Its words are back in the box. Add its files again." : nil
-        } catch { errorText = "That message isn't waiting any more." }
+        } catch { errorText = Self.stillWaits(error) }
         refreshBox()
     }
     /// A waiting message goes now: into the running turn, or in its place where the agent takes none.
     public func sendNow(_ m: MessageBox.Waiting) async {
         do { try await client.act(session: sessionID, .sendNow(m.seq)); errorText = nil }
-        catch { errorText = "That message isn't waiting any more." }
+        catch { errorText = Self.stillWaits(error) }
         refreshBox()
+    }
+    /// That it isn't waiting any more is said only where the environment says so: without the link nobody knows.
+    private static func stillWaits(_ error: any Error) -> String {
+        error is MessageNotWaiting ? "That message isn't waiting any more." : (error as? EnvironmentRefused)?.words ?? "That didn't work."
     }
 
     /// One of MOSS's own commands, or a plugin's: it is no message. What is typed stays when it didn't work.
@@ -1077,7 +1172,7 @@ public final class ConversationModel {
             done()
             return true
         } catch {
-            errorText = "/\(command.name) didn't work."
+            errorText = (error as? EnvironmentRefused)?.words ?? "/\(command.name) didn't work."
             return false
         }
     }
@@ -1092,15 +1187,18 @@ public final class ConversationModel {
         if found.tab != browserTab { browserTab = found.tab }
     }
     /// The tab a conversation drives, and the environment it is asked through when that is another one.
-    static func browserTab(of source: Source, client: any EngineClient) async -> (tab: ViewableTab, on: String?)? {
+    /// `at`: the environment it is known to be on, and no other is asked. `tab`: the one that is meant, where it has several.
+    static func browserTab(of source: Source, at: String? = nil, tab: String? = nil, client: any EngineClient) async -> (tab: ViewableTab, on: String?)? {
         // What another environment runs has its pages there: they come through the one this phone is connected to.
-        let place = switch source { case .bot(let b): b.computer; case .session(let s): s.computer }
+        let its = switch source { case .bot(let b): b.computer; case .session(let s): s.computer }
+        let place = at ?? its
         var on: String?
         if let place, !place.isEmpty, let here = await client.hosts().first(where: \.isActive)?.name, here.lowercased() != place.lowercased() { on = place }
         var listed = try? await client.watchableTabs(on: on)
         // (That one's MOSS, or this one's, is older: the session's page is shown if it is here after all.)
-        if listed == nil, on != nil { on = nil; listed = try? await client.watchableTabs(on: nil) }
+        if listed == nil, on != nil, at == nil { on = nil; listed = try? await client.watchableTabs(on: nil) }
         let mine = listed?.first { t in
+            if let tab, t.id != tab { return false }
             switch (source, t.owner) {
             case (.bot(let b), .bot(let id)): return id == b.id
             case (.session(let s), .session(let id)): return id == s.id
@@ -1111,7 +1209,25 @@ public final class ConversationModel {
     }
 
     /// The watching of the conversation's tab, for the Browser screen.
-    public func watchModel() -> TabWatchModel? { browserTab.map { TabWatchModel(tab: $0, client: client, on: browserOn) } }
+    public func watchModel() -> TabWatchModel? { browserTab.map { watchModel(of: $0, on: browserOn) } }
+    func watchModel(of tab: ViewableTab, on: String?) -> TabWatchModel {
+        TabWatchModel(tab: tab, client: client, on: on) { [weak self] part in
+            guard let self else { throw SessionPanelUnavailable() }
+            return try await self.stagePointed(part)
+        }
+    }
+    /// A part of a page the person pointed at: its picture and the page's words about it, both or neither. False: the message has no room for them.
+    func stagePointed(_ part: PointedPart) async throws -> Bool {
+        if let offers, !offers.pictures || !offers.files { throw PointedNotTaken() }
+        guard picturesLeft > 0, stagedFiles.count < offers?.maxFiles ?? StagingLimits.maxFilesPerMessage else { return false }
+        let said = errorText, pictures = staged
+        await stagePicture(part.picture)
+        guard let picture = staged.first(where: { new in !pictures.contains { $0.path == new.path } }) else { errorText = said; throw SessionPanelUnavailable() }
+        let files = stagedFiles.count, words = Data(part.words.utf8)
+        await stageFile(name: part.file, size: Int64(words.count), data: words)
+        guard stagedFiles.count > files else { dropCopy(picture.path); staged.removeAll { $0.path == picture.path }; errorText = said; throw SessionPanelUnavailable() }
+        return true
+    }
 
     /// Sends a press in a reply's interface (a button's label, a form's lines) as the person's next message. The draft,
     /// the staged pictures and files and a failed send's words stay as they are; the person's bubble comes back from
@@ -1147,6 +1263,19 @@ public final class ConversationModel {
         }
     }
 
+    public static let notPutAway = "Couldn’t put that away."
+    /// The cross on the card an agent left as its turn ended. `false`: it still stands, and the line says so.
+    public func putAway(_ card: ClosingCard) async -> Bool {
+        do {
+            try await client.putAway(sessionID, card: card.id)
+            if errorText == Self.notPutAway { errorText = nil }
+            return true
+        } catch {
+            errorText = Self.notPutAway
+            return false
+        }
+    }
+
     // MARK: Composer
 
     /// What the last approval-level change said: it applies when the running turn ends, or why it could not be made. Cleared by the next.
@@ -1166,7 +1295,7 @@ public final class ConversationModel {
         } catch let e as LevelNotOffered {
             permissionNote = e.errorDescription
         } catch {
-            permissionNote = "That didn't work."
+            permissionNote = (error as? EnvironmentRefused)?.words ?? "That didn't work."
         }
     }
 
@@ -1176,7 +1305,8 @@ public final class ConversationModel {
         do {
             _ = try await client.setSessionLevel(session: sessionID, level: "plan:\(chosen.level)", confirmed: chosen.needsConfirmation)
             level = "plan:\(chosen.level)"
-        } catch { errorText = "That didn't work." }
+        } catch let e as LevelNotOffered { errorText = e.errorDescription }
+        catch { errorText = (error as? EnvironmentRefused)?.words ?? "That didn't work." }
     }
 
     private func noteChange(_ duringTurn: Bool) { changeNote = duringTurn ? "Takes effect from the next message." : nil }
@@ -1189,14 +1319,14 @@ public final class ConversationModel {
     public func setEffort(_ effort: String) async {
         let running = isRunning
         do { try await client.setModel(session: sessionID, model: nil, effort: effort); offers?.effort = effort; noteChange(running) }
-        catch { errorText = "That didn't work." }
+        catch { errorText = (error as? EnvironmentRefused)?.words ?? "That didn't work." }
     }
     public func setMode(_ mode: ComposerMode) async {
         guard !mode.selected, offers?.modes.contains(mode) == true else { return }
         do {
             try await client.setMode(session: sessionID, option: mode.option, mode: mode.id)
             offers = try await client.composerOffers(session: sessionID, kind: kind)
-        } catch { errorText = "Couldn't change the mode." }
+        } catch { errorText = (error as? EnvironmentRefused)?.words ?? "Couldn't change the mode." }
     }
     public func setModel(_ choice: ModelChoice) async {
         let running = isRunning
@@ -1205,7 +1335,7 @@ public final class ConversationModel {
             try await client.setModel(session: sessionID, model: choice.id, effort: effort)
             offers?.model = choice.id; offers?.efforts = choice.efforts; offers?.effort = effort
             noteChange(running)
-        } catch { errorText = "That didn't work." }
+        } catch { errorText = (error as? EnvironmentRefused)?.words ?? "That didn't work." }
     }
     var commandPrompt: CodeCommandForm?
     var commandResult: String?
@@ -1235,70 +1365,124 @@ public final class ConversationModel {
 
     public func run(_ command: PluginCommand) async {
         if kind == .codingSession { await runPlugin(command.id, words: nil); return }
-        do { try await client.runCommand(session: sessionID, command: command.id) } catch { errorText = "That didn't work." }
+        do { try await client.runCommand(session: sessionID, command: command.id) } catch { errorText = (error as? EnvironmentRefused)?.words ?? "That didn't work." }
     }
     /// The picker can close while Photos is still fetching the chosen picture from iCloud.
     func pickPicture(_ load: () async -> Data?) async {
-        picking += 1
-        defer { picking -= 1 }
-        guard let data = await load() else { errorText = "That picture couldn't be added."; return }
-        await stagePicture(data)
+        guard takesPicture() else { return }
+        await onItsWay(Self.pictureOnItsWay) { await stagePicture(ofLibrary: await load()) }
+    }
+    /// Nil: the library couldn't give it, such as one that is only in iCloud while the phone is offline.
+    func stagePicture(ofLibrary data: Data?) async -> String? {
+        if let data { return await stagePicture(data) }
+        errorText = "That picture couldn't be added."
+        return nil
+    }
+    /// A file picked on this phone.
+    func pickFile(at url: URL) async {
+        await onItsWay(url.lastPathComponent) { await stageFile(at: url) }
+    }
+    /// Those picked here that are still on their way to the environment: each stands in the box as a file from another app does, with a cross.
+    private(set) var uploading: [IncomingFile] = []
+    /// What `add` puts into the box, unless its cross was pressed while it went.
+    private func onItsWay(_ name: String, _ add: @MainActor () async -> String?) async {
+        let file = IncomingFile(named: name)
+        uploading.append(file)
+        await arrives(file, add)
+    }
+    @discardableResult
+    private func arrives(_ file: IncomingFile, _ add: @MainActor () async -> String?) async -> String? {
+        let path = await add()
+        let wanted = uploading.contains(file)
+        uploading.removeAll { $0 == file }
+        guard !wanted, let path else { return path }
+        dropCopy(path); stagedFiles.removeAll { $0.path == path }; staged.removeAll { $0.path == path }
+        return nil
+    }
+    private static var pictureOnItsWay: String { phoneText("Picture") }
+    /// A photo picked in the keyboard's place: on its way from the press on. `came` hears where it stands in the box; nil: it didn't come, or isn't wanted any more.
+    func bringPhoto(_ add: @escaping @MainActor (IncomingFile) async -> String?, came: @escaping @MainActor (IncomingFile, String?) -> Void) -> IncomingFile {
+        let file = IncomingFile(named: Self.pictureOnItsWay)
+        uploading.append(file)
+        Task { came(file, await arrives(file) { await add(file) }) }
+        return file
+    }
+    /// Puts these pictures in this order, in the places they have among the others.
+    func arrange(_ paths: [String]) {
+        let places = staged.indices.filter { paths.contains(staged[$0].path) }, sorted = paths.compactMap { path in staged.first { $0.path == path } }
+        guard places.count == sorted.count, places.map({ staged[$0] }) != sorted else { return }
+        for (place, image) in zip(places, sorted) { staged[place] = image }
+    }
+    /// How many more pictures the message can carry, with those on their way into it.
+    var picturesLeft: Int { max(0, StagingLimits.maxPicturesPerMessage - staged.count - uploading.count { $0.name == Self.pictureOnItsWay }) }
+    /// Whether one more goes in; said in words where none does.
+    func takesPicture() -> Bool {
+        if picturesLeft > 0 { return true }
+        errorText = phoneText("A message can carry {0} pictures.", StagingLimits.maxPicturesPerMessage)
+        return false
     }
 
     /// A picture from the camera or the library, readied as the desktop readies one (`PicturePrep`) and staged.
-    public func stagePicture(_ data: Data) async {
+    @discardableResult
+    public func stagePicture(_ data: Data) async -> String? {
         do {
-            let p = try PicturePrep.prepare(data)
-            await stage(p.data, thumbnail: p.thumbnail)
+            let p = try await PicturePrep.ready(data)
+            return await stage(p.data, thumbnail: p.thumbnail)
         } catch PicturePrep.Refusal.tooLarge {
             errorText = "That picture is too large to send."
         } catch {
             errorText = "That picture couldn't be added."
         }
+        return nil
     }
-    public func stage(_ data: Data, thumbnail: Data) async {
+    @discardableResult
+    public func stage(_ data: Data, thumbnail: Data) async -> String? {
         do {
             let image = StagedImage(path: try await client.stageImage(session: sessionID, data: data), thumbnail: thumbnail)
             keepCopy(data, named: "Picture.jpg", of: image.path)
             staged.append(image)
+            return image.path
         }
-        catch { errorText = "That picture couldn't be added." }
+        catch { errorText = "That picture couldn't be added."; return nil }
     }
     /// A picked file: refused with a plain line when it is over the limit, before any of it is read or sent.
-    public func stageFile(name: String, size: Int64, data: @autoclosure () -> Data?) async {
+    @discardableResult
+    public func stageFile(name: String, size: Int64, data: @autoclosure () -> Data?) async -> String? {
         if let limit = offers?.fileLimit, size > limit {
             errorText = "That file is too big. The limit is \(ByteCountFormatter.string(fromByteCount: limit, countStyle: .file))."
-            return
+            return nil
         }
         let most = offers?.maxFiles ?? StagingLimits.maxFilesPerMessage
-        if stagedFiles.count >= most { errorText = "A message can carry \(most) files."; return }
-        guard let d = data() else { errorText = "That file couldn't be read."; return }
+        if stagedFiles.count >= most { errorText = phoneText("A message can carry {0} files.", most); return nil }
+        guard let d = data() else { errorText = "That file couldn't be read."; return nil }
+        if d.isEmpty { errorText = "That file is empty."; return nil }
         if let limit = offers?.fileLimit, Int64(d.count) > limit {
             errorText = "That file is too big. The limit is \(ByteCountFormatter.string(fromByteCount: limit, countStyle: .file))."
-            return
+            return nil
         }
         do {
             let file = try await client.stageFile(session: sessionID, name: name, data: d)
             keepCopy(d, named: name, of: file.path)
             stagedFiles.append(file); errorText = nil
+            return file.path
         }
         catch let e as FileTooLarge { errorText = "That file is too big. The limit is \(ByteCountFormatter.string(fromByteCount: e.limit, countStyle: .file))." }
-        catch let e as TooManyFiles { errorText = "A message can carry \(e.limit) files." }
+        catch let e as TooManyFiles { errorText = phoneText("A message can carry {0} files.", e.limit) }
         catch { errorText = "That file couldn't be added." }
+        return nil
     }
     /// A file on this phone. Its size is asked first: over the limit it is refused before a byte is read.
-    func stageFile(at url: URL) async {
-        picking += 1
-        defer { picking -= 1 }
+    @discardableResult
+    func stageFile(at url: URL) async -> String? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let limit = offers?.fileLimit ?? StagingLimits.maxFileBytes
         if let known = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
-            await stageFile(name: url.lastPathComponent, size: Int64(known), data: Self.read(url, upTo: limit))
+            return await stageFile(name: url.lastPathComponent, size: Int64(known), data: Self.read(url, upTo: limit))
         } else {
             // The size isn't known: read with a running count and stop one byte past the limit, never the whole file.
             let data = Self.read(url, upTo: limit)
-            await stageFile(name: url.lastPathComponent, size: data.map { Int64($0.count) } ?? 0, data: data)
+            return await stageFile(name: url.lastPathComponent, size: data.map { Int64($0.count) } ?? 0, data: data)
         }
     }
 
@@ -1352,8 +1536,8 @@ public final class ConversationModel {
             if offers == nil { offers = try? await client.composerOffers(session: sessionID, kind: kind) }
             let before = Set(stagedFiles.map(\.path) + staged.map(\.path))
             if file.isPicture, offers?.pictures == true, let data = Self.read(file.url, upTo: StagingLimits.maxFileBytes),
-               Int64(data.count) <= StagingLimits.maxFileBytes, let ready = try? PicturePrep.prepare(data) {
-                await stage(ready.data, thumbnail: ready.thumbnail)
+               Int64(data.count) <= StagingLimits.maxFileBytes, let ready = try? await PicturePrep.ready(data) {
+                if takesPicture() { await stage(ready.data, thumbnail: ready.thumbnail) }
             } else {
                 await stageFile(at: file.url)
             }
@@ -1367,6 +1551,8 @@ public final class ConversationModel {
     /// The cross on one that is still coming.
     func stopComing(_ file: IncomingFile, doors: PhoneDoors = .shared) {
         coming.removeAll { $0 == file }
+        uploading.removeAll { $0 == file }
+        photos.stop(file)
         doors.stop(file)
     }
     /// They go to another box.
@@ -1385,8 +1571,19 @@ public final class ConversationModel {
     /// switch answers nothing): an answer only ever goes to the question it was chosen for.
     public func answerQuestion(_ answers: [String: String], to asked: AskQuestion) async -> Bool {
         guard let q = question, q.callId == asked.callId else { return replaced() }
-        do { try await client.answerQuestion(session: sessionID, question: q, answers: answers); if question?.callId == q.callId { asks(nil) }; return true }
-        catch { await failedOn(q); return false }
+        picks(QuestionAnswer.shown(asked: q.questions.map(\.text), given: answers.map { .init(question: $0.key, answer: $0.value) }, skipped: false), in: q)
+        do {
+            try await client.answerQuestion(session: sessionID, question: q, answers: answers)
+            if question?.callId == q.callId { asks(nil) }
+            errorText = nil
+            return true
+        }
+        catch { picks(nil, in: q); await failedOn(q, error); return false }
+    }
+    /// What was picked in a bot's question stands on its card from the press on: the answer comes back as a message, a moment after the question is over.
+    private func picks(_ given: [QuestionAnswer]?, in q: AskQuestion) {
+        guard kind == .bot else { return }
+        change { rows in if let i = rows.firstIndex(where: { $0.question?.callId == q.callId }) { rows[i].question?.given = given } }
     }
     /// Whether the open question can be skipped: a bot's always (it holds nobody), an agent's where its environment takes a skip.
     var canSkipQuestion: Bool { kind == .bot || question?.canSkip == true }
@@ -1396,8 +1593,12 @@ public final class ConversationModel {
     public func skipQuestion(_ asked: AskQuestion) async -> Bool {
         guard let q = question, q.callId == asked.callId else { return replaced() }
         guard canSkipQuestion else { return false }
-        do { try await client.skipQuestion(session: sessionID, question: q); if question?.callId == q.callId { asks(nil) }; return true }
-        catch { await failedOn(q); return false }
+        do {
+            try await client.skipQuestion(session: sessionID, question: q)
+            if question?.callId == q.callId { asks(nil) }
+            errorText = nil
+            return true
+        } catch { await failedOn(q, error); return false }
     }
     private func replaced() -> Bool {
         errorText = question == nil ? "That question was answered or skipped on another device."
@@ -1405,10 +1606,11 @@ public final class ConversationModel {
         return false
     }
     /// An answer or skip that didn't go: if the question was closed elsewhere meanwhile, say so rather than "still waiting".
-    private func failedOn(_ q: AskQuestion) async {
+    private func failedOn(_ q: AskQuestion, _ error: Error) async {
         await refreshQuestion()
-        errorText = question?.callId == q.callId ? "That didn't work. The question is still waiting."
-                                                 : "That question was answered or skipped on another device."
+        errorText = question?.callId == q.callId
+            ? (error as? EnvironmentRefused)?.words ?? "That didn't work. The question is still waiting."
+            : "That question was answered or skipped on another device."
     }
     /// Re-reads the open question (asked, or closed here or elsewhere). A read that fails keeps what is shown.
     public func refreshQuestion() async {
@@ -1424,6 +1626,8 @@ public final class ConversationModel {
     /// The question that waits here now, as the environment says it. What was picked on another one, or on one that is over, goes.
     private func asks(_ q: AskQuestion?) {
         questionRead += 1
+        // A bot's question stands in its chat: the bubbles make room as it comes or goes.
+        if kind == .bot, q?.callId != question?.callId { makesRoom() }
         question = q
         if works.work(host: hostID, session: draftSessionID).map({ $0.callId != q?.callId }) == true { works.setWork(nil, host: hostID, session: draftSessionID) }
     }
@@ -1448,6 +1652,6 @@ public final class ConversationModel {
     public func stop() async {
         isInterrupting = true
         defer { isInterrupting = false }
-        do { try await client.stop(session: sessionID) } catch { errorText = "That didn't work." }
+        do { try await client.stop(session: sessionID) } catch { errorText = (error as? EnvironmentRefused)?.words ?? "That didn't work." }
     }
 }

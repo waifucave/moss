@@ -9,6 +9,8 @@ struct NotificationsSheet: View {
     /// A coding agent's session, to show from its card.
     var session: (String) async -> ConversationModel? = { _ in nil }
     let onDone: () -> Void
+    /// The card that is open as the sheet comes up, by its id.
+    var opens: String?
     @State private var open: String?
     @State private var linked: LinkedConversation?
     @Environment(\.accessibilityReduceMotion) private var still
@@ -21,18 +23,19 @@ struct NotificationsSheet: View {
                     // In the order they came: a new one never moves the list under the person's finger.
                     ForEach(cards.cards) { card in
                         let whose = bot(card), id = "card-" + card.id
-                        NotificationRow(title: Sealed.visible(card.about?.question ?? card.heading), whose: whose?.name ?? phoneText("A bot"), isOpen: open == id, onPress: { press(id) },
+                        NotificationRow(title: Sealed.visible(card.about?.question ?? cardWords(card.heading)), whose: whose?.name ?? (card.bot == nil && card.session == nil ? cards.place(of: card) ?? "MOSS" : phoneText("A bot")), isOpen: open == id, onPress: { press(id) },
                                         titled: { cards.sighted(card, on: $0) }, seenKey: card.hash) {
-                            if let whose { BotFaceView(name: whose.name, face: whose.face, mood: .idle, size: 30) } else { NotificationSign(.hand) }
+                            if let whose { BotPicture(bot: whose, size: 30) } else { NotificationSign(.hand) }
                         } more: {
                             CardView(card: card, in: cards, accent: whose.flatMap { CardPalette.customPin($0.face?.color) ?? CardPalette.botAccent(name: $0.name, face: $0.face) }).underItsTitle()
                         }
                     }
+                    if let why = notices.dismissalError, !notices.notices.isEmpty { Text(verbatim: why).font(.footnote) }
                     ForEach(notices.notices.warningsFirst) { n in
                         let id = "notice-" + n.id, tint = n.warning.map(CardTint.init)
-                        NotificationRow(title: n.text, whose: "MOSS", isOpen: open == id, onPress: { press(id) }, tint: tint) { NotificationSign(n.warning == nil ? .info : .alert, tint: tint) } more: {
+                        NotificationRow(title: PhoneWords.current.told(n.told, n.text, n.warning?.code), whose: "MOSS", isOpen: open == id, onPress: { press(id) }, tint: tint) { NotificationSign(n.warning == nil ? .info : .alert, tint: tint) } more: {
                             VStack(alignment: .leading, spacing: 12) {
-                                if let said = n.said { Text(said).font(.body).foregroundStyle(tint?.ink ?? .primary).fixedSize(horizontal: false, vertical: true) }
+                                if let said = n.said { Text(verbatim: PhoneWords.current.told(n.toldSaid, said, n.warning?.code)).font(.body).foregroundStyle(tint?.ink ?? .primary).fixedSize(horizontal: false, vertical: true) }
                                 if let detail = n.detail { Text(detail).font(.subheadline).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
                                 let dismiss = Button { move { Task { await notices.dismiss(n.id) } } } label: { Text(phoneText(NoticeWords.dismiss)).frame(maxWidth: .infinity).foregroundStyle(tint?.ink ?? Theme.subtle) }
                                 if let tint { dismiss.buttonStyle(TintedButton(ink: tint.ink)) } else { dismiss.buttonStyle(.bordered).tint(Theme.subtle) }
@@ -56,7 +59,10 @@ struct NotificationsSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(action: onDone) { MossGlyph(.close, size: 22) }.accessibilityLabel("Close") } }
         }
         .modifier(ShowsLinked(linked: $linked, cards: cards, open: openSession))
-        .task { cards.start(); await notices.openedList() }
+        .task {
+            if open == nil, let opens { open = "card-" + opens }
+            cards.start(); await notices.openedList()
+        }
         .onChange(of: notices.unseen) { _, now in if now > 0 { Task { await notices.openedList() } } }
     }
 
@@ -67,6 +73,55 @@ struct NotificationsSheet: View {
     }
     private func press(_ id: String) { move { open = open == id ? nil : id } }
     private func move(_ change: () -> Void) { withAnimation(still || Motion.stillForTests ? nil : .smooth(duration: 0.3), change) }
+}
+
+/// A card that belongs to no conversation shows itself, in a line over whatever page is open: a press opens it. It goes once the card is answered, here or
+/// anywhere. Of several, the one that came first stands here, with how many there are.
+struct LooseCardLine: ViewModifier {
+    let cards: CardsModel
+    /// Its page is open already.
+    let covered: Bool
+    let bars: Bool
+    let open: (Card) -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        let loose = covered ? [] : cards.loose
+        content.modifier(OverThePage(bars: bars) {
+            if let card = loose.first {
+                Button { open(card) } label: {
+                    HStack(spacing: 12) {
+                        NotificationSign(.hand)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: Sealed.visible(card.about?.question ?? cardWords(card.heading))).font(.subheadline.weight(.medium)).foregroundStyle(.primary).fadesWhenLong(wrapLines: 2)
+                            Text(loose.count > 1 ? phoneText("Needs you ({0})", loose.count) : phoneText("Needs your answer")).font(.footnote).foregroundStyle(Theme.subtle)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        MossGlyph(.chevronRight, size: 16).foregroundStyle(Theme.subtle)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10).modifier(NotificationGround()).contentShape(.rect)
+                }
+                .buttonStyle(.plain).hoverEffect(.highlight)
+                .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 10)
+                .transition(.opacity)
+                .accessibilityIdentifier("loose-card")
+            }
+        })
+        .animation(still || Motion.stillForTests ? nil : .smooth(duration: 0.3), value: loose.first?.id)
+    }
+}
+
+/// Something that stands over a whole page, which makes room for it. A page with the system's bar on top (`bars`) is moved down, its bar too, which a
+/// safe area from outside its navigation doesn't move; one that draws its own top keeps its ground up to the screen's edge.
+struct OverThePage<Line: View>: ViewModifier {
+    let bars: Bool
+    @ViewBuilder let line: Line
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            if bars { VStack(spacing: 0) { line }.frame(maxWidth: .infinity).background { Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top) } }
+            content.safeAreaInset(edge: .top, spacing: 0) { if !bars { VStack(spacing: 0) { line } } }
+        }
+    }
 }
 
 /// One line: whose it is, what it is, and an arrow. Open, the whole of its title, and the rest under it.

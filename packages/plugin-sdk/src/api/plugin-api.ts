@@ -90,8 +90,9 @@ export type HandlerExport = Handler<any, any> | HandlerObject;
  *  Provisional for lanes D and I. */
 export interface NotifierHandler {
   notify(update: NotifierUpdate, ctx: NotifierContext): void | Promise<void>;
-  /** The user caught up: everything is seen. */
-  clear(args: undefined, ctx: NotifierContext): void | Promise<void>;
+  /** The user caught up. `args` says with whom, as the update named it: a bot, or a coding session or an agent; what the others
+   *  wait for is not seen. With none of the two, everything is. */
+  clear(args: { bot?: string; session?: string } | undefined, ctx: NotifierContext): void | Promise<void>;
 }
 
 /** A notifier's context. `desktop` is the local app's notifications on the computer the notifier runs on (lane G's
@@ -124,7 +125,8 @@ export interface PillTargetHandler {
  *  computers sends that service no content at all: waifucave push sends `{ badge: unseen }` alone. */
 export interface NotifierUpdate {
   /** One more for each update on this computer. The core coalesces: while a `notify` call runs, a newer update
-   *  replaces the one waiting, so a notifier may see gaps and always ends on the latest (lane D's review). */
+   *  replaces the waiting one about the same thing (the same bot or session and kind, the same plugin), so a notifier may
+   *  see gaps and always ends on the latest of each (lane D's review). */
   seq: number;
   kind: "message" | "card" | "question" | "routine-result" | "agent-finished" | "notification";
   /** How many updates the user hasn't seen, as the core counts them; always sent. */
@@ -155,22 +157,6 @@ export interface NotifierUpdate {
    *  bot ("Luna") speaks as one. */
   sender: { pluginId: string; name: string; bundled: boolean };
 }
-
-/** What an `island.line` entry's handler returns (`points.call` of the entry's `handler`, no args): the line it wants on the
- *  island now, or nothing (`undefined` or `null`) for none. The island draws it in its own style, so every field is only
- *  data the island checks again: `text` is plain text (no markup; control characters become spaces; cut at 80 characters
- *  with an ellipsis), `icon` one of the island's named icons (`bolt`, `check`, `clock`, `info`, `sync`, `link`; any other
- *  name draws no icon), `progress` a number from 0 to 1 (clamped; anything else draws no bar), and `bot` the id of the bot
- *  the line is about (an id that doesn't look like one is dropped). The line's id is its entry's. A handler that takes more
- *  than 1.5 seconds, or throws, shows no line that time. */
-export interface IslandLine {
-  text: string;
-  icon?: string;
-  progress?: number;
-  bot?: string;
-}
-/** An `island.line` entry's handler: called with no arguments, as the plugin. */
-export type IslandLineHandler = (args: undefined, ctx: HandlerContext) => Promise<IslandLine | null | undefined> | IslandLine | null | undefined;
 
 /** A `webhook.ingress` entry's handler (§7): an object of handlers the webhook trigger calls through `points.call`
  *  with `method`. Provisional for lanes D (the trigger) and I (the forwarder). Webhooks reach the trigger by pull:
@@ -340,6 +326,8 @@ export interface PointEntry<T = Record<string, unknown>> {
   /** Its `id`, or its index in the contributing list. */
   readonly entryId: string;
   readonly key?: string;
+  /** What its plugin's files are now: another one once any of them changed. */
+  readonly version?: string;
   readonly value: T;
 }
 
@@ -673,8 +661,15 @@ export const KEYS_PER_PLUGIN_MAX = 16;
 
 /** The plugin's own settings, from its host half or its components alike; a plugin changes only its own values. A
  *  `bot`-scoped setting has one value per bot. */
+/** What the handler of a setting's `choices` answers: what can be chosen, and `{ more: true }` where that isn't all there is, so that a value that isn't on the
+ *  list may be typed too. `{ reset: true }` offers the default with a null write. A choice that is a
+ *  model may say which (`model`, its own id, the same at every provider), its `family`, its `maker` and who serves it (`providerName`). MOSS shows the list in the order it is given. */
+export type SettingChoiceAnswer = readonly ({ value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true; family?: { id: string; name: string }; maker?: string; model?: string; providerName?: string } | { more: true } | { reset: true })[];
+
 export interface SettingsApi {
-  get<T = unknown>(key: string, opts?: { bot?: string }): Promise<T | undefined>;
+  /** `null` for the key gives every setting that has a value, by key (`get<Record<string, unknown>>(null)`), a bot's own with `{ bot }`; a
+   *  secret only as `{ set }`. One call for a part that needs several. */
+  get<T = unknown>(key: string | null, opts?: { bot?: string }): Promise<T | undefined>;
   watch(key: string | null, listener: (key: string) => void): Unsubscribe;
   set(key: string, value: unknown, opts?: { bot?: string }): Promise<void>;
 }
@@ -685,6 +680,45 @@ export interface SettingsApi {
 
 /** `conversation.read` gives the reads; `conversation.post` gives `note` and `send`, whose turn is the plugin's,
  *  never the user's. Sealed card fields never reach a plugin. */
+/** What `conversation.send` says of a message that came from outside. */
+export interface MessageFrom {
+  /** Who wrote it, in the plugin's own words (another agent's name, a chat's member), one line of at most 120 characters. */
+  sender?: string;
+  /** The message's own id, where it has one, at most 128 characters: sent twice under one id (after a crash, from two watchers), it arrives once. */
+  id?: string;
+}
+
+/** Someone a plugin's `session.contacts` handler can reach for a session. MOSS shows each as a row of `ListAgents` and `ListSessions`, marked with the plugin's
+ *  name, and gives it the address `<plugin id>:<address>`. The words are shown as the plugin's, one line each. */
+export interface Contact {
+  /** What the plugin calls it: at most 120 characters, without spaces. */
+  address: string;
+  /** At most 80 characters. */
+  name?: string;
+  /** What it is doing, in a word or two (at most 40 characters). */
+  status?: string;
+  /** What it is there for, at most 200 characters. */
+  about?: string;
+}
+
+/** The session a contact is asked for: the id its MCP tools hear as `_meta["moss/session"]`, the same after a restart. */
+export interface ContactAsker {
+  id: string;
+  kind: "bot" | "side-thread" | "agent" | "coding";
+  /** The bot whose session it is. */
+  bot?: string;
+}
+
+/** The export a `session.contacts` entry names. A plugin has one entry; MOSS asks it only for sessions that have the plugin from their own environment. */
+export interface ContactsHandler {
+  /** Whom this session can reach now, at most 100. MOSS waits 4 seconds. */
+  list(args: { session: ContactAsker }, ctx: HandlerContext): Contact[] | Promise<Contact[]>;
+  /** Takes one message of the session's for one of its addresses, which the session's approvals already allowed. `id` is this message's own. An answer comes back
+   *  with `conversation.send`. `refused`: nothing was sent, and why; `said`: one line for the sender. MOSS waits 120 seconds, and then tells the sender that it may have
+   *  arrived or not; answer once the message is on its way where you can. Calls for other sessions, and messages for this one, come meanwhile. */
+  send(args: { session: ContactAsker; address: string; text: string; summary?: string; id: string }, ctx: HandlerContext): void | { refused?: string; said?: string } | Promise<void | { refused?: string; said?: string }>;
+}
+
 export interface ConversationApi {
   list(filter?: { bot?: string; kinds?: SessionView["kind"][] }): Promise<SessionView[]>;
   get(session: string): Promise<SessionView>;
@@ -697,7 +731,10 @@ export interface ConversationApi {
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
   /** Starts no turn. A bot reads it with its next one, and its chat doesn't show it: the bot tells the person what matters. */
   note(session: string, note: { label?: string; text: string }): Promise<void>;
-  send(session: string, text: string): Promise<void>;
+  /** Hands a message to a session (a bot's or a coding one) by its id, or to a bot's conversation by the bot's id: it joins the running turn, or starts one that is
+   *  the plugin's, never the person's, and approvals stay as they are. The session is told the plugin's id and `sender`. Refused, with why, for one that doesn't have
+   *  the plugin: the person turned it off there, or its scope or `onlyBackends` leaves it out. */
+  send(session: string, text: string, about?: MessageFrom): Promise<void>;
   answer(session: string, callId: string, answers: Record<string, string>): Promise<void>;
 }
 
@@ -711,7 +748,29 @@ export interface SessionsApi {
    *  a session reads as empty. From a page alone. */
   history(session: string, page: { before?: number; limit: number; opened?: true }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
+  /** `sessions.names`, host halves only (absent in components): every session that runs on this environment now and has the plugin, a bot's too, those `conversation.send`
+   *  takes a message for. */
+  names?(): Promise<SessionName[]>;
+  /** `sessions.names`, host halves only (absent in components): each one that begins or ends from now on. Watch first, then read `names`, and none is missed. */
+  watchNames?(listener: (news: SessionNews) => void): Unsubscribe;
 }
+
+/** One session as `sessions.names` gives it: nothing of its work and nothing said in it. */
+export interface SessionName {
+  id: string;
+  kind: SessionView["kind"];
+  /** Its title, or its bot's name for a bot's conversation; absent until it has one. */
+  name?: string;
+  /** Whose it is, for a bot's conversation and its side threads (a routine's run is one): the bot's id. None for an agent a bot started. */
+  bot?: string;
+  /** `ended`: stopped, failed or archived. */
+  state: "working" | "idle" | "ended";
+  /** When it was last used, in milliseconds since 1970: when it last began or finished work. */
+  usedAt: number;
+}
+/** `began`: a new session, or one that goes on after it had ended, or has the plugin now. `ended`: it ended, was deleted, or doesn't have the plugin any more.
+ *  When another environment begins to run the bots, a bot's conversation ends here and begins there. */
+export interface SessionNews { event: "began" | "ended"; session: SessionName }
 
 /** A talk that is open: the person speaks with `session`, which runs on `environment`, and this plugin listens. */
 export interface OpenTalk { id: string; session: string; environment: string; plugin: string; since: number; until: number; phone?: true }
@@ -897,7 +956,7 @@ export interface ComputersApi {
   mossWindows(computer: string): Promise<MossWindow[]>;
 }
 
-/** `devices.read`: the user's devices, for the island's Devices tab and the like: names, kinds, links, online state
+/** `devices.read`: the user's devices: names, kinds, links, online state
  *  and which one is the main (review S16). */
 export interface DevicesApi {
   list(): Promise<DeviceView[]>;
@@ -916,11 +975,25 @@ export interface ApprovalsApi {
   watch(listener: (cards: CardMeta[]) => void): Unsubscribe;
 }
 
+export type FolderSaveOperation =
+  | { action: "inspect"; members: string[] }
+  | { action: "status" | "begin"; name: string }
+  | { action: "release"; handle: string }
+  | { action: "remove"; handle: string; member: string; journalHash: string }
+  | { action: "finish" | "preserve"; handle: string; journalHash: string };
+
 /** `files`: the folder tree (§9.1), inside the fence. Paths are tree paths (`home/<Computer>/…`). `noFollow` (lane J's
  *  `tree/nofollow.ts`, tree protocol 1.1) follows no link anywhere on the way, refusing one, and reads only a plain file
  *  reached without one: for a viewer of files a runner may have left a link among. A computer on an older build can't
  *  honour it, so the call is refused (`unsupported`) rather than sent. */
 export interface FilesApi {
+  /** Host only. Hold a picked writable folder for a journaled save. The engine
+   * owns .<name>-save.lock. A removal must be named, with its old SHA-256,
+   * for removal in .<name>-save.json. Finish drops that exact journal. Preserve moves it aside only while all changed members still have their old hashes.
+   * Older engines have no such call. Use writeBegin with the returned save
+   * handle and expectedHash (previous SHA-256 or null for a new file) for
+   * atomic replacements and release the lock in a finally. */
+  folderSave?(folder: string, operation: FolderSaveOperation): Promise<{ handle?: string; busy?: boolean; linked?: string }>;
   stat(path: string, opts?: { noFollow?: boolean }): Promise<FileStat | null>;
   /** The file as text: UTF-8 with no NUL byte, or the call fails `invalid` with reason `not_text` (never a string with
    *  bytes it couldn't decode turned into U+FFFD). The same rule for a tree path and a picked file (`grant:`). A part
@@ -935,7 +1008,7 @@ export interface FilesApi {
    *  `writeEnd` with `commit: true` puts the temp in the file's place in one rename (a reader sees the old file or the
    *  whole new one); `commit: false` removes it. A handle with no piece for ten minutes is ended and its temp removed.
    *  The old file's executable bit is kept unless `executable` says. Optional in the type so a stand-in needn't carry them. */
-  writeBegin?(path: string, opts?: { createDirs?: boolean; executable?: boolean }): Promise<{ handle: string }>;
+  writeBegin?(path: string, opts?: { createDirs?: boolean; executable?: boolean; saveHandle?: string; expectedHash?: string | null }): Promise<{ handle: string }>;
   writePiece?(handle: string, data: Uint8Array, offset: number): Promise<{ written: number }>;
   writeEnd?(handle: string, opts: { commit: boolean }): Promise<void>;
   list(path: string): Promise<FileStat[]>;
@@ -1134,7 +1207,7 @@ export interface UsageApi {
   rows(query: { since: number; until?: number; computer?: string; source?: UsageRow["source"]; bot?: string; session?: string; cursor?: string; limit?: number }): Promise<{ rows: UsageRow[]; next?: string }>;
   plans(): Promise<PlanReading[]>;
   /** `day` is the date in `timeZone` (an IANA name; without it, the environment's own zone); a row with no bot or session groups under `-`. */
-  summary(query: { from: number; to: number; groupBy: "source" | "model" | "bot" | "computer" | "day" | "session"; bot?: string; session?: string; timeZone?: string }): Promise<{ key: string; inputTokens: number; outputTokens: number; costUsd?: number }[]>;
+  summary(query: { from: number; to: number; groupBy: "source" | "model" | "bot" | "computer" | "day" | "session"; bot?: string; session?: string; timeZone?: string }): Promise<{ key: string; inputTokens: number; outputTokens: number; costUsd?: number; /** The part of `costUsd` the provider itself reported; the rest is estimated. */ reportedUsd?: number; /** No cost, because it comes with a plan the person has. */ inPlan?: true; /** By model: how fast it usually answers the bots here (medians of the last four weeks). */ speed?: { tokensPerSecond?: number; firstWordMs?: number; answers: number } }[]>;
   watch(listener: (since: number) => void): Unsubscribe;
 }
 
@@ -1186,7 +1259,11 @@ export interface DownloadsApi {
    *  path inside the files `base` serves: the file the download placed, still of the size and time it had then, reached
    *  through no link; it is made executable (0755). Answers its real `path` and `dir`, the download's files folder (a
    *  program's own folder to run in). Refused with why otherwise: not ready, changed, another platform's, or a host half
-   *  that doesn't run programs. A host half in a process of its own only. */
+   *  that doesn't run programs. A host half in a process of its own only.
+   *
+   *  A plugin that ships with MOSS may name a folder MOSS's build staged for it instead of a download: `staged:<folder>`, from the
+   *  tree's top folder, and `path` in it without `.exe` (`program("staged:editors/draw-cli", "draw-cli")`). The folder is checked
+   *  against what the build measured before the program is answered. */
   program(name: string, path: string): Promise<{ path: string; dir: string }>;
   /** A component's import of an ES module (`.js` or `.mjs`) of its own download, once it is ready (waiting as `fetch`
    *  does): a web build's glue code, which a built client can't `import()` by a computed name. `path` is relative to the
@@ -1349,6 +1426,11 @@ export interface TurnsApi {
 export type NotYet<T, K extends keyof T = keyof T> = Omit<T, K> & { readonly [P in K]?: never };
 
 export interface PluginApi {
+  /** Host only. One service charge, counted once by this plugin's id for the operation. Omit costUsd when unknown.
+   *  `reported`: the amount is the provider's own word. Without it the person reads it as an estimated cost. */
+  recordCost?(charge: { id: string; label: string; session?: string; bot?: string; costUsd?: number; reported?: boolean }): Promise<void>;
+  /** Host only. One current problem in the app's bell per key. Omit text to settle it. Never a system notification. */
+  bell?(matter: { key: string; text?: string }): Promise<void>;
   readonly plugin: PluginSelf;
   readonly points: PointsApi;
   /** Its own tree's commands, and another plugin's with `call:<its top-level id>` (§5.4). */

@@ -98,7 +98,7 @@ export const BASIC: ConversationItem[] = [
     ].join("\n"),
   ),
   user(at(0, 9, 12), "Thanks! What's on my calendar today?", { device: IPHONE }),
-  bot(at(0, 9, 12), "Three things today:\n\n- **10:30** design review with the island team\n- **13:00** lunch with Mira\n- **16:00** dentist, so I'll keep the afternoon quiet"),
+  bot(at(0, 9, 12), "Three things today:\n\n- **10:30** design review with the pill team\n- **13:00** lunch with Mira\n- **16:00** dentist, so I'll keep the afternoon quiet"),
 ];
 
 // ---------------------------------------------------------------- streaming and thinking
@@ -143,7 +143,7 @@ const runC = tool(at(0, 14, 3), {
 });
 const runD = tool(at(0, 14, 4), { name: "mcp__charts__Plot", detail: "build times by day", output: "Rendered a chart.", app: { resourceUri: "ui://charts/build-times" } });
 const runF = tool(at(0, 14, 4), { name: "mcp__opensky__js", does: "does:browser", computer: "Studio", output: "The box is 52 points tall." });
-const runE = tool(at(0, 14, 4), { name: "mcp__blender__Render", detail: "scene: island-preview", computer: "Laptop", output: "home/Laptop/renders/island-preview.png" });
+const runE = tool(at(0, 14, 4), { name: "mcp__blender__Render", detail: "scene: pill-preview", computer: "Laptop", output: "home/Laptop/renders/pill-preview.png" });
 
 const helper = (detail: string, reads: readonly string[], extra: Partial<ToolCall> = {}) => tool(at(0, 14, 0), { name: "Agent", detail, output: "", children: reads.map((r, i) => ({ callId: `${detail}-${i}`, name: "Read", detail: r, status: "succeeded" as const })), ...extra });
 const BOTH = [helper("Check the texts", ["src/texts/en.json", "src/texts/de.json"]), helper("Check the pictures", ["public/cart.png"])], ONE = [helper("Check the texts", ["src/texts/en.json"]), helper("Check the pictures", ["public/cart.png"])], BACK = [helper("Check the texts", ["src/texts/en.json"]), helper("Check the pictures", ["public/cart.png"])];
@@ -187,7 +187,7 @@ export const TOOLS: ConversationItem[] = [
   tool(at(0, 14, 3), { name: "mcp__moss__WebFetch", detail: "https://www.electronjs.org/docs/latest/api/web-contents-view", output: "WebContentsView: a view that displays a WebContents…" }),
   bot(at(0, 14, 4), "Electron keeps one partition per session, so each bot's tabs stay apart. Here are this week's build times:"),
   runD,
-  bot(at(0, 14, 4), "And the island preview, rendered on Laptop:"),
+  bot(at(0, 14, 4), "And the pill preview, rendered on Laptop:"),
   runE,
   bot(at(0, 14, 4), "Looking at the composer's own page, and whether somebody asked for it."),
   runF,
@@ -543,12 +543,12 @@ export const QUESTION_EXPIRED: QuestionItem = question(at(0, 11, 30), {
 // ---------------------------------------------------------------- events: routines, agents, other bots
 
 const REPORT = [
-  "Done. The island now draws at the notch on macOS and as a top strip elsewhere.",
+  "Done. The pill now draws at the notch on macOS and as a top strip elsewhere.",
   "",
   "**What changed**",
   "",
-  "- `plugins/moss/island/client/Island.tsx`: the notch geometry comes from the app",
-  "- `plugins/moss/island/client/strip.tsx`: a new top strip for Windows and Linux",
+  "- `plugins/moss/pill/client/Pill.tsx`: the notch geometry comes from the app",
+  "- `plugins/moss/pill/client/strip.tsx`: a new top strip for Windows and Linux",
   "- 14 new tests, all passing on the three OSes",
   "",
   "**Left for you**",
@@ -562,11 +562,11 @@ const REPORT = [
 ].join("\n");
 
 export const EVENTS: ConversationItem[] = [
-  user(at(0, 10, 0), "Have OpenCode rebuild the island as a plugin on Studio."),
+  user(at(0, 10, 0), "Have OpenCode rebuild the pill as a plugin on Studio."),
   bot(at(0, 10, 0), "Started an OpenCode agent on Studio for it. I'll tell you when it reports."),
   {
     kind: "agent-report", id: "ar-1", at: at(0, 10, 20),
-    from: { kind: "agent", id: "agent-island", name: "OpenCode", backend: "OpenCode", computer: "Studio" },
+    from: { kind: "agent", id: "agent-pill", name: "OpenCode", backend: "OpenCode", computer: "Studio" },
     text: "Halfway there: the notch geometry works. Should the strip be 32 or 40 px tall on Windows?",
     folded: true,
   } satisfies AgentReportItem,
@@ -588,10 +588,10 @@ export const EVENTS: ConversationItem[] = [
   } satisfies AgentReportItem,
   {
     kind: "task-notification", id: "tn-1", at: at(0, 10, 44),
-    task: { kind: "agent", agentId: "agent-island", name: "OpenCode", backend: "OpenCode · kimi-k3, high effort", computer: "Studio" },
+    task: { kind: "agent", agentId: "agent-pill", name: "OpenCode", backend: "OpenCode · kimi-k3, high effort", computer: "Studio" },
     status: "completed",
     report: REPORT,
-    transcriptPath: "bots/alpha/agents/agent-island.jsonl",
+    transcriptPath: "bots/alpha/agents/agent-pill.jsonl",
     durationMs: 44 * 60_000,
   } satisfies TaskNotificationItem,
   {
@@ -654,7 +654,7 @@ export const DEVICES: ConversationItem[] = [
   user(at(0, 12, 0), "Remind me what the fix for the login loop was.", { device: IPHONE }),
   bot(at(0, 12, 0), "The refresh token was rotated twice when two devices refreshed together. Now only the refresher refreshes."),
   user(at(0, 12, 3), "And who's the refresher now?", { device: WEB }),
-  bot(at(0, 12, 3), "Studio, your main computer."),
+  bot(at(0, 12, 3), "Studio, your main environment."),
   user(at(0, 12, 2), "Also, check the lease logs", { device: LAPTOP, late: true }),
   bot(at(0, 12, 4), "The lease logs are clean: Studio renewed every 30 seconds all night."),
 ];
@@ -667,12 +667,12 @@ export const STATUS_RETRYING: ConversationItem[] = [
 export const ATTACHMENTS: ConversationItem[] = [
   user(at(0, 13, 0), "Which of these two mockups reads better? [Image #1] [Image #2] Notes are in [File #1].", {
     attachments: [
-      { n: 1, kind: "image", name: "island-a.png", path: "home/Studio/Desktop/island-a.png", previewUrl: swatch("#8ccbf0", "#2b5d7d") },
-      { n: 2, kind: "image", name: "island-b.png", path: "home/Studio/Desktop/island-b.png", previewUrl: swatch("#f3c4d8", "#7d2b55") },
+      { n: 1, kind: "image", name: "sketch-a.png", path: "home/Studio/Desktop/sketch-a.png", previewUrl: swatch("#8ccbf0", "#2b5d7d") },
+      { n: 2, kind: "image", name: "sketch-b.png", path: "home/Studio/Desktop/sketch-b.png", previewUrl: swatch("#f3c4d8", "#7d2b55") },
       { n: 1, kind: "file", name: "notes.md", path: "home/Studio/Desktop/notes.md" },
     ],
   }),
-  bot(at(0, 13, 1), "**B** reads better: the darker rim separates the island from the menu bar, and the badge stays legible."),
+  bot(at(0, 13, 1), "**B** reads better: the darker rim separates the pill from the menu bar, and the badge stays legible."),
 ];
 
 /** A long conversation, for the "Show earlier" and "Jump to latest" story. */
@@ -700,10 +700,10 @@ export const FILES_ELSEWHERE: ConversationItem[] = [{
 }];
 
 export const REPLY_FILES: ConversationItem[] = [
-  bot(at(0, 15, 0), "Here's the island as it stands:", {
+  bot(at(0, 15, 0), "Here's the pill as it stands:", {
     seq: 51,
     files: [
-      { n: 1, name: "island.png", kind: "picture", state: "ok", previewUrl: swatch("#8ccbf0", "#2b5d7d"), path: "home/Studio/island.png", seq: 51 },
+      { n: 1, name: "pill.png", kind: "picture", state: "ok", previewUrl: swatch("#8ccbf0", "#2b5d7d"), path: "home/Studio/pill.png", seq: 51 },
     ],
   }),
   {

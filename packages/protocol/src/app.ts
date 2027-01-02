@@ -9,6 +9,7 @@
 import { CODE_FONT, CODE_THEME_IDS } from "./code-look";
 import { z } from "zod";
 import { utf16 } from "./strings";
+import { AlertTold, Told } from "./told";
 import { AnyPluginId, BotId, CardId, ChangeResult, Empty, Ok, SessionId, Text, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
 import { MessageId, MessageReplyOn } from "./messages";
@@ -18,6 +19,7 @@ import { WindowProgram } from "./surfaces";
 
 /** The hello feature the engine announces when it serves `app.unsavedHold`: the app calls only when it sees it, so an older
  *  engine is never sent the call. */
+export { AlertTold, Told };
 export const UNSAVED_HOLD_FEATURE = "unsaved-hold";
 /** The most panels one app can report (more is the same answer: some work is unsaved). */
 export const UNSAVED_HOLD_MAX = 10_000;
@@ -65,6 +67,8 @@ export const EngineNotice = z.object({
   /** What a bot can't say itself, which its conversation shows as a card too: `text` is its few words, `said` the sentence under them. */
   warning: z.enum(["waiting_for_internet", "local_model", "waiting_for_allowance", "plan", "model_ended"]).optional(),
   said: utf16(500, 1).optional(),
+  /** The same words by their keys: `text`'s and `said`'s. */
+  told: z.object({ text: Told.optional(), said: Told.optional() }).optional(),
 }).strict();
 export type EngineNotice = z.infer<typeof EngineNotice>;
 
@@ -107,7 +111,7 @@ export type UiSettings = z.infer<typeof UiSettings>;
 /** A rectangle in screen points (a window's bounds, a view's within its window). */
 const Bounds = z.object({ x: z.number().finite(), y: z.number().finite(), width: z.number().finite().nonnegative(), height: z.number().finite().nonnegative() });
 
-/** What `app.capture` asks for: one window by name (`main`, or a surface's own name such as `island` or `pill`), or
+/** What `app.capture` asks for: one window by name (`main`, or a surface's own name such as `pill`), or
  *  `all` for the list of windows with no picture (the CLI then asks for each). `image: false` leaves the picture out;
  *  `frames` adds each window's frame list. */
 export const AppCaptureParams = z.object({
@@ -376,7 +380,7 @@ export const APP_METHODS = {
   pairQuit: defineMethod({
     name: "pair.quit", owner: "C", roles: ["app", "cli"], userOnly: true,
     chat: NOT_A_SETTING.programs,
-    params: z.object({ handOver: z.boolean() }), result: Ok,
+    params: z.object({ handOver: z.boolean(), /** Its last window was closed, which ends it here: not the person's Quit. */ closed: z.literal(true).optional() }), result: Ok,
     doc: "Quits the app and the daemon; with `handOver`, releases the lease first so another computer takes the bots.",
   }),
   pairExiting: defineMethod({
@@ -487,7 +491,7 @@ export const APP_METHODS = {
   appNotify: defineMethod({
     name: "app.notify", owner: "G", roles: ["app"], direction: "from-daemon",
     /** No buttons: a banner's click only brings the app forward (at `session`, when given). `silent`: no sound. */
-    params: z.object({ id: utf16(128, 1), title: utf16(256), body: utf16(4000).optional(), session: SessionId.optional(), urgent: z.boolean().optional(), silent: z.boolean().optional() }).strict(),
+    params: z.object({ id: utf16(128, 1), title: utf16(256), body: utf16(4000).optional(), session: SessionId.optional(), urgent: z.boolean().optional(), silent: z.boolean().optional(), told: AlertTold.optional() }).strict(),
     /** `shown: false` when the app showed nothing because it is in front showing that session already. */
     result: z.object({ shown: z.boolean() }),
     doc: "A desktop notification for the bundled desktop notifier on this computer (`NotifierContext.desktop`); the same `id` replaces it.",

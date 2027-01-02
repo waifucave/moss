@@ -52,6 +52,8 @@ const LIVE_STATES = ["running", "ready", "idle"] as const;
 /** The shared temp tree's own subdirectory (§2's path contract): resume-staging and the binary
  *  cache, never a session root — so it is never a candidate orphan. */
 const TEMP_RUNTIME_DIR = ".runtime";
+/** A project's folder of the agent runtime, which names it by a hash (`runtime-sdk/session-temp.ts`): no row names one, so none is reported. */
+const RUNTIME_PROJECT_DIR = /^[0-9a-f]{8}$/;
 
 export interface RecoveryHooks {
   /** step 3 — reconcile product-event and transcript tails; 8a: product log only (SessionStore.recoverAll). */
@@ -722,7 +724,7 @@ function defaultTempScan(scanRoot: string, known: string[]): { orphans: string[]
   }
   const orphans: string[] = [];
   for (const name of entries) {
-    if (name === TEMP_RUNTIME_DIR) continue;
+    if (name === TEMP_RUNTIME_DIR || RUNTIME_PROJECT_DIR.test(name)) continue;
     const path = join(scanRoot, name);
     const claimed = known.some((root) => root === path || root.startsWith(`${path}/`));
     if (!claimed) orphans.push(path);

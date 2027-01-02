@@ -45,9 +45,10 @@ class FoldersModel(val row: SessionRow, private val client: EngineClient) {
         act(if (at.startsWith("home/") || at.startsWith("/")) at else home + at.removePrefix("~/"), true)
     }
     suspend fun addTyped() {
-        if (typed.isBlank()) return
-        add(typed)
-        if (refused == null) typed = ""
+        if (busy || typed.isBlank()) return
+        val sent = typed
+        add(sent)
+        if (refused == null && typed == sent) typed = ""
     }
     suspend fun remove(path: String) = act(path, false)
 
@@ -55,7 +56,10 @@ class FoldersModel(val row: SessionRow, private val client: EngineClient) {
         if (busy) return
         busy = true; refused = null
         try {
-            try { client.act(row.id, BoxAct.Folder(path, on)) }
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { client.act(row.id, BoxAct.Folder(path, on)) }
+                given = given.orEmpty().filterNot { it == path } + if (on) listOf(path) else emptyList()
+            }
             catch (e: CancellationException) { throw e }
             catch (e: EnvironmentRefused) { refused = Sealed.visible(e.words) }
             catch (_: Exception) { refused = "That didn’t work." }
@@ -67,6 +71,9 @@ class FoldersModel(val row: SessionRow, private val client: EngineClient) {
         /** A session of the person's own takes some; a side chat only reads. */
         fun can(row: SessionRow) = row.kind == "coding" && row.bot == null && row.parent == null && row.sideOf == null
         /** A folder as it is written there: its place in the home folder. */
-        fun words(path: String) = path.split("/").drop(2).joinToString("/")
+        fun words(path: String): String {
+            val short = path.substringAfter("home/").substringAfter('/', "")
+            return if (path.startsWith("home/") && short.isNotEmpty()) short else path
+        }
     }
 }

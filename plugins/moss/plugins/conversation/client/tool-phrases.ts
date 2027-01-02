@@ -2,6 +2,7 @@ import { windowText as t } from "./window-text";
 // What a run of tool calls says in one line: "Ran 3 commands (1 stopped), read 2 files", "Running a command".
 // Pure, so the sentence a run reads as is tested apart from any view.
 import { bridgeLabel, connectorName } from "@waifucave/moss-plugin-sdk/plain";
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { editVerb, editedFiles } from "./edits";
 import { formatTokens } from "./format";
 import { S } from "./strings";
@@ -76,6 +77,7 @@ const PHRASES = {
   "mcp__moss__WebSearch": "mcp__moss__WebSearch",
   "mcp__moss__WebFetch": "mcp__moss__WebFetch",
   "mcp__moss__Browser": "mcp__moss__Browser",
+  "mcp__moss__GenerateImage": "mcp__moss__GenerateImage",
   "does:browser": "does.browser",
   "does:computer": "does.computer",
   "does:reset": "does.reset",
@@ -255,6 +257,17 @@ export function toolFragment(name: string, count: number, form: PhraseForm = "do
     return t(key, { count });
   }
   return t(form === "doing" ? "moss.conversation.action.using" : "moss.conversation.action.used", { count, thing: unknownTool(direct, full) });
+}
+
+/** A picture call's answer, which a person reads too: each of its sentences in the window's language, those it doesn't know as they came. Any other tool's
+ *  is its own. */
+export function saidOutput(call: Pick<ToolCall, "name">, output: string): string {
+  if (call.name !== "mcp__moss__GenerateImage") return output;
+  return output.split("\n").map((line) => {
+    const parts = line.split(/(?<=\.) (?=[A-Z0-9])/), said = parts.map(saidWords);
+    if (said.some((s, i) => s === parts[i])) { const whole = saidWords(line); if (whole !== line) return whole; }
+    return said.reduce((all, s) => (all === "" ? s : `${all}${/[。！？]$/.test(all) ? "" : " "}${s}`), "");
+  }).join("\n");
 }
 
 /** The kind of every finished call that changed files. */

@@ -8,7 +8,7 @@
 //   * its root carries the thin bars' mark (`data-moss-bars="thin"`, packages/plugin-sdk/src/scroll-bars.ts);
 //   * every element that scrolls and overflows (and the page itself when it scrolls) gives up exactly the thin bar's width for its bar
 //     (offsetWidth - clientWidth - borders: what the drawn bar takes), or nothing (a bar hidden on purpose), or keeps a bar its own
-//     style draws (`scrollbar-width` / `scrollbar-color` set: the island's, the pill's); a bar of any other width is the system's, and
+//     style draws (`scrollbar-width` / `scrollbar-color` set: the pill's); a bar of any other width is the system's, and
 //     fails the row with the element named;
 //   * where the page reads the bar's own style (`getComputedStyle(el, "::-webkit-scrollbar")`) as the thin width on every bar it
 //     measured, every element that may scroll but does not yet overflow reads the same, or the row names it (a list that grows later).

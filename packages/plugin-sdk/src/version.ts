@@ -10,7 +10,10 @@
 //     2026-12-27 a routine's report is its bot's alone, so none is drawn or sent. A plugin that names either still loads.
 
 /** The plugin API this SDK describes. */
-export const PLUGIN_API_VERSION = "1.0.0";
+// 1.1.0: a setting's `about`, `dependsOn`, `userOnly` and scope `bot-device`; an entry's `when.anySetting`; the spot `bot.head`; a point entry's
+// `version`; `place`, a stdio server's `process` and `outside`, `host.outside.write`, the point `session.contacts` and the capability `sessions.names`. An older MOSS refuses a
+// manifest with these fields.
+export const PLUGIN_API_VERSION = "1.1.0";
 
 /** The newest version of each file format this SDK reads. */
 export const FORMATS = {
@@ -25,7 +28,7 @@ export type FormatName = keyof typeof FORMATS;
 
 /** The catalogs' own version: it rises with the plugin API's minor version when a spot, point, token, hook event or
  *  capability is added. */
-export const CATALOG_VERSION = 1;
+export const CATALOG_VERSION = 2;
 
 /** The manifest's file name in a plugin folder (§5.1). */
 export const MANIFEST_FILE = "moss.json";

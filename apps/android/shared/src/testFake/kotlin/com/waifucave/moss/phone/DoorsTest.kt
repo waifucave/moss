@@ -43,6 +43,8 @@ import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.Handed
 import com.waifucave.moss.phone.vm.HandedReader
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.*
@@ -143,6 +145,34 @@ class HandedTest {
         assertTrue(m.stagedFiles.isEmpty())
     }
 
+    @Test fun aPickedFileStandsInTheBoxWhileItGoesAndItsCrossStopsIt() = runTest {
+        val c = FakeEngineClient(Scenario.quiet)
+        val m = box(c); m.loadComposer()
+        m.draft = "Look"
+        for (stop in listOf(false, true)) {
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>(); c.uploadGate = gate
+            val going = launch { m.stageFile("walk-$stop.mp4", 4) { "walk".toByteArray() } }
+            runCurrent()
+            assertEquals(listOf("walk-$stop.mp4"), m.coming.map { it.name })
+            assertFalse("nothing is sent without it", m.canSend)
+            if (stop) {
+                m.stopComing(m.coming.single())
+                runCurrent()
+                assertTrue("Send doesn't wait for what was taken out", m.canSend)
+            } else gate.complete(Unit)
+            going.join()
+            assertTrue(m.coming.isEmpty())
+        }
+        assertEquals(listOf("walk-false.mp4"), m.stagedFiles.map { it.name })
+    }
+
+    @Test fun anEmptyFileIsSaidToBeEmpty() = runTest {
+        val m = box(FakeEngineClient(Scenario.quiet)); m.loadComposer()
+        m.stageFile("empty.txt", 0) { ByteArray(0) }
+        assertEquals("That file is empty.", m.errorText)
+        assertTrue(m.stagedFiles.isEmpty() && m.coming.isEmpty())
+    }
+
     @Test fun sharedWordsAreNoCommand() {
         assertEquals("> /rename Mine", Handed("/rename Mine").words(first = true))
         assertEquals("/rename Mine", Handed("/rename Mine").words(first = false))
@@ -173,6 +203,13 @@ class HandedTest {
         assertNull(reader.picture(other("sized/notes.txt"), 100_000))
     }
 
+    /** A model on a Windows or Linux environment reads no HEIC or BMP: such a picture is written again, never sent as it is. */
+    @Test fun aPictureGoesAsItIsOnlyInAKindEveryEnvironmentShows() {
+        for (kind in listOf("image/jpeg", "image/png", "image/gif", "image/webp")) assertTrue(kind, HandedReader.goesAsItIs(kind, 100))
+        for (kind in listOf("image/heic", "image/heif", "image/bmp", "image/avif", null)) assertFalse("$kind", HandedReader.goesAsItIs(kind, 100))
+        assertFalse(HandedReader.goesAsItIs("image/png", com.waifucave.moss.phone.vm.BoxPicture.MAX_BYTES + 1))
+    }
+
     @Test fun aTallPictureFitsTheChipAndAnOversizePictureIsScaledForSending() {
         val picture = com.waifucave.moss.phone.vm.BoxPicture.of(Bitmap.createBitmap(60, 3000, Bitmap.Config.ARGB_8888))
         fun height(bytes: ByteArray) = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size).height
@@ -196,6 +233,38 @@ class HandedTest {
         assertNull(m.errorText)
         assertTrue(c.sent.isEmpty())
         assertTrue(m.send())
+    }
+
+    @Test fun aPhotoTakenHereIsSentAsTheCameraWroteItAndAHeavierOneKeepsItsPixels() = runTest {
+        val c = FakeEngineClient(Scenario.quiet)
+        val m = box(c)
+        fun photo(width: Int, height: Int, noise: Boolean): java.io.File {
+            val file = com.waifucave.moss.phone.vm.TakenPhoto.file(context, com.waifucave.moss.phone.vm.TakenPhoto.name())
+            assertEquals("${context.packageName}.replyfiles", com.waifucave.moss.phone.vm.TakenPhoto.uri(context, file.name).authority)
+            val random = java.util.Random(1)
+            val pixels = IntArray(width * height) { if (noise) random.nextInt() or (0xff shl 24) else 0xff336699.toInt() }
+            file.outputStream().use { Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 100, it) }
+            return file
+        }
+        suspend fun sent(file: java.io.File): ByteArray { m.addPhoto(Uri.fromFile(file), reader); assertNull(m.errorText); return requireNotNull(m.copy(m.staged.last().path)).readBytes() }
+        fun size(data: ByteArray) = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, it) }.let { it.outWidth to it.outHeight }
+        val plain = photo(4000, 3000, noise = false)
+        assertArrayEquals(plain.readBytes(), sent(plain))
+        val heavy = photo(3200, 2400, noise = true)
+        assertTrue(heavy.length() > com.waifucave.moss.phone.vm.BoxPicture.MAX_BYTES)
+        val sent = sent(heavy)
+        assertEquals(3200 to 2400, size(sent)); assertTrue(sent.size <= com.waifucave.moss.phone.vm.BoxPicture.MAX_BYTES)
+    }
+
+    @Test fun aPhotoTooLargeForThisPhonesMemoryKeepsAsManyPixelsAsItHasRoomFor() = runTest {
+        val mb = 1024L * 1024
+        assertEquals(1, HandedReader.roomy(8160, 6120, 1500 * mb)); assertEquals(2, HandedReader.roomy(8160, 6120, 300 * mb)); assertEquals(4, HandedReader.roomy(16320, 12240, 300 * mb))
+        val file = java.io.File(context.cacheDir, "heavy.jpg")
+        val random = java.util.Random(1)
+        file.outputStream().use { Bitmap.createBitmap(IntArray(3600 * 2700) { random.nextInt() or (0xff shl 24) }, 3600, 2700, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 100, it) }
+        val picture = requireNotNull(HandedReader(context.contentResolver) { 40 * mb }.picture(Uri.fromFile(file), 50 * mb, whole = true))
+        val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { android.graphics.BitmapFactory.decodeByteArray(picture.full, 0, picture.full.size, it) }
+        assertEquals(1800 to 1350, size.outWidth to size.outHeight)
     }
 
     @Test fun aBigPictureIsReadSmaller() {

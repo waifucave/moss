@@ -28,7 +28,7 @@ let package = Package(
                 .product(name: "OpenUILang", package: "openui"),
                 .product(name: "SwiftMath", package: "SwiftMath"),
             ],
-            resources: [.process("Resources/Words"), .process("Resources/AgentMarks.xcassets"), .copy("Resources/living-bots.js"), .copy("Resources/shard-bots.js"), .copy("Resources/session-icons.json"), .copy("Resources/licences.json"), .copy("Resources/tab-page-script.js")],
+            resources: [.process("Resources/Words"), .process("Resources/AgentMarks.xcassets"), .copy("Resources/living-bots.js"), .copy("Resources/shard-bots.js"), .copy("Resources/session-icons.json"), .copy("Resources/licences.json"), .copy("Resources/phone-release.json"), .copy("Resources/Demo/demo.json"), .copy("Resources/tab-page-script.js")],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(

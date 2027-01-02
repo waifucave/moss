@@ -11,6 +11,17 @@ struct HostNote: View {
     }
 }
 
+struct ReadAgain: View {
+    let words: String?
+    let retry: @MainActor () async -> Void
+    var body: some View {
+        if let words {
+            HostNote(text: words)
+            Button("Try again") { Task { await retry() } }.buttonStyle(.plain).frame(minHeight: 44)
+        }
+    }
+}
+
 /// The question mark: its words in the system's alert.
 struct HelpMark: View {
     let title: String
@@ -35,7 +46,7 @@ private struct HelpHeader: View {
 }
 
 /// A row that opens a page: its name, one quiet line and the value at its end.
-private struct PageRow: View {
+struct PageRow: View {
     let page: SettingsPage
     let title: String
     var line = ""
@@ -50,7 +61,7 @@ private struct PageRow: View {
         NavigationLink(value: page) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                    Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: under ? 5 : 2)
                     if whole { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
                     else if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2) }
                     if under, !value.isEmpty { Text(value).font(.footnote).foregroundStyle(Theme.subtle) }
@@ -69,7 +80,7 @@ private struct PageRow: View {
 }
 
 /// A plain press on a row of its own.
-private struct PressRow: View {
+struct PressRow: View {
     let title: String
     var destructive = false
     var disabled = false
@@ -88,7 +99,7 @@ private struct PressRow: View {
     }
 }
 
-private struct PageList<Content: View>: View {
+struct PageList<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
     var body: some View {
@@ -116,6 +127,7 @@ struct PluginsTab: View {
             let many = plugins.filter(\.provider)
             if !many.isEmpty { PageRow(page: .modelPlugins, title: phoneText("Model providers"), value: "\(many.count)", id: "settings-model-plugins") }
         } header: { HelpHeader(title: phoneText("Installed plugins"), help: phoneText("Each runs with only the OKs you gave it. Turn one off to stop everything it adds.")) }
+        .background { if model.host.offers("onePicks") { Color.clear.task { await model.host.loadOnePicks() } } }
         .task {
             if model.app == .code, model.there == nil {
                 catalogue = (try? await model.client.phoneControls())?.features.contains("plugins") == true
@@ -150,6 +162,7 @@ struct ModelPluginsPage: View {
 /// One plugin: its switch, its own fields, its notifications, and removing it, which the engine asks about on its card.
 struct PluginPage: View {
     @Bindable var model: SettingsModel
+    @State private var features: [String] = []
     let id: String
     let onHelp: (SettingsEntry) -> Void
     private var host: HostSettingsModel { model.host }
@@ -170,6 +183,7 @@ struct PluginPage: View {
                     }
                     .padding(.vertical, plugin.macAsks && !plugin.enabled ? 8 : 0)
                     if plugin.setUp == nil { fields }
+                    if plugin.mutable { ReadAgain(words: host.readNotes["muted"]) { await host.loadMuted() } }
                     if plugin.mutable, let muted = host.muted {
                         VStack(alignment: .leading, spacing: 4) {
                             Toggle("Notifications", isOn: Binding(get: { !muted.contains(id) }, set: { on in Task { await host.setMuted(plugin, !on) } }))
@@ -189,6 +203,20 @@ struct PluginPage: View {
                     }
                     if up.signIn { signIns(plugin) }
                 }
+                if model.app == .code, model.there == nil, !features.isEmpty {
+                    Section {
+                        if features.contains("plugins") {
+                            NavigationLink("Version and access") {
+                                AnyView(InstalledPlugin(client: model.client, initial: plugin, fromSettings: true))
+                            }
+                            .accessibilityIdentifier("plugin-access")
+                        }
+                        if features.contains("pluginLog") {
+                            NavigationLink("Plugin log") { PluginLog(client: model.client, plugin: plugin) }
+                                .accessibilityIdentifier("plugin-log")
+                        }
+                    }
+                }
                 ToolsOfPlugin(model: model, plugin: id)
                 if plugin.removable, model.there == nil {
                     Section {
@@ -199,11 +227,18 @@ struct PluginPage: View {
             } else if !host.checked {
                 // Opened from a card, before the environment has answered.
                 Waits(model: model)
-            } else if let there = model.there {
-                Text(phoneText("{0} is off or can't be reached. Its settings show here once it's back.", there)).foregroundStyle(Theme.subtle)
+            } else if let why = host.readNotes["pages"] {
+                ReadAgain(words: why) { await host.refresh() }
             } else {
                 Text("This plugin was removed.").foregroundStyle(Theme.subtle)
             }
+        }
+        .settingsPage(model)
+        // CardList has no rows to mount in the log section until we know what the linked environment offers.
+        .task(id: model.hostRevision) {
+            guard model.app == .code, model.there == nil else { return }
+            let controls = try? await model.client.phoneControls()
+            if !Task.isCancelled { features = controls?.features ?? [] }
         }
         .task { if model.there == nil { await host.loadMuted(); await host.loadTools() } }
         // A sign-in is made on the environment: this page sees it there.
@@ -225,12 +260,21 @@ struct PluginPage: View {
         let all = plugin.enabled ? host.signIns[id] ?? [] : []
         Section {
             ForEach(all) { FadingDetailRow(label: $0.name ?? plugin.name, value: $0.words) }
-            if all.isEmpty || !all.allSatisfy(\.signedIn) {
+            if plugin.enabled, let why = host.readNotes["signIn:" + plugin.id] {
+                ReadAgain(words: why) { await host.loadSignIns(plugin.id) }
+            } else if all.isEmpty || !all.allSatisfy(\.signedIn) {
                 Text(phoneText("Finish the sign-in on {0}: MOSS, Settings, Plugins, {1}.", here, plugin.name)).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 8)
                     .accessibilityIdentifier("settings-sign-in-there").id("sign-in")
             }
         } header: { FormHeader(phoneText("Sign-ins")) }
+    }
+}
+
+extension View {
+    /// A page of settings drawn from `model`: while it is on the screen, its reads of the list say so.
+    func settingsPage(_ model: SettingsModel) -> some View {
+        onAppear { model.openPages += 1 }.onDisappear { model.openPages -= 1 }
     }
 }
 
@@ -331,16 +375,16 @@ struct ToolsTab: View {
     @Bindable var model: SettingsModel
     var body: some View {
         Section {
+            ReadAgain(words: model.host.readNotes["tools"]) { await model.host.loadTools() }
             if let groups = model.host.tools {
                 if groups.isEmpty { Text("No plugin gives your bots tools yet.").foregroundStyle(Theme.subtle) }
                 ForEach(groups) { g in
                     PageRow(page: .tools(server: g.server), title: g.name, line: g.tools.contains(where: \.isNew) ? phoneText("It has new tools") : "",
                             value: g.permission.map { phoneText($0.title) } ?? phoneText("Mixed"), id: "settings-tools-\(g.server)")
                 }
-            } else { ProgressView().frame(maxWidth: .infinity, minHeight: 44) }
+            } else if model.host.readNotes["tools"] == nil { ProgressView().frame(maxWidth: .infinity, minHeight: 44) }
         } header: { HelpHeader(title: phoneText("What each tool may do"), help: toolsHelp) }
         footer: { Text("Always allow runs a tool without asking, for every bot here.").foregroundStyle(Theme.subtle).cardNote() }
-        .task { await model.host.loadTools() }
     }
 }
 
@@ -531,7 +575,7 @@ struct PrivateFilesTab: View {
     @Bindable var model: SettingsModel
     @State private var draft = ""
     private var host: HostSettingsModel { model.host }
-    private func add() { let typed = draft; Task { if await host.addPrivate(typed) { draft = "" } } }
+    private func add() { let typed = draft; Task { if await host.addPrivate(typed), draft == typed { draft = "" } } }
     var body: some View {
         Section {
             if host.rules.isEmpty { Text("No private files yet.").foregroundStyle(Theme.subtle) }
@@ -573,6 +617,7 @@ struct KeysTabMore: View {
         Section { PageRow(page: .provider(nil), title: phoneText("Add a provider"), id: "settings-add-provider") }
         if model.app == .moss {
             Section {
+                ReadAgain(words: model.host.readNotes["secrets"]) { await model.host.loadSecrets() }
                 ForEach(model.host.secrets ?? []) { s in
                     PageRow(page: .secret(s.name), title: s.name, line: line(s), id: "settings-secret-\(s.name)")
                 }
@@ -596,12 +641,16 @@ struct AddProviderPage: View {
         let q = query.trimmingCharacters(in: .whitespaces)
         let found = (all ?? []).filter { q.isEmpty || $0.name.localizedStandardContains(q) }
         PageList(title: phoneText("Add a provider")) {
-            if all == nil { ProgressView().frame(maxWidth: .infinity, minHeight: 88) }
+            if let why = model.host.readNotes["pages"] {
+                ReadAgain(words: why) { await model.host.refresh() }
+            } else if let why = model.host.readNotes["providers"] {
+                ReadAgain(words: why) { await model.host.loadProviders() }
+            } else if all == nil || !model.host.checked { ProgressView().frame(maxWidth: .infinity, minHeight: 88) }
             else if found.isEmpty { Text(q.isEmpty ? phoneText("Every provider here has its key.") : phoneText("No provider matches.")).foregroundStyle(Theme.subtle) }
             ForEach(found) { p in PageRow(page: .provider(p.id), title: p.name, id: "settings-provider-\(p.id)") }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: phoneText("Find a provider"))
-        .task { await model.host.loadProviders() }
+        .task(id: model.host.checked) { if model.host.checked { await model.host.loadProviders() } }
     }
 }
 
@@ -619,6 +668,7 @@ struct ProviderKeyPage: View {
     let id: String
     let onSaved: () -> Void
     @State private var input = PrivateInput()
+    @State private var unfit = false
     /// Kept while the page is open: the row leaves the list once its key is in.
     @State private var provider: KeylessProvider?
     private var host: HostSettingsModel { model.host }
@@ -637,9 +687,11 @@ struct ProviderKeyPage: View {
                 Section {
                     TypedOnce(label: phoneText("Paste a key"), input: input)
                     PressRow(title: phoneText("Save"), disabled: host.busy.contains("key"), id: "settings-key-save") {
-                        guard let key = input.take() else { return }
+                        guard let key = input.take() else { unfit = true; return }
+                        unfit = false
                         Task { if await host.saveKey(provider, key: key) { await model.reloadSettings(); onSaved() } }
                     }
+                    if unfit { HostNote(text: phoneText("Paste it first, up to 8,192 characters.")) }
                     HostNote(text: host.notes["key"])
                 }
                 if let up = host.plugins.first(where: { $0.id == provider.plugin })?.setUp { SetUpSteps(steps: up.steps) }
@@ -652,7 +704,7 @@ struct ProviderKeyPage: View {
             await host.loadProviders()
             provider = provider ?? host.providers?.first { $0.id == id }
         }
-        .onDisappear { input.clear() }
+        .onDisappear { input.forget() }
     }
 }
 
@@ -665,6 +717,7 @@ struct SecretPage: View {
     @State private var purpose = ""
     @State private var input = PrivateInput()
     @State private var asking = false
+    @State private var unfit = false
     private var host: HostSettingsModel { model.host }
     private var chosen: String { name ?? newName.trimmingCharacters(in: .whitespaces) }
     /// The engine takes 500 UTF-16 units; a whole character is never cut in two.
@@ -687,9 +740,11 @@ struct SecretPage: View {
                 TypedOnce(label: name == nil ? phoneText("Secret") : phoneText("New secret"), input: input)
                 PressRow(title: name == nil ? phoneText("Save") : phoneText("Replace"), disabled: !ready, id: "settings-secret-save") {
                     let kept = chosen, use = Self.fitted(purpose)
-                    guard let value = input.take() else { return }
+                    guard let value = input.take() else { unfit = true; return }
+                    unfit = false
                     Task { if await host.saveSecret(name: kept, purpose: use, value: value) { onDone() } }
                 }
+                if unfit { HostNote(text: phoneText("Paste it first, up to 8,192 characters.")) }
                 HostNote(text: host.notes["secret"])
             }
             if let name {
@@ -708,7 +763,7 @@ struct SecretPage: View {
             if host.secrets == nil { await host.loadSecrets() }
             if let name, purpose.isEmpty { purpose = host.secrets?.first { $0.name == name }?.purpose ?? "" }
         }
-        .onDisappear { input.clear() }
+        .onDisappear { input.forget() }
     }
 }
 
@@ -736,7 +791,7 @@ struct DevicesTab: View {
         if d.isUnconfirmed { return phoneText(d.kind.rawValue) + phoneText(" · Not confirmed, so it isn't let in") }
         let since = paired ? d.added.map { [phoneText("Paired ") + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened)] } ?? [] : []
         let seen = d.online ? phoneText("Online now") : d.lastSeen.map { phoneText("Last seen ") + TimeText.divider(at: $0, now: now) } ?? phoneText("Not seen yet")
-        return ([d.kind.rawValue] + (apps ? d.apps : []).map { $0 == .moss ? "MOSS" : "MOSS Code" } + since + [seen]).joined(separator: " · ")
+        return ([phoneText(d.kind.rawValue)] + (apps ? d.apps : []).map { $0 == .moss ? "MOSS" : "MOSS Code" } + since + [seen]).joined(separator: " · ")
     }
 }
 

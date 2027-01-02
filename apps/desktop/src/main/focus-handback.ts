@@ -1,5 +1,5 @@
-// Key focus back after the island folds (lane HS; the CI lane's cause-finding on row 53): a press on the island (a
-// non-activating panel that may become the key window) takes key from the window the person was typing in; when the island
+// Key focus back after a surface hides (lane HS; the CI lane's cause-finding on row 53): a press on one (the pill: a
+// non-activating panel that may become the key window) takes key from the window the person was typing in; when it
 // then hides, AppKit gives key to nothing, and the first keystrokes in the composer went nowhere. This tracks, in one
 // program, which window a surface took key from, and only that: when the surface hides while it is still key, key goes back
 // to that window, the one that had it a moment before the press. A surface that became key while no window of this program

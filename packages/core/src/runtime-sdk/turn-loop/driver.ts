@@ -34,6 +34,7 @@
 //   main-loop request's whole prompt, cache included (lane D's ask).
 // * **Records** are the inherited session events, projected from the runtime's frames by the core's projector: tool
 //   calls and results, the reply, thinking and the streaming deltas (which the host never logs).
+import { toolPreview } from "../../tool-preview";
 import { addsToolsAtEnd } from "../search-loads";
 import { junctionHint } from "./junction-hint";
 import { runtimeStderrSink } from "./runtime-stderr";
@@ -56,7 +57,7 @@ import { backgroundTaskIds, leftRunning, type MountWrites } from "../../mount/wr
 import { namedPaths, touchesLiveFolders } from "../../mount/grant-folders";
 import { strictestLevel } from "../../contracts/approval-broker";
 import { ContractError, type Unsubscribe } from "../../contracts/common";
-import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
+import type { Compacted, SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
 import type { BotSessionContext } from "../../bots/service";
 import type { Clock } from "../../contracts/clock";
 import { SystemClock } from "../../clock/system-clock";
@@ -74,6 +75,7 @@ import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-sel
 import { modelProviderKey } from "../model-plugins";
 import { sessionKept } from "../session-kept";
 import { MEMORY_GONE } from "../../agents/heard";
+import { RUNTIME_NOTICE, RuntimeWarnings, runtimeWarningOf } from "../../agents/runtime-warnings";
 import type { ResultFrame } from "../../projector/conversation";
 import { classifyResult, earlyReason, RuntimeNeverUp } from "../../projector/errors";
 import { failureWords } from "../../projector/failure-words";
@@ -81,12 +83,17 @@ import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hoo
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
+import type { AnswerMeter, SessionMeter } from "../../usage/answer-speed";
+import type { TurnUsageEvent } from "../../usage/counter";
+import { TurnCost } from "../../usage/turn-cost";
 import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
 import { SUGGEST_NAME } from "../../registry/suggest";
 import { closedPlaceLine, closedPlaceOf, privatePageLine, privatePageOf, type WayDeps } from "./closed-sign-ins";
 import { RESOURCES_NAME } from "./mcp-resources";
-import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
+import { withCardWaits } from "../../approvals/card-waits";
+import { scriptWords } from "../script-words";
+import { coreToolsServer, routedMcpServer, toolUseIdOf, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { actsOnScreen, endedByPause } from "./held-acts";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
@@ -95,6 +102,8 @@ import { forkSaved } from "../../agents/saved-fork";
 import { mossSessions } from "../sessions";
 import { formatPageContext, formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
 import { besideMessage, BOT_TURN_LINE } from "../../bots/basic-replies";
+import { loadFailure } from "../../local-model/load-status";
+import { onLocalSent } from "../../local-model/sent";
 import { cutOffLine, INTO_YOUR_THREAD, NEW_WAY, ONLY_SENT, personLine, reactionInput } from "../../bots/messages/lines";
 import { MESSAGE_TOOL, messageTools, pageLine, replyIdOf, TALKING_NAMES, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
 import { inOwnThread, ROUTINE_REPORT_OWN } from "../../bots/messages/ways";
@@ -121,7 +130,7 @@ import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { personReadDenied, personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
 import { windowsDriveHint } from "../../fence/win-network-drive";
 import { noNetworkHint } from "./network-hint";
-import { TreeRouter, bashFailed, elsewhereHint, pluginPlace, shellModeOf, treeBashFailed, type ShellMode, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
+import { TreeRouter, bashFailed, elsewhereHint, pluginPlace, shellModeOf, treeBashFailed, type ShellMode, type PluginRunsAt, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import { AttachmentBook } from "../../tree/computer-tools";
 import { insideEnginePlace } from "../../tree/engine-places";
 import { TreeDoor, treeResultText, type DoorTreeDeps, type RoutedCall, type RoutedOutcome, type TreeHandOffTools } from "../../tree/door";
@@ -345,11 +354,13 @@ export interface SmallSession {
 
 export interface BotDriverDeps {
   countTool?: SessionToolCount;
+  /** Times the model's answers (usage/answer-speed.ts). */
+  meter?: SessionMeter;
   /** Set for the local model's driver alone. */
   small?: SmallSession;
   execTool?(bot: string): boolean;
-  /** Whether the bot starts things by itself (its own switch): its instructions say so, and it is opened anew when that changes. */
-  startsThings?(bot: string): boolean;
+  /** Whether the bot sets routines by itself (its own switch; on where nobody says): its instructions say so, and it is opened anew when that changes. */
+  setsRoutines?(bot: string): boolean;
   /** The MOSS home: this driver's state; the runtime's own home (`MOSS_HOME`) and its transcripts are its store home under it (`storeHomeFor`). */
   home: string;
   profile?: string;
@@ -423,6 +434,7 @@ export interface BotDriverDeps {
   /** The core tools the session gets: lane D's `SendMessage` and `ListAgents` (`BotSide.tools`), lane K's `Agent` and
    *  `TaskStop` (`agentToolDefs`), and `Glossary`. Read at each build. */
   settingsGranted?(ctx: BotSessionContext): boolean;
+  personZone?(): string;
   coreTools?(ctx: BotSessionContext, origin: () => TurnOrigin | undefined, started?: () => TurnInput | undefined): readonly CoreToolDef[];
   /** The plugins' MCP servers for this session (lanes B and D's host, J's placement), and lane J's router
    *  (`ComputerNode.mcp`), which runs each call where its server is. */
@@ -434,6 +446,8 @@ export interface BotDriverDeps {
     /** The session's approval level now (a routine's, else its computer's): told to a plugin's server in each call's
      *  `_meta` (`moss/level`). Left out: calls carry none. */
     level?(ctx: BotSessionContext): Level | undefined; settled?(signal: AbortSignal | undefined, ctx: BotSessionContext): Promise<readonly string[] | void>;
+    /** What a plugin that is on still waits for, in words (`registry/waits.ts`), for `Glossary`; `ask` shows the person its sign-in here. */
+    waiting?(ctx: BotSessionContext, pluginId: string, ask: boolean): string | undefined;
     /** The plugins whose tools aren't listed yet, after a short wait (`stillAfterWait`), for `Glossary`. */
     starting?(ctx: BotSessionContext): Promise<readonly { id: string; name: string }[]>;
     /** The tools turned off since a session loaded them (`LoadsForgotten`): the bot loads them again before it calls them. */
@@ -533,6 +547,17 @@ export function takesTurnInput(msg: Record<string, unknown>): boolean {
   return msg.type === "result" && msg.terminal_reason !== "hook_stopped";
 }
 
+/** Whether a frame of the session's own thread says that its provider has the request of this generation: the runtime's word for it (`request_sent`,
+ *  agent SDK 0.0.172), which comes as a good answer begins; else, with an older runtime too, the first of the answer. A refusal with a status is an
+ *  answer as well (`statuses`), whether the request is then sent again or the turn ends. A request that got no answer of any kind says nothing here.
+ *  The frames of a compaction's or the reviewer's request never come. */
+export function saysSent(msg: Record<string, unknown>, statuses = true): boolean {
+  if (msg.type === "stream_event") return true;
+  if (msg.type === "assistant") return msg.error === undefined || msg.error === null;
+  if (msg.type === "system") return msg.subtype === "request_sent" || msg.subtype === "model_refusal_no_fallback" || (statuses && msg.subtype === "api_retry" && typeof msg.error_status === "number");
+  return statuses && msg.type === "result" && typeof msg.api_error_status === "number";
+}
+
 /** The persisted half of a session's runtime: the transcript's id; the background tasks its runtime runs (written as each
  *  starts and ends, so an engine that stops or crashes leaves them on disk); and those a runtime that went away took with
  *  it, which the bot is told of at its next turn (`cutTasksNote`), once. */
@@ -571,6 +596,8 @@ interface InputBook {
   taken: Set<number>;
   /** The first `told` inputs are taken, and the host was told so. */
   told: number;
+  /** Those the host was told went out to the model (`TurnControl.inputsSent`). */
+  sent: Set<number>;
   /** The host turn is over (its `turn` returned): what comes now is the host's to put back in line. */
   closed: boolean;
   /** Folds through their hooks while no runtime turn of this host turn ran (between two of them): pushed after the next
@@ -605,6 +632,8 @@ interface RunningTurn {
   /** Turns of the runtime's own (a background task's notification) that started while this one waited to: their frames
    *  take nothing of this turn's and their results end nothing of it (`#promptHold`). */
   foreign: number;
+  /** The runtime makes the conversation shorter: the request that is out is its own, not this turn's. */
+  compacting?: boolean;
   finish(end: TurnEnd): void;
   ended: boolean;
 }
@@ -617,6 +646,9 @@ export interface IncarnationLife {
 
 interface Incarnation {
   toolCalls?: ToolCalls;
+  meter?: AnswerMeter;
+  /** What its turns use and cost. */
+  cost?: TurnCost;
   names: ReturnType<typeof botModelNames>;
   query: Query;
   life: IncarnationLife;
@@ -816,6 +848,7 @@ export class BotSessionDriver implements SessionDriver {
   readonly canFold = true;
   /** Tells the host which of a turn's inputs the model took (`TurnControl.inputsTaken`); the host keeps the rest. */
   readonly acksInputs = true;
+  readonly tellsSent = true;
   readonly #ctx: BotSessionContext;
   readonly #fileFence: FileFence | undefined;
   /** The session's tree router (lane XC), with Bash's folder on another computer. */
@@ -1026,6 +1059,8 @@ export class BotSessionDriver implements SessionDriver {
   /** The person's read rules the open runtime was given (their signature): the runtime takes its managed tier only when it
    *  opens, so a rule added or taken away reopens it at the next turn start (`#ensureOpen`). */
   #builtPerson: string | undefined;
+  /** Whether it was told to set routines by itself when it was built. */
+  #builtRoutines = true;
   /** The open runtime's per-command sandbox (lane XC), ended with it. */
   #commandSandbox: { end(reason: string): void } | undefined;
 
@@ -1145,7 +1180,7 @@ export class BotSessionDriver implements SessionDriver {
       deps.pagesAgain?.set(ctx.sessionId, (callId, call) => this.#pageAgain(callId, call));
     }
     this.#fileFence = deps.fileFence?.(ctx);
-    this.#stoppedWrites = deps.stoppedWrites?.(ctx, () => this.#origin);
+    this.#stoppedWrites = this.#openNow() ? undefined : deps.stoppedWrites?.(ctx, () => this.#origin);
     const shell = deps.tree === undefined ? undefined : (deps.tree.shell ?? shellModeOf(ctx.shellMode));
     // Where an attached session starts: the computer recorded for it (its device is looked up again, so a rename of the
     // computer changes nothing); else its parent's current one (a side thread from its bot's conversation, but for a run that knows nothing of it); else its own. A
@@ -1397,13 +1432,13 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** Resolve the current host at invocation without changing the registered tools. */
-  #placeFor(server: BotMcpServer, tool: string): { at: string } | { line: string } | undefined {
+  #placeFor(server: BotMcpServer, tool: string): PluginRunsAt | undefined {
     const router = this.#router;
     if (router === undefined || router.shell !== "attached") return undefined;
     if (server.computers === undefined) return { at: router.attachedTo };
     const self = this.#d.tree?.directory.self() ?? this.#ctx.computer;
     const t = server.tools.find((x) => x.name === tool);
-    return pluginPlace({ self, phone: router.attachedPhone?.name, attached: router.attachedTo, computers: server.computers, directory: this.#d.tree?.directory }, t?.followsAttach === true);
+    return pluginPlace({ self, phone: router.attachedPhone?.name, attached: router.attachedTo, computers: server.computers, directory: this.#d.tree?.directory }, t?.followsAttach === true, server.atHome === true);
   }
 
   /** The approval check, then the pause and the lease again (review B1): the switch may have come on, or the lease
@@ -1678,7 +1713,7 @@ export class BotSessionDriver implements SessionDriver {
       // Clamped to what the runtime takes as a tool's answer (agent SDK 0.0.87, 100,000 characters) before it is kept.
       // The kept answer stays bound to this first pass's input: a second pass (the runtime's re-evaluation) gets this
       // answer whatever input it carries, and nothing runs again on the holder.
-      const content = text.length > TREE_ANSWER_MAX ? `${text.slice(0, TREE_ANSWER_MAX - 40)}\n… (cut at ${TREE_ANSWER_MAX} characters)` : text;
+      const content = toolPreview(text, TREE_ANSWER_MAX);
       const out = { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content, isError } } };
       mark.answered = true;
       mark.result = out;
@@ -2547,7 +2582,7 @@ export class BotSessionDriver implements SessionDriver {
     // The person's read rules this runtime holds (read with the sandbox at the turn's start, or now for a direct open).
     const person = hostSandbox !== undefined ? hostSandbox.person : this.#d.readRules?.();
     this.#builtPerson = person?.signature;
-    this.#builtAhead = this.#startsThings();
+    this.#builtRoutines = this.#setsRoutines();
     // A resumed chat keeps exactly its cached beginning, including the memory and environments as they stood.
     // Only an actual copy gets the routine's behaviour and shares another session's cache key.
     const previous = copied ?? (resume ? kept : undefined);
@@ -2555,7 +2590,7 @@ export class BotSessionDriver implements SessionDriver {
     const reuse = previous !== undefined && previous.open === open;
     const systemPrompt = small !== undefined ? small.prompt(ctx) : reuse ? previous.prompt : harnessPrompt({
       bot: { id: bot.id, name: typeof bot.name === "string" ? bot.name : (bot.name as { en: string }).en, instructions: ownThread ? inOwnThread(bot.instructions) : bot.instructions },
-      ...(ownThread ? { ownThread: true as const } : {}), ...(ownThread && this.#builtAhead ? { ahead: true as const } : {}),
+      ...(ownThread && others().some((t) => t.name === "CreateRoutine") ? { routines: this.#builtRoutines ? "itself" as const : "asked" as const } : {}),
       kind: asBot ? "bot" : ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(this.#router === undefined ? undefined : { shell: this.#router.shell }),
       ...(this.#router?.shell === "attached" ? { attached: true, attachedTo: this.#router.attachedTo } : {}),
       ...(this.#attachedNoteLine() === undefined ? {} : { attachedNote: this.#attachedNoteLine()! }),
@@ -2585,6 +2620,7 @@ export class BotSessionDriver implements SessionDriver {
       told: (change) => this.#textsTold(change),
       loaded: (tools) => this.#d.mcp?.loads?.loaded(ctx.sessionId, tools.map((n) => names.host(n))),
       ...(this.#d.mcp?.starting === undefined ? {} : { starting: () => this.#d.mcp!.starting!(ctx) }),
+      ...(this.#d.mcp?.waiting === undefined ? {} : { waiting: (pluginId: string, ask: boolean) => this.#d.mcp!.waiting!(ctx, pluginId, ask) }),
       gone: { ...GONE_TWINS, ...(ownThread ? GONE_OWN_THREAD : GONE_BOT_TOOLS) },
       bot: bot.id,
       // The tools only another environment has, on the ones this session attached to: found with their schemas, run with run_tool.
@@ -2733,7 +2769,7 @@ export class BotSessionDriver implements SessionDriver {
       disallowedTools: [...(base.disallowedTools ?? []), ...(small !== undefined ? [] : GONE_BUILTINS)],
       // `Glossary` finds and loads what isn't loaded (the agent SDK's `hostToolSearch`); `Glob` and `Grep` start
       // on-demand (§6.7 [D]), as do plugin tools their manifest doesn't preload.
-      ...(small !== undefined ? { toolSearchEnabled: false, toolDescriptions: { ...small.toolWords }, persistSession: false, autoMemory: { enabled: false } } : this.#builtExec ? { execTool: true, toolSearchEnabled: false, ...(ownThread ? { topLevelNames: { ...TALKING_NAMES } } : {}) } : {
+      ...(small !== undefined ? { toolSearchEnabled: false, toolDescriptions: { ...small.toolWords }, persistSession: false, autoMemory: { enabled: false } } : this.#builtExec ? { execTool: true, toolSearchEnabled: false, execManualNote: scriptWords(this.#router?.shell, ctx.computer), ...(ownThread ? { topLevelNames: { ...TALKING_NAMES } } : {}) } : {
         hostToolSearch: GLOSSARY_TOOL_NAME,
         toolSearchEnabled: true,
         deferTools: ON_DEMAND_BUILTINS.map((t) => t.name),
@@ -2787,7 +2823,9 @@ export class BotSessionDriver implements SessionDriver {
     // The runtime's lock key follows the session's computers from its first call (and again for a runtime opened anew).
     await this.#door?.applyRuntimeHints();
     names.bind(options);
-    const q = blocking("bot runtime: query start", () => (this.#d.query ?? sdkQuery)({ prompt: queue, options }));
+    // A script's clock stands still while a card for one of its calls waits, whoever raised it.
+    const forScript = this.#builtExec ? withCardWaits(options, toolUseIdOf, (callId, waits) => { void q.setExecCard?.(callId, waits).catch(() => { /* the runtime ended */ }); }) : options;
+    const q: ReturnType<typeof sdkQuery> = blocking("bot runtime: query start", () => (this.#d.query ?? sdkQuery)({ prompt: queue, options: forScript }));
     this.#generation += 1;
     let claimed = 0;
     const projector = createProjector({
@@ -2809,6 +2847,7 @@ export class BotSessionDriver implements SessionDriver {
       inc.toolCalls = new ToolCalls((name, field) => countTool(ctx.sessionId, name, field), schemas,
         (name, failed) => countTool.result?.(ctx.sessionId, name, failed));
     }
+    inc.meter = this.#d.meter?.(ctx.sessionId, () => this.#ctx.current().model);
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
     this.#repairHistory = false;
@@ -2884,6 +2923,7 @@ export class BotSessionDriver implements SessionDriver {
       }
     } finally {
       inc.closed = true;
+      this.#warnings.over();
       // A copy that waited for what it had started (`goesOn`) would wait for good: it hears that it is gone, and goes on.
       const lost = this.#inc === inc && !this.#stopped && !inc.life.closing && this.#ctx.task !== undefined && (this.#turn === undefined || this.#turn.ended) ? [...inc.tasks][0] : undefined;
       if (this.#inc === inc) {
@@ -2900,7 +2940,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** Whether this driver's runtime gets the messaging tools: a bot's own conversation, on a model that can call them. */
-  #startsThings(): boolean { return this.#d.startsThings?.(this.#ctx.botId) === true; }
+  #setsRoutines(): boolean { return this.#d.setsRoutines?.(this.#ctx.botId) !== false; }
   #takesMessages(): boolean {
     if (this.#d.messages === undefined || this.#d.small !== undefined || this.#ctx.kind !== "bot") return false;
     const row = rowForTag(this.#ctx.current().model);
@@ -2908,6 +2948,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   readonly #talking = new Set<string>();
+  readonly #warnings = new RuntimeWarnings();
 
   /** This conversation as a copy of it begins (`copied-chat.ts`): its runtime open and as its next turn would have it. None where it has no saved one here. */
   async copyBase(): Promise<CopiedChat | undefined> {
@@ -3041,7 +3082,7 @@ export class BotSessionDriver implements SessionDriver {
   #messageTools(): CoreToolDef[] {
     const messages = this.#d.messages!, session = this.#ctx.copyOf ?? this.#ctx.sessionId;
     return messageTools({
-      messages, session,
+      messages, session, personZone: this.#d.personZone,
       page: async (callId) => this.#d.mcpApps?.sent(session, callId),
       answers: (given) => this.#answers(given),
       out: (text) => this.#hooks.messageOut(this.#hookSession, text),
@@ -3173,6 +3214,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   #accept(inc: Incarnation, msg: Record<string, unknown>): void {
+    inc.meter?.frame(msg);
     const batch = inc.projector.accept(msg as never);
     const t = this.#turn;
     const main = !(typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id.length > 0);
@@ -3214,10 +3256,12 @@ export class BotSessionDriver implements SessionDriver {
     }
     // In-turn compaction: the runtime's own, when the context fills (§6.3).
     if (main && msg.type === "system" && msg.subtype === "status" && msg.status === "compacting") {
+      if (t !== undefined) t.compacting = true;
       this.#emit({ type: "compaction", phase: "started", reason: "full" });
       void this.#hooks.compactBefore(this.#hookSession).catch(() => {});
     }
     if (main && msg.type === "system" && msg.subtype === "compact_boundary") {
+      if (t !== undefined) t.compacting = false;
       this.#emit({ type: "compaction", phase: "ended", reason: "full" });
       this.#rebuild = true;
       this.#taskAgain = this.#task !== undefined;
@@ -3229,6 +3273,8 @@ export class BotSessionDriver implements SessionDriver {
     for (const events of [batch.broadcast, batch.persist]) {
       for (const e of events) this.#emit(e.type === "tool_call" ? { ...e, name: inc.names.host(e.name) } : e as never);
     }
+    const warning = runtimeWarningOf(msg);
+    if (warning !== undefined && this.#warnings.says(warning)) this.#emit({ type: "continuity_warning", threadId: "main", warning: RUNTIME_NOTICE, text: warning });
     // The runtime's own turn `#promptHold` ended for the host: its wake goes now, and its result is no host turn's.
     if (main && msg.type === "result" && msg.terminal_reason === "hook_stopped" && inc.wakes.length > 0) {
       const w = inc.wakes.shift()!;
@@ -3246,6 +3292,7 @@ export class BotSessionDriver implements SessionDriver {
       t.startTaken = true;
       this.#taken(t.book, t.start);
     }
+    if (main && saysSent(msg, this.#d.small === undefined)) this.#wentOut(t);
     const folded = hostInputFoldedCount(msg);
     if (folded !== undefined) {
       const n = Math.min(folded, t.unfolded.length);
@@ -3262,6 +3309,7 @@ export class BotSessionDriver implements SessionDriver {
       // a call that was cancelled, timed out or never reported; it goes now, never onto a later call.
       inc.displays.clear();
       inc.apps.clear();
+      for (const row of (inc.cost ??= new TurnCost()).of(msg)) t.ctl.record({ ...row });
       const usage = msg.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | undefined;
       t.usage.inputTokens += (usage?.input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0) + (usage?.cache_creation_input_tokens ?? 0);
       t.usage.outputTokens += usage?.output_tokens ?? 0;
@@ -3301,10 +3349,17 @@ export class BotSessionDriver implements SessionDriver {
       const isError = msg.is_error === true || (typeof msg.subtype === "string" && msg.subtype.startsWith("error_"));
       if (terminal === "refusal") t.finish({ reason: "refusal", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) });
       else if (isError) {
+        const local = loadFailure(msg.provider_error_code);
+        if (local) {
+          t.finish({ reason: "failed", failure: "error", usage: { ...t.usage }, text: local, said: local });
+          return;
+        }
         const failed = classifyResult(msg as unknown as ResultFrame);
         // A fresh incarnation repairs damaged tool rounds on opening. Never
         // repeat the failed input, or close a runtime with work still running.
         if (failed.code === "malformed_request") this.#repairHistory = true;
+        // What didn't fit stays in the local model's own conversation, and nothing shortens that: the next turn begins a new one, or it would fail too.
+        if (failed.code === "context_overflow" && this.#d.small !== undefined) this.#smallFull = true;
         t.finish({
           reason: "failed", failure: "error", usage: { ...t.usage }, text: failed.code === "malformed_request" ? failed.message : typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})`,
           said: failureWords(failed.code, msg.result, providerOfModel(this.#ctx.current().model)),
@@ -3417,7 +3472,7 @@ export class BotSessionDriver implements SessionDriver {
         }
       }
     }
-    const toolsChanged = check && this.#d.small === undefined && (this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true) || this.#ownThread !== this.#takesMessages() || (this.#ownThread && this.#builtAhead !== this.#startsThings()));
+    const toolsChanged = check && this.#d.small === undefined && (this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true) || this.#ownThread !== this.#takesMessages() || (this.#ownThread && this.#builtRoutines !== this.#setsRoutines()));
     // The local model's small context is nearly full: its next turn starts a new, short conversation.
     const smallFull = open && this.#smallFull;
     const repair = this.#repairHistory && !this.goesOn() && !this.#chatCopies;
@@ -3634,7 +3689,7 @@ export class BotSessionDriver implements SessionDriver {
       this.#d.observe?.input?.(this.#ctx, input);
     } catch { /* an observer never fails the turn */ }
     const notes = await this.#hooks.turnStart(hs, ctl.signal).catch(() => []);
-    const book: InputBook = { ctl, given: 1, taken: new Set(), told: 0, closed: false, waiting: [] };
+    const book: InputBook = { ctl, given: 1, taken: new Set(), told: 0, sent: new Set(), closed: false, waiting: [] };
     // The turn's own input first through the hooks, then each fold behind it (`#inChain`). Subscribed for the whole host
     // turn, its runtime turns and the gaps between and after them: a fold that comes while no runtime turn runs is never
     // lost to an empty channel; it waits for the next runtime turn, or goes back to the host's line when none comes.
@@ -3780,7 +3835,9 @@ export class BotSessionDriver implements SessionDriver {
       this.#turn = t;
       const onAbort = () => void this.interrupt();
       ctl.signal.addEventListener("abort", onAbort, { once: true });
-      t.offAbort = () => ctl.signal.removeEventListener("abort", onAbort);
+      // The model on this computer may read for a minute before its answer begins: its door says when it has the request.
+      const offSent = this.#d.small === undefined ? undefined : onLocalSent(this.#ctx.sessionId, () => { if (!t.ended && t.compacting !== true) this.#wentOut(t); });
+      t.offAbort = () => { ctl.signal.removeEventListener("abort", onAbort); offSent?.(); };
       try {
         this.#push(inc, start.text);
         // Folds that came between two runtime turns of this host turn follow its start, in order.
@@ -3825,6 +3882,20 @@ export class BotSessionDriver implements SessionDriver {
       book.ctl.inputsTaken?.(book.told);
     } catch (err) {
       this.#log(`bot driver ${this.#ctx.sessionId}: telling the host its inputs were taken failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** A request of `t`'s has gone out to the model. It holds what the conversation held: every input taken so far, and the one the runtime's current turn
+   *  started from, whose entry it writes before the turn's first request. A fold counts from the request after its own frame. */
+  #wentOut(t: RunningTurn): void {
+    const { book } = t;
+    const now = [...book.taken, ...(t.foreign === 0 && t.start.index !== undefined ? [t.start.index] : [])].filter((n) => !book.sent.has(n));
+    if (now.length === 0) return;
+    for (const n of now) book.sent.add(n);
+    try {
+      book.ctl.inputsSent?.([...new Set(now)].sort((a, b) => a - b));
+    } catch (err) {
+      this.#log(`bot driver ${this.#ctx.sessionId}: telling the host its inputs went out failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -3894,12 +3965,12 @@ export class BotSessionDriver implements SessionDriver {
       if (input.text.trimStart().startsWith("/")) return text;
       const cut = this.#d.messages!.latest(this.#ctx.sessionId), told = cut?.cutOff !== true || cut.id === this.#cutOffTold;
       this.#cutOffTold = cut?.id;
-      return [...(told ? [] : [cutOffLine(cut)]), personLine(input), `${BOT_TURN_LINE.slice(0, -1)} ${ONLY_SENT}]`, text].filter((l) => l !== "").join("\n");
+      return [...(told ? [] : [cutOffLine(cut)]), personLine(input, this.#d.personZone?.()), `${BOT_TURN_LINE.slice(0, -1)} ${ONLY_SENT}]`, text].filter((l) => l !== "").join("\n");
     }
     if (input.from !== "user" || this.#ctx.kind !== "bot") return text;
     const read = this.#d.small === undefined ? besideMessage(input.text, text) : text;
     // Which message it answers and what they reacted to is said to every model.
-    const about = input.text.trimStart().startsWith("/") ? "" : personLine({ ...input, id: undefined });
+    const about = input.text.trimStart().startsWith("/") ? "" : personLine({ ...input, id: undefined }, this.#d.personZone?.());
     return about === "" ? read : `${about}\n${read}`;
   }
 
@@ -3959,7 +4030,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#releasePromptHolds("interrupt");
   }
 
-  async compact(req: { reason: "cache" | "full" | "user"; signal: AbortSignal }): Promise<{ compacted: boolean }> {
+  async compact(req: { reason: "cache" | "full" | "user"; signal: AbortSignal }): Promise<Compacted> {
     if (this.#stopped || req.signal.aborted) return { compacted: false };
     // A compaction is a model request: none while the pause holds or this computer doesn't run the bot (lane D's host
     // asks `mayStart` first too).
@@ -3967,9 +4038,9 @@ export class BotSessionDriver implements SessionDriver {
     return this.#whileWorking(() => this.#compact(req.signal));
   }
 
-  async #compact(signal: AbortSignal): Promise<{ compacted: boolean }> {
+  async #compact(signal: AbortSignal): Promise<Compacted> {
     const state = this.#readState();
-    if (this.#inc === undefined && !(await this.#hasTranscript(state.backendSessionId))) return { compacted: false };
+    if (this.#inc === undefined && !(await this.#hasTranscript(state.backendSessionId))) return { compacted: false, nothing: true };
     const inc = await this.#openAlone();
     if (this.#stopped || signal.aborted) return { compacted: false };
     const shorten = inc.query.compact?.bind(inc.query);
@@ -3977,6 +4048,7 @@ export class BotSessionDriver implements SessionDriver {
     await this.#hooks.compactBefore(this.#hookSession).catch(() => {});
     if (signal.aborted) return { compacted: false };
     let off: (() => void) | undefined;
+    let spent: TurnUsageEvent[] = [];
     const aborted = new Promise<"aborted">((resolve) => {
       const on = () => resolve("aborted");
       signal.addEventListener("abort", on, { once: true });
@@ -3985,9 +4057,13 @@ export class BotSessionDriver implements SessionDriver {
     try {
       // The host can move on before the runtime's own compaction settles.
       const compact = this.#whileWorking(() => during("bot runtime: compaction", shorten));
-      const r = await Promise.race([compact.then(() => "done" as const), aborted]);
+      const r = await Promise.race([compact, aborted]);
       if (r === "aborted") return { compacted: false };
+      // The next turn begins a new runtime, which adds up from nothing: what the summary cost is told now, where the runtime says it.
+      spent = (inc.cost ??= new TurnCost()).of(r as { modelUsage?: unknown });
     } catch (err) {
+      // The runtime keeps the last exchanges as they are: a conversation of no more than those has nothing to shorten.
+      if ((err as { code?: unknown } | null)?.code === "nothing_to_compact") return { compacted: false, nothing: true };
       this.#log("bot driver: compaction failed");
       return { compacted: false };
     } finally {
@@ -3997,7 +4073,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#rebuild = true;
     this.#textsForgotten();
     await this.#hooks.compactAfter(this.#hookSession).catch(() => {});
-    return { compacted: true };
+    return { compacted: true, ...(spent.length === 0 ? {} : { spent }) };
   }
 
   goesOn(): boolean { return (this.#inc?.tasks.size ?? 0) > 0 || this.#children.running; }

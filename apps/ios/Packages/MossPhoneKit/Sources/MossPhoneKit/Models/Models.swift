@@ -28,8 +28,11 @@ public struct Bot: Identifiable, Codable, Hashable, Sendable {
     public var state: BotState?
     public var computer: String?
     public var mainSession: String
+    /// The still picture of its character (`data:image/…;base64,…`), where it has one.
+    public var portrait: String?
     public init(id: String, name: String, model: String? = nil, effort: String? = nil, face: BotFaceSpec? = nil,
-                state: BotState? = nil, computer: String? = nil, mainSession: String) {
+                state: BotState? = nil, computer: String? = nil, mainSession: String, portrait: String? = nil) {
+        self.portrait = portrait
         self.id = id; self.name = name; self.model = model; self.effort = effort; self.face = face
         self.state = state; self.computer = computer; self.mainSession = mainSession
     }
@@ -281,7 +284,17 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
 
     /// What the bot can't say itself about the connection, a plan or its model: a card like a failed turn's, orange, or red when the model has ended.
     public enum Warning: Sendable { case internet, localModel, allowance, plan, modelEnded }
+    public var savedSecret: String?
+    public static func receipt(id: String, name: String, at: Int64) -> ChatMessage {
+        var row = ChatMessage(id: id, role: .note, text: name, at: at)
+        row.savedSecret = name
+        return row
+    }
     public var warning: Warning?
+    /// The words of a warning or a note of MOSS's own by their key, where the engine sends one.
+    public var told: Told?
+    /// The same in a coding session, which says it as a line of its own.
+    var lineWarning: Warning?
     public static func warning(_ warning: Warning, id: String, text: String, at: Int64) -> ChatMessage {
         var m = ChatMessage(id: id, role: .note, text: text, at: at)
         m.warning = warning
@@ -294,8 +307,10 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         return m
     }
 
-    /// Whose room it takes: an error or a warning stands where the bot's answer would.
-    var stands: MessageRole { isCard ? .bot : role }
+    /// Whose room it takes: an error, a warning or a question stands where the bot's answer would.
+    var stands: MessageRole { isCard || question != nil ? .bot : role }
+    /// Who had the last word with it, for what the bot says next: the person, where a question was answered (or skipped) in its card.
+    var left: MessageRole { question.map { [.answered, .skipped].contains($0.state) } == true ? .user : stands }
     var isCard: Bool { error || warning != nil }
     /// The cards of a bot's chat, errors and warnings alike: any message after one, the bot's or the person's, takes it away, and of each kind only the newest stands.
     static func settled(_ all: [ChatMessage]) -> [ChatMessage] {
@@ -432,6 +447,15 @@ public struct InputQuestion: Codable, Hashable, Sendable {
     public init(seq: Int64, start: Int64, end: Int64) { self.seq = seq; self.start = start; self.end = end }
 }
 
+/// What a coding session's agent left as it ended its turn (`SessionView.closing`): where things stand and, where the person has something to
+/// decide, its question with the answers it offers. It is over when they write, press an answer or put it away.
+public struct ClosingCard: Codable, Hashable, Sendable {
+    public let id, recap: String
+    public let ask: String?
+    public let actions: [String]
+    public init(id: String, recap: String, ask: String? = nil, actions: [String] = []) { self.id = id; self.recap = recap; self.ask = ask; self.actions = actions }
+}
+
 /// A session as `session.list` serves it (`SessionView`, the fields the phone draws).
 public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var repository: String?
@@ -480,6 +504,7 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     /// The session whose agent started it: it stands under that one until the person puts it elsewhere.
     public var startedBy: String?
     public var inputQuestion: InputQuestion?
+    public var closing: ClosingCard?
     /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
     public var icon: String?
     /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
@@ -533,8 +558,10 @@ public struct PairedComputer: Hashable, Sendable {
     public var deviceName: String
     /// When the link last carried anything (epoch ms), if it ever has.
     public var lastSeen: Int64?
-    public init(id: String = "default", name: String, deviceName: String, lastSeen: Int64? = nil) {
-        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen
+    /// `name` as this phone lists it: with what tells it apart, where this phone has two of one name.
+    public var shown: String
+    public init(id: String = "default", name: String, deviceName: String, lastSeen: Int64? = nil, shown: String? = nil) {
+        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.shown = shown ?? name
     }
 }
 
@@ -549,7 +576,10 @@ public struct PairedHost: Identifiable, Hashable, Sendable {
     public var reachable: Bool?
     /// One of the person's environments this phone has by one pairing with any of them: it leaves them all, never one.
     public var joined: Bool
-    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil, joined: Bool = false) {
+    /// `name`, which its engine goes by, as this phone lists it: with what tells it apart, where this phone has two of one name.
+    public var shown: String
+    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil, joined: Bool = false, shown: String? = nil) {
+        self.shown = shown ?? name
         self.joined = joined
         self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.isActive = isActive; self.reachable = reachable
     }
@@ -563,7 +593,7 @@ public struct PairingProposal: Hashable, Sendable {
     public init(pairingId: String, computer: String, words: [String]) { self.pairingId = pairingId; self.computer = computer; self.words = words }
 }
 
-public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, computerDeclined, unreachable, openInOtherApp(PhoneApp) }
+public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, computerDeclined, cancelledThere, connectionLost, unreachable, openInOtherApp(PhoneApp) }
 
 /// Only the state and identity from the engine's activity feed.
 public struct PhoneActivity: Decodable, Hashable, Sendable {
@@ -586,8 +616,8 @@ public struct RoutineListing: Decodable, Sendable {
     /// The line under the list, when an environment is away.
     static func words(_ away: [String]) -> String? {
         guard !away.isEmpty else { return nil }
-        let names = away.map(Sealed.visible).formatted(.list(type: .and).locale(Locale(identifier: "en")))
-        return away.count == 1 ? "\(names) is off. Its routines aren't shown here." : "\(names) are off. Their routines aren't shown here."
+        let names = away.map(Sealed.visible).formatted(.list(type: .and).locale(PhoneWords.current.language == "ja" ? PhoneWords.current.locale : Locale(identifier: "en")))
+        return away.count == 1 ? phoneText("{0} is off. Its routines aren't shown here.", names) : phoneText("{0} are off. Their routines aren't shown here.", names)
     }
 }
 
@@ -608,6 +638,15 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     /// Its runs of the last 30 days, and how many brought something.
     public struct Lately: Decodable, Hashable, Sendable { public let runs, brought: Int; public init(runs: Int, brought: Int) { self.runs = runs; self.brought = brought } }
     public let lately: Lately?
+    /// Who made it, as far as that is known, and when: its bot on its own time (`itself`), or in its conversation while the person talked.
+    public struct Made: Decodable, Hashable, Sendable { public let by: String; public let at: Int64?; public init(by: String, at: Int64? = nil) { self.by = by; self.at = at } }
+    public let made: Made?
+    public var madeWords: String? {
+        guard let made else { return nil }
+        guard let at = made.at else { return made.by == "itself" ? phoneText("Made on its own") : nil }
+        let day = Date(timeIntervalSince1970: Double(at) / 1000).formatted(Date.FormatStyle(locale: PhoneWords.current.locale).month(.abbreviated).day())
+        return made.by == "itself" ? phoneText("Made on its own, {0}", day) : phoneText("Made while you talked, {0}", day)
+    }
     /// It runs once, at one moment.
     public let once: Bool?
     /// Where it runs; none from a MOSS from before 2026-12-27, which has no choice of it.
@@ -620,7 +659,7 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     public var didntRun: Bool { once == true && pausedWhy != nil }
     /// "New York time", where its hours are another zone's; every so often is the same everywhere.
     public var zoneWords: String? {
-        guard let zone, once != true, schedule?.hasPrefix("every ") != true else { return nil }
+        guard let zone, zone != TimeZone.autoupdatingCurrent.identifier, schedule?.hasPrefix("every ") != true else { return nil }
         return phoneText("{0} time", Sealed.visible(zone.split(separator: "/").last.map(String.init) ?? zone).replacingOccurrences(of: "_", with: " "))
     }
     /// The schedule it has, as the engine keeps it; none for a routine something else starts.
@@ -628,8 +667,8 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     /// It can be changed: not a copy with another's id, nor one whose bot is gone.
     public var editable: Bool { state != "duplicate" && state != "bot-removed" }
     public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil,
-                lately: Lately? = nil, once: Bool? = nil, thread: RoutineThread? = nil, zone: String? = nil, computer: String? = nil) {
-        self.computer = computer; self.lately = lately; self.once = once; self.thread = thread; self.zone = zone
+                lately: Lately? = nil, once: Bool? = nil, thread: RoutineThread? = nil, zone: String? = nil, computer: String? = nil, made: Made? = nil) {
+        self.made = made; self.computer = computer; self.lately = lately; self.once = once; self.thread = thread; self.zone = zone
         self.id = id; self.bot = bot; self.name = name; self.state = state
         self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
     }
@@ -642,17 +681,21 @@ public enum EngineEvent: Hashable, Sendable {
     case activity(PhoneActivity)
     case answerFinished
     case botChanged(Bot)
+    /// A bot's record was told again: what stands for it may be another, a character that was removed too.
+    case botRecordChanged(bot: String)
     case botSummaryChanged(BotSummary)
     /// The person moved, pinned or unpinned a bot, here or elsewhere.
     case botOrderChanged(BotOrder)
     /// What a bot does on the screen changed (`screen_bot_changed`): read it again.
     case botScreenChanged(bot: String)
+    /// A computer in use changed (`screen_work_changed`), on any of the person's environments; nil: it is over there.
+    case screenWorkChanged(ScreenWorker, computer: String, ScreenWork?)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
     /// Only a live, dated start supplies an elapsed clock. A reconnect alone never starts a timer.
     case turnClock(subject: String, at: Int64)
     /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.
-    case turnStep(subject: String, text: String?)
+    case turnStep(subject: String, text: String?, told: Told? = nil)
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to.
     case replyBubble(subject: String, text: String, first: Bool, answers: ReplyLink? = nil)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)
@@ -725,6 +768,24 @@ public enum LinkReach: Hashable, Sendable {
     case cantReach
     /// The environment answers, and says it isn't paired with this phone.
     case notPaired
+    /// Nothing is even tried: this phone can't use its own entry for the environment, and why.
+    case cantOpen(EntryTrouble)
+}
+
+/// Why this phone can't use the entry it has for an environment. That says nothing about the environment.
+public enum EntryTrouble: Hashable, Sendable {
+    /// The phone was started and not unlocked yet: its keys can't be read.
+    case locked
+    /// What it kept of the pairing isn't there any more, or can't be read.
+    case gone
+    /// The phone gives the app no network to dial on.
+    case network
+}
+
+/// The environment that was chosen has an entry here that can't be used.
+public struct EntryNotOpened: Error, Sendable {
+    public let trouble: EntryTrouble
+    public init(trouble: EntryTrouble) { self.trouble = trouble }
 }
 
 /// The code scanned is of an environment this phone is paired with already, and it was reached: nothing to pair.
@@ -834,8 +895,12 @@ public struct StartedElsewhere: Error, Equatable, Sendable {
     public var words: String
     public init(session: String, words: String) { self.session = session; self.words = words }
 }
+/// The message has left the line already: it was taken in, or taken back elsewhere.
+public struct MessageNotWaiting: Error, Sendable { public init() {} }
+
 /// An environment said why it didn't do it, in words for the person.
 public struct EnvironmentRefused: Error, Equatable, Sendable {
+    public static let archivedSession = EnvironmentRefused(words: "This session is archived. Restore it first.")
     public var words: String
     public init(words: String) { self.words = words }
 }
@@ -1058,6 +1123,8 @@ public enum StagingLimits {
     public static let chunkSize = 512 * 1024
     public static let maxFileBytes: Int64 = 50 * 1024 * 1024
     public static let maxFilesPerMessage = 10
+    /// The Mac's own (`USER_SEND_PICTURES_MAX`).
+    public static let maxPicturesPerMessage = 8
     public static func chunks(of data: Data) -> [Data] {
         stride(from: 0, to: data.count, by: chunkSize).map { data.subdata(in: $0..<min($0 + chunkSize, data.count)) }
     }

@@ -89,8 +89,8 @@ describe("appearance and the fallback order", () => {
     }
     // With no theme at all, the catalog itself follows the OS and resolves its inks.
     const bare = resolveTokens("dark", [], { systemAccent: "#0A84FF" });
-    expect([bare["color.accent"], bare["color.focus"], bare["island.accept"], bare["pill.accept"], bare["island.accept.text"], bare["pill.accept.text"]])
-      .toEqual(["#0A84FF", "#0A84FF", "#0A84FF", "#0A84FF", "#FFFFFF", "#FFFFFF"]);
+    expect([bare["color.accent"], bare["color.focus"], bare["pill.accept"], bare["pill.accept.text"]])
+      .toEqual(["#0A84FF", "#0A84FF", "#0A84FF", "#FFFFFF"]);
     expect(SYSTEM_ACCENT_TOKENS.every((n) => TOKENS.find((t) => t.name === n)?.follows === SYSTEM_ACCENT)).toBe(true);
     expect(Object.keys(AUTO_INKS).every((n) => TOKENS.find((t) => t.name === n)?.follows === AUTO_INK)).toBe(true);
     // No reading (Linux): the theme's accent, the value beneath "system", which G's floors cover.
@@ -108,9 +108,9 @@ describe("appearance and the fallback order", () => {
     expect(isValueForToken("color.accent.glyph", AUTO_INK)).toBe(true);
     expect(isValueForToken("color.text", AUTO_INK)).toBe(false);
     expect(isValueForToken("plugin.luna.glow", SYSTEM_ACCENT)).toBe(false);
-    expect(Object.values(AUTO_INKS).map((i) => i.floor)).toEqual([4.5, 3, 4.5, 3, 3]);
+    expect(Object.values(AUTO_INKS).map((i) => i.floor)).toEqual([4.5, 3, 4.5, 3]);
     expect(isValueForToken("color.accent.fill", SYSTEM_ACCENT)).toBe(true);
-    expect(isValueForToken("color.focus", SYSTEM_ACCENT) && isValueForToken("island.accept", SYSTEM_ACCENT) && isValueForToken("pill.accept", SYSTEM_ACCENT)).toBe(true);
+    expect(isValueForToken("color.focus", SYSTEM_ACCENT) && isValueForToken("pill.accept", SYSTEM_ACCENT)).toBe(true);
     expect(isValueForToken("pill.accept.text", AUTO_INK)).toBe(true);
     // The frame's variables are the shell's: no theme sets them.
     expect(FRAME_VARIABLES.map((v) => cssProperty(v.name))).toEqual(["--moss-frame-inset-top", "--moss-frame-window-controls", "--moss-frame-window-controls-end"]);
@@ -123,6 +123,12 @@ describe("appearance and the fallback order", () => {
     ]);
     const r = await validateTree({ readText: (p) => files.get(p), exists: (p) => files.has(p), listDirs: () => [] }, { folderName: "luna" });
     expect(r.issues.map((i) => `${i.code}:${i.path}`)).toEqual(["token_value:/tokens/color.text"]);
+    // One made when MOSS had its island goes on loading: a plain line says that those tokens colour nothing, and no value of theirs is used.
+    files.set("t.json", JSON.stringify({ theme: 1, name: "Luna", tokens: { "color.accent": "#5E2CA5", "island.surface": "#101010", "island.accept": "system" }, dark: { tokens: { "island.text": "#FFFFFF" } } }));
+    const old = await validateTree({ readText: (p) => files.get(p), exists: (p) => files.has(p), listDirs: () => [] }, { folderName: "luna" });
+    expect([old.ok, old.issues.map((i) => [i.severity, i.code, i.path, i.message])]).toEqual([true, [["warning", "token_unshown", "/tokens/island.surface", "`island.*`: MOSS has no island any more, so these tokens colour nothing; the rest of the theme works as before"]]]);
+    const drawn = resolveTokens("light", [{ tokens: { "color.accent": "#5E2CA5", "island.surface": "#101010" } }]);
+    expect([drawn["color.accent"], Object.keys(drawn).filter((n) => n.startsWith("island."))]).toEqual(["#5E2CA5", []]);
   });
 
   test("a window skin the app would drop a group of is a warning at validation, by appearance, with the app's reason", async () => {

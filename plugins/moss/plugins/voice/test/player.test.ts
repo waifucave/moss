@@ -2,11 +2,14 @@
 // utterance at a time in the device's speech turn, a bot's new reply replacing its own at once (in the same turn), an
 // asked one waiting, two bots first come first served, the user's stop and hold, the mute, and the mouth's cues.
 import { describe, expect, test } from "bun:test";
-import { SpeechPlayer, END_SLACK_MS, STALL_MS, WRITTEN_STALL_MS, type AudioContextLike, type AudioSourceLike, type DeviceTurn } from "../src/player";
+import { SpeechPlayer, END_SLACK_MS, STALL_MS, TURN_MS, WRITTEN_STALL_MS, type AudioContextLike, type AudioSourceLike, type DeviceTurn } from "../src/player";
 import { mergeLevels, measure, SpeechCues, SPEECH_FRAMES_MAX, FLUSH_MS } from "../src/levels";
 
 class FakeAudio implements AudioContextLike {
   currentTime = 0;
+  running = true;
+  async suspend() { this.running = false; }
+  async resume() { this.running = true; }
   readonly destination = {};
   readonly sources: (AudioSourceLike & { at?: number; dur: number; stopped: boolean })[] = [];
   createBuffer(_c: number, length: number, rate: number) {
@@ -21,6 +24,7 @@ class FakeAudio implements AudioContextLike {
   }
   /** Moves the audio clock on, ending the sources whose end has passed. */
   advance(seconds: number): void {
+    if (!this.running) return;
     this.currentTime += seconds;
     for (const s of this.sources) if (!s.stopped && s.at !== undefined && s.at + s.dur <= this.currentTime + 1e-9 && s.onended) { const f = s.onended; s.onended = null; f(); }
   }
@@ -30,6 +34,8 @@ function harness() {
   const audio = new FakeAudio();
   let now = 1_000_000;
   const timers: { at: number; fn: () => void; dead: boolean }[] = [];
+  /** How long each timer of the player's was set for. */
+  const waits: number[] = [];
   const log: string[] = [];
   const cues: { bot: string; frames: number; cut?: boolean }[] = [];
   /** The device turn as the platform runs it: one holder, first come first served. */
@@ -59,7 +65,7 @@ function harness() {
     take: (bot) => new Promise((resolve) => (holder === undefined ? grant(bot, resolve) : waiting.push({ bot, grant: resolve }))),
     cues: { frames: (bot, f) => cues.push({ bot, frames: f.length }), cut: (bot) => cues.push({ bot, frames: 0, cut: true }) },
     now: () => now,
-    setTimeout: (fn, ms) => { const t = { at: now + ms, fn, dead: false }; timers.push(t); return t; },
+    setTimeout: (fn, ms) => { waits.push(ms); const t = { at: now + ms, fn, dead: false }; timers.push(t); return t; },
     clearTimeout: (h) => { (h as { dead: boolean }).dead = true; },
   });
   const tick = async (ms: number) => {
@@ -71,7 +77,7 @@ function harness() {
   };
   const settle = () => new Promise((r) => setTimeout(r, 0));
   const occupy = (bot: string) => new Promise<DeviceTurn>((resolve) => (holder === undefined ? grant(bot, resolve) : waiting.push({ bot, grant: resolve })));
-  return { audio, player, log, cues, turns, tick, settle, occupy, get holder() { return holder; }, get now() { return now; } };
+  return { audio, player, waits, log, cues, turns, tick, settle, occupy, get holder() { return holder; }, get now() { return now; } };
 }
 
 /** `seconds` of a 220 Hz tone, pcm16-24k. */
@@ -221,6 +227,43 @@ describe("the player", () => {
     expect(h.holder).toBe("alpha");
     await h.tick(100);
     expect(h.holder).toBeUndefined();
+  });
+
+  test("while it waits for the first sound it looks again once that is overdue, not all the time", async () => {
+    const h = harness();
+    h.player.begin({ bot: "alpha", id: "u1" });
+    await h.settle();
+    expect(h.waits).toContain(STALL_MS);
+    expect(h.waits).not.toContain(Infinity);
+    await h.tick(STALL_MS);
+    expect(h.holder).toBeUndefined();
+  });
+
+  test("an answer longer than a turn may last takes a new one before that: who waits comes first, and it goes on where it was", async () => {
+    const h = harness();
+    h.player.begin({ bot: "alpha", id: "u1" });
+    await h.settle();
+    h.player.push("u1", tone(TURN_MS / 1000 + 20));
+    h.player.end("u1");
+    let other: DeviceTurn | undefined;
+    void h.occupy("beta").then((t) => { other = t; });
+    await h.tick(TURN_MS);
+    await h.settle();
+    expect([h.holder, h.audio.running, h.player.speaking("alpha")]).toEqual(["beta", false, false]);
+    await h.tick(60_000);
+    await other!.done();
+    await h.settle();
+    expect([h.holder, h.audio.running, h.player.speaking("alpha")]).toEqual(["alpha", true, true]);
+    expect(h.audio.sources.some((s) => s.stopped)).toBe(false);
+    // The mouth stands still with the voice, and gets the rest anew for when it goes on: as much as is left to hear.
+    const [first, cut, again] = h.cues;
+    expect([h.cues.length, cut!.cut]).toEqual([3, true]);
+    expect(Math.abs(again!.frames - (first!.frames * 20) / (TURN_MS / 1000 + 20))).toBeLessThan(20);
+    await h.tick(10_000);
+    expect(h.player.speaking("alpha")).toBe(true);
+    await h.tick(11_000);
+    await h.settle();
+    expect([h.holder, h.player.counters().cut]).toEqual([undefined, 0]);
   });
 
   test("a turn the platform ends (its limit) stops the utterance", async () => {

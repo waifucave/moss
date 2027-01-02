@@ -37,7 +37,7 @@ describe("pluginOkTicks", () => {
     const lines: string[] = [];
     const t = pluginOkTicks(() => ({ mcpTicks: { installed: () => { throw new Error("levels/ can't be written"); } } }), (l) => lines.push(l));
     expect(() => t.approved("acme/blender")).not.toThrow();
-    expect(lines).toEqual(["[parts] acme/blender's MCP servers couldn't be ticked on this computer: levels/ can't be written"]);
+    expect(lines).toEqual(["[parts] acme/blender's MCP servers couldn't be ticked on this environment: levels/ can't be written"]);
     expect(t.waiting).toBe(0);
   });
 });

@@ -56,7 +56,8 @@ export function useWindowKeys(keys: WindowKeys): boolean {
       }
       if (e.metaKey || e.ctrlKey) return;
       if (e.key === "Escape") {
-        if (document.querySelector(OPEN) !== null) return;
+        // A private request handles Escape on its form. Don't stop the bot or close the side panel first.
+        if (at.closest("[data-secret-card]") !== null || document.querySelector(OPEN) !== null) return;
         // The message box stops a turn itself; from anywhere else Escape presses the Stop that is shown.
         const stop = at === messageBox() ? null : document.querySelector<HTMLButtonElement>(".conversation:not([hidden]) [data-stop]");
         if (k.onClose !== undefined) take(k.onClose);

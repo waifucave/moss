@@ -7,6 +7,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CORE_EVENT_NOTIFICATION } from "@waifucave/moss-protocol";
+import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { daemonEndpoint, dial, type DaemonClient } from "../src/main/client";
 import { messageOf, MossEngine } from "../src/main/engine";
 import type { Message } from "../src/shared/view";
@@ -106,6 +108,17 @@ describe("the bots, from the engine", () => {
   });
 });
 
+describe("a connector's page in a message", () => {
+  // The frame waits for an answer to what it asked: where the engine refuses (the connector was removed, the engine started again), it gets one.
+  test("a request the engine refuses is answered as failed, so the page doesn't wait for ever; what asks for no answer gets none", async () => {
+    const { engine } = await setup();
+    const ask = (m: Record<string, unknown>) => engine.requestPage("juniper", "call_gone", { jsonrpc: "2.0", ...m }, false);
+    expect(await ask({ id: 7, method: "tools/call", params: { name: "week", arguments: {} } }))
+      .toEqual({ messages: [{ jsonrpc: "2.0", id: 7, error: { code: -32000, message: "The request wasn't completed." } }] });
+    expect(await ask({ method: "ui/notifications/initialized" })).toBeUndefined();
+  });
+});
+
 describe("the conversation", () => {
   test("a damaged history offers shortening on this bot without resending the message", async () => {
     const { engine, e } = await setup();
@@ -136,15 +149,27 @@ describe("the conversation", () => {
     expect(m?.text).toBe("<img src=x onerror=alert(1)><b>hi</b>");
   });
 
+  test("a project's rules that a cut-short save left unfinished are told in the window's language", () => {
+    setWindowStrings({ lang: "ja", strings: {} });
+    try {
+      expect(messageOf({ type: "continuity_warning", warning: "project_rules_unfinished", seq: 6, sessionId: "s", ts: 1, text: "/a/.claude/settings.json couldn't be finished after a save of it was cut short, so this project's rules in it, what it never allows among them, may not apply here. Check that file." })?.text).toStartWith("/a/.claude/settings.jsonの保存が途中で止まり");
+    } finally { setWindowStrings(EMPTY_STRINGS); }
+  });
+
   test("a turn that ended in an error is the conversation's failed note; one that ended well is no message", () => {
     expect(messageOf({ type: "continuity_warning", warning: "local_model", seq: 6, sessionId: "s", ts: 1, text: "No connection: answered by Small." })).toMatchObject({ from: "note", text: "No connection: answered by Small.", warning: "local_model" });
     for (const warning of ["waiting_for_internet", "waiting_for_allowance", "model_ended"]) expect(messageOf({ type: "continuity_warning", warning, seq: 6, sessionId: "s", ts: 1, text: "Said." })).toMatchObject({ from: "note", text: "Said.", warning });
+    const receipt = (kind: string) => messageOf({ type: "note", from: { kind }, label: "Saved secret", text: "API_KEY", seq: 4, sessionId: "s", ts: 1 });
+    expect(receipt("core")).toMatchObject({ savedSecret: "API_KEY", from: "note" });
+    expect(receipt("plugin")).not.toHaveProperty("savedSecret");
     // The engine's note about the person's plan is one too, without its label; a plugin's of the same name is a note.
     const plan = (from: object) => messageOf({ type: "note", from, label: "Paused by itself", seq: 6, sessionId: "s", ts: 1, text: "95 % is used." });
     expect(plan({ kind: "core" })).toMatchObject({ from: "note", text: "95 % is used.", warning: "plan" });
     expect(plan({ kind: "plugin", pluginId: "pack" })).not.toHaveProperty("warning");
     for (const label of ["Plugin stopped", "Earlier on Studio"]) expect(messageOf({ type: "note", from: { kind: "core" }, label, seq: 6, sessionId: "s", ts: 1, text: "Said." })).toBeUndefined();
     expect(messageOf({ type: "continuity_warning", warning: "compacted", seq: 6, sessionId: "s", ts: 1, text: "Compacted." })).toBeUndefined();
+    expect(messageOf({ type: "continuity_warning", warning: "runtime_notice", seq: 6, sessionId: "s", ts: 1, text: "It is no longer being saved." })).toMatchObject({ from: "note", text: "It is no longer being saved." });
+    expect(messageOf({ type: "hook_notice", level: "warning", seq: 6, sessionId: "s", ts: 1, threadId: "main", text: "careful" })).toBeUndefined();
     expect(messageOf({ type: "turn_completed", seq: 7, sessionId: "s", ts: 1, stopReason: "error" })).toMatchObject({ from: "note", failed: true });
     // A routine report given to the bot as a notification is not drawn at all: the bot's own reply follows it.
     expect(messageOf({ type: "routine_notification", seq: 12, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "Done: 3 mails.", failed: false, at: 1 })).toBeUndefined();
@@ -292,10 +317,14 @@ describe("presence and the router's placement", () => {
     expect(cards.get("card_kite_delete")).toBe("strip");
     // The engine's short question is the card's line behind the bell; an older engine's card says its own title there.
     expect(engine.view().cards.map((c) => [c.id, c.title])).toEqual([...cards.keys()].map((id) => [id, id === "card_kite_delete" ? "Run a command?" : "Submit the booking form?"]));
-    // Not in front: both go to the island, and the window draws neither.
-    presence.update({ focused: false, visible: true, showing: { kind: "bot", id: "juniper" } });
+    // Closed to the menu bar: both wait, and the window draws neither.
+    presence.update({ focused: false, visible: false, showing: { kind: "bot", id: "juniper" } });
     await until(() => engine.view().cards.length === 0);
-    expect(engine.placementOf("card_kite_delete")).toEqual({ kind: "island" });
+    expect(engine.placementOf("card_kite_delete")).toEqual({ kind: "elsewhere", tells: "host" });
+    // Open again behind another app: both are where they were.
+    presence.update({ focused: false, visible: true, showing: { kind: "bot", id: "juniper" } });
+    await until(() => engine.view().cards.length === 2);
+    expect(new Map(engine.view().cards.map((c) => [c.id, c.place]))).toEqual(cards);
   });
 
   test("a connection follows the events BEFORE it lists the cards: one raised in between, and one waiting at connect, are both placed and drawn, once", async () => {
@@ -409,7 +438,7 @@ describe("placements: an event always wins over a snapshot", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(engine.placementOf("card_snap")).toBeUndefined();
     // A reconnect: what the last connection's events said is forgotten; the new snapshot places it.
-    engine.notification("core.event", { type: "card_placed", card: "card_gone", place: { kind: "island" } });
+    engine.notification("core.event", { type: "card_placed", card: "card_gone", place: { kind: "elsewhere" } });
     const again = heldClient(card);
     const reattached = engine.attach(again.client);
     await until(() => again.answers.length === 1);
@@ -534,19 +563,36 @@ describe("MOSS with the background host (lane HS)", () => {
     expect(fresh.view().notice).toBe(HOST_DOWN_NOTICE);
   });
 
-  test("a card placed elsewhere (no window in front, no host) is told once; drawn again then elsewhere again, told again", async () => {
+  test("a card no engine's notice tells (a routine's run in a side thread) is told by MOSS while it waits and no host runs; a bot's own conversation has the engine's notice", async () => {
     const { engine } = await setup();
-    const told: { id: string; bot?: string; botName?: string }[] = [];
-    engine.onElsewhere((c) => told.push(c));
-    engine.notification("core.event", { type: "card_placed", card: "card_juniper_book", place: { kind: "elsewhere" } });
-    engine.notification("core.event", { type: "card_placed", card: "card_juniper_book", place: { kind: "elsewhere" } });
-    expect(told).toEqual([{ id: "card_juniper_book", bot: "juniper", botName: "Juniper" }]);
-    engine.notification("core.event", { type: "card_placed", card: "card_juniper_book", place: { kind: "conversation", program: "moss", window: "main" } });
-    engine.notification("core.event", { type: "card_placed", card: "card_juniper_book", place: { kind: "elsewhere" } });
-    expect(told).toHaveLength(2);
-    // An unknown or answered card is never told.
-    engine.notification("core.event", { type: "card_placed", card: "card_nobody", place: { kind: "elsewhere" } });
-    expect(told).toHaveLength(2);
+    const told: { id: string; botName?: string }[] = [];
+    engine.onOwnChange((id, _notice, botName) => told.push({ id, ...(botName !== undefined ? { botName } : {}) }));
+    engine.notification("core.event", { type: "host_changed", state: "absent" });
+    const { sealedCard } = await import("./fake-engine/fixtures");
+    const raise = (id: string, session: string) => {
+      engine.notification("core.event", { type: "card_requested", card: sealedCard({ id, kind: "tool", computer: "Studio", bot: "juniper", session, origin: "routine", issuedAt: Date.now(), expiresAt: null, fields: { title: { type: "text", text: "Run a command?" } }, options: [{ id: "deny", kind: "deny", label: "Deny" }, { id: "approve", kind: "approve", label: "Allow" }] } as never) });
+      engine.notification("core.event", { type: "card_placed", card: id, place: { kind: "elsewhere", tells: session.startsWith("t_") ? "moss" : "code" } });
+    };
+    raise("card_side", "t_run1");
+    raise("card_own_chat", "b_juniper");
+    expect(told).toEqual([{ id: "card_side", botName: "Juniper" }]);
+    expect(engine.botAsking("card_side")).toBe("juniper");
+    // The host tells it once it runs: MOSS's own goes.
+    const gone: string[] = [];
+    engine.onOwnChangeElsewhere((id) => gone.push(id));
+    engine.notification("core.event", { type: "card_placed", card: "card_side", place: { kind: "elsewhere", tells: "host" } });
+    expect(gone).toEqual(["card_side"]);
+    // What the engine's own notice tells (a bot's card in its conversation) MOSS says only where the engine names it: nobody else there shows that notice.
+    engine.notification("core.event", { type: "card_placed", card: "card_own_chat", place: { kind: "strip", program: "moss", window: "main" } });
+    expect(told).toHaveLength(1);
+    engine.notification("core.event", { type: "card_placed", card: "card_own_chat", place: { kind: "strip", program: "moss", window: "main", tells: "moss" } });
+    expect(told.splice(1)).toEqual([{ id: "card_own_chat", botName: "Juniper" }]);
+    // An unknown or answered card is never told; one waits until its answer, wherever that is given.
+    engine.notification("core.event", { type: "card_placed", card: "card_nobody", place: { kind: "elsewhere", tells: "moss" } });
+    expect(told).toHaveLength(1);
+    expect([engine.cardWaits("card_side"), engine.cardWaits("card_nobody")]).toEqual([true, false]);
+    engine.notification("core.event", { type: "card_resolved", id: "card_side", outcome: "approved" });
+    expect(engine.cardWaits("card_side")).toBe(false);
   });
 });
 
@@ -575,6 +621,60 @@ describe("a change the person made themselves (a device added)", () => {
     expect(seen).toEqual([card.id]);
   });
 
+  test("a plugin added in a terminal, with no window open: told once by a notification, and not while the background host tells it; an agent's the same way", async () => {
+    const { engine } = await setup();
+    const own: string[] = [];
+    engine.onOwnChange((id) => own.push(id));
+    const raise = async (id: string, more: object) => {
+      engine.notification("core.event", { type: "card_requested", card: { ...await addCard(), id, change: undefined, ...more } });
+      engine.notification("core.event", { type: "card_placed", card: id, place: { kind: "elsewhere" } });
+    };
+    engine.notification("core.event", { type: "host_changed", state: "absent" });
+    await raise("card_plug1", { kind: "plugin-ok" });
+    await raise("card_tool9", { kind: "tool", origin: "bot", bot: "luna" });
+    expect(own).toEqual(["card_plug1", "card_tool9"]);
+    engine.notification("core.event", { type: "host_changed", state: "running" });
+    await raise("card_plug2", { kind: "plugin-ok" });
+    expect(own).toEqual(["card_plug1", "card_tool9"]);
+    // In the window's strip it is the person's own, for Settings and the bell.
+    engine.notification("core.event", { type: "card_placed", card: "card_plug2", place: { kind: "strip", program: "moss", window: "main" } });
+    expect(engine.view().cards.find((c) => c.id === "card_plug2")).toMatchObject({ mine: true, place: "strip" });
+    expect(own).toEqual(["card_plug1", "card_tool9", "card_plug2"]);
+  });
+
+  test("the host given up while a card waits for a window: MOSS tells it then, once; a card in a bot's conversation has the bot's own notification", async () => {
+    const { engine } = await setup();
+    const own: string[] = [];
+    engine.onOwnChange((id) => own.push(id));
+    engine.notification("core.event", { type: "host_changed", state: "running" });
+    for (const [id, more] of [["card_plug5", {}], ["card_plug6", { bot: "luna", session: "b_luna" }]] as const) {
+      engine.notification("core.event", { type: "card_requested", card: { ...await addCard(), id, kind: "plugin-ok", change: undefined, fields: {}, ...more } });
+      engine.notification("core.event", { type: "card_placed", card: id, place: { kind: "elsewhere" } });
+    }
+    engine.notification("core.event", { type: "host_changed", state: "restarting" });
+    expect(own).toEqual([]);
+    engine.notification("core.event", { type: "host_changed", state: "absent", gaveUp: true });
+    engine.notification("core.event", { type: "host_changed", state: "absent", gaveUp: true });
+    expect(own).toEqual(["card_plug5"]);
+  });
+
+  test("one notification for a card that moves: MOSS behind tells it, minimised the background host does and MOSS's goes; without a host MOSS's stays", async () => {
+    const { engine } = await setup();
+    const told: string[] = [];
+    engine.onOwnChange((id) => told.push(`told ${id}`));
+    engine.onOwnChangeElsewhere((id) => told.push(`gone ${id}`));
+    const at = (place: object) => engine.notification("core.event", { type: "card_placed", card: "card_plug7", place });
+    engine.notification("core.event", { type: "card_requested", card: { ...await addCard(), id: "card_plug7", kind: "plugin-ok", change: undefined, fields: {} } });
+    at({ kind: "strip", program: "moss", window: "main" });
+    expect([told.splice(0), engine.tellsOwn("card_plug7")]).toEqual([["told card_plug7"], true]);
+    at({ kind: "elsewhere", tells: "host" });
+    expect([told.splice(0), engine.tellsOwn("card_plug7")]).toEqual([["gone card_plug7"], false]);
+    at({ kind: "elsewhere", tells: "moss" });
+    expect(told.splice(0)).toEqual(["told card_plug7"]);
+    at({ kind: "strip", program: "code", window: "main" });
+    expect(told.splice(0)).toEqual(["gone card_plug7"]);
+  });
+
   test("a coding agent's card names the session it opens, a bot's own card none", async () => {
     const { engine } = await setup();
     for (const [id, kind] of [["card_agent1", "agent-permission"], ["card_tool1", "tool"]] as const) {
@@ -587,19 +687,18 @@ describe("a change the person made themselves (a device added)", () => {
     expect(rows.find((c) => c.id === "card_tool1")?.session).toBeUndefined();
   });
 
-  test("placed in this window's strip, or waiting for a window, it is told to the app (the app notifies without raising or opening the window); the notice names the device and never the words; the island's elsewhere notification is not used", async () => {
+  test("placed in this window's strip, or waiting for a window, it is told to the app (the app notifies without raising or opening the window); the notice names the device and never the words", async () => {
     const { engine } = await setup();
     const told: { id: string; notice?: { title: string; body: string } }[] = [];
-    const elsewhere: string[] = [];
     engine.onOwnChange((id, notice) => told.push({ id, ...(notice !== undefined ? { notice } : {}) }));
-    engine.onElsewhere((c) => elsewhere.push(c.id));
+    // (No background host here: while there is one it tells what waits for a window, once.)
+    engine.notification("core.event", { type: "host_changed", state: "absent" });
     engine.notification("core.event", { type: "card_requested", card: await addCard() });
     engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "strip", program: "moss", window: "main" } });
     engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "elsewhere" } });
     expect(told.map((t) => t.id)).toEqual(["card_pair_x", "card_pair_x"]);
     expect(told[0]!.notice?.title).toBe("Pixel wants to join");
     expect(JSON.stringify(told)).not.toMatch(/apple|river|lantern|cobalt/);
-    expect(elsewhere).toEqual([]);
     // A strip in the other program's window is that program's to handle.
     engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "strip", program: "code", window: "main" } });
     expect(told).toHaveLength(2);
@@ -619,6 +718,14 @@ describe("the status line's inputs", () => {
     await until(() => step() === null);
     e.hear("juniper", { type: "turn_step", seq: 9, ts: 1, text: "Comparing two fares" });
     await until(() => step() === "Comparing two fares");
+    // In a Japanese window MOSS's own words are Japanese, by their key; what the model calls its own work stays.
+    setWindowStrings({ lang: "ja", strings: {} });
+    try {
+      e.hear("juniper", { type: "turn_step", seq: 9, ts: 1, text: "Reading notes.md", told: { key: "step.readingNamed", names: { a: "notes.md" } } });
+      await until(() => step() === "notes.mdを読んでいます");
+      e.hear("juniper", { type: "turn_step", seq: 9, ts: 1, text: "Checking the agents of the week" });
+      await until(() => step() === "Checking the agents of the week");
+    } finally { setWindowStrings(EMPTY_STRINGS); }
     e.hear("juniper", { type: "turn_completed", seq: 10, ts: 2, threadId: "main", stopReason: "end_turn", inputTokens: 0, outputTokens: 0 });
     await until(() => step() === undefined);
     expect(JSON.stringify(engine.view())).not.toContain("secret");
@@ -831,6 +938,15 @@ describe("the engine's notices", () => {
     engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-4", { at: 400, warning: "plan", said: "They start nothing." }), note("n-5", { at: 390, warning: "another" })] });
     expect(engine.view().notices!.items.slice(0, 2)).toMatchObject([{ id: "n-4", warning: "plan", said: "They start nothing." }, { id: "n-5" }]);
     expect(engine.view().notices!.items[1]).not.toHaveProperty("warning");
+    // The window says them in its language: they reach it as they came, with their keys (one of another shape is left out).
+    const told = { text: { key: "notice.allowanceDayTitle", names: { name: "MOSS Cloud" } } };
+    engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-4", { at: 400, warning: "waiting_for_allowance", text: "MOSS Cloud is used up for today", told }), note("n-5", { at: 390, text: "Two relays are on. Turn one off.", told: { text: 5 } })] });
+    setWindowStrings({ lang: "ja", strings: {} });
+    const [kind, plain] = engine.view().notices!.items;
+    setWindowStrings(EMPTY_STRINGS);
+    expect(kind).toMatchObject({ text: "MOSS Cloud is used up for today", told });
+    expect(plain!.text).toBe("Two relays are on. Turn one off.");
+    expect(plain).not.toHaveProperty("told");
     engine.notification("core.event", { type: "notice_changed", ts: 1, gone: true, notices: [note("n-4", { at: 400 }), note("n-5", { at: 390 })] });
     expect(engine.view().notices!.items[0]).toMatchObject({ count: 2 });
     engine.notification("core.event", { type: "notice_changed", ts: 2, gone: true, notices: [note("n-1"), note("n-3")] });
@@ -891,4 +1007,16 @@ describe("the library, from the engine", () => {
     expect(await engine.openShown("juniper", { library: "k.file_1" }, "open")).toEqual({ ok: true });
     expect(await engine.openShown("juniper", { library: "o.c1.Budget.xlsx" }, "open")).toEqual({ ok: false, why: "Laptop can't be reached." });
   });
+});
+
+test("a bot's conversation the person deleted is read again, so its old messages leave the page", async () => {
+  const { engine, client } = await setup();
+  const { bots } = await client.request<{ bots: { id: string; mainSession: string }[] }>("bot.records", {});
+  const session = bots.find((b) => b.id === "juniper")!.mainSession;
+  const again: string[] = [];
+  engine.onConversationReset((bot) => again.push(bot));
+  engine.notification(CORE_EVENT_NOTIFICATION, { type: "session_removed", id: "s_elsewhere_1" });
+  expect(again).toEqual([]);
+  engine.notification(CORE_EVENT_NOTIFICATION, { type: "session_removed", id: session });
+  expect(again).toEqual(["juniper"]);
 });

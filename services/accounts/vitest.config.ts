@@ -3,7 +3,7 @@
 // tests open and close. Every key is made fresh for the run, in memory; nothing is written to disk.
 // test/node/e2e.test.ts runs the same Worker against lane M's real sign-in stub instead.
 
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
@@ -20,8 +20,8 @@ const signingJwks = JSON.stringify({
 
 const ANON_KEY = "test-anon-key";
 const SERVICE_ROLE_KEY = "test-service-role-key";
-/** What the deletion told the fake services (hooks, push, the handshake), and whether they answer. */
-const erases: { host: string; path: string; method: string; claims: Record<string, unknown> }[] = [];
+/** What a deletion or a revoke told the fake services (hooks, push, the handshake), and whether they answer. */
+const erases: { host: string; path: string; method: string; claims: Record<string, unknown>; token?: string }[] = [];
 let servicesDown = false;
 let adminDown = false;
 const sessions = new Map<string, { id: string; anonymous: boolean }>();
@@ -43,8 +43,10 @@ async function fakeSupabase(request: Request): Promise<Response> {
       return json({ id: user.id, aud: "authenticated", role: "authenticated", is_anonymous: user.anonymous });
     }
     case "POST /__session": {
-      const body = (await request.json()) as { id: string; anonymous?: boolean };
-      const token = randomBytes(24).toString("base64url");
+      const body = (await request.json()) as { id: string; anonymous?: boolean; session?: string };
+      // A token as the project's are: a JWT whose claims name the session, the same over its refreshes.
+      const claims = Buffer.from(JSON.stringify({ sub: body.id, session_id: body.session ?? randomUUID() })).toString("base64url");
+      const token = `e30.${claims}.${randomBytes(24).toString("base64url")}`;
       sessions.set(token, { id: body.id, anonymous: body.anonymous ?? false });
       return json({ token });
     }
@@ -74,7 +76,7 @@ async function fakeSupabase(request: Request): Promise<Response> {
   return json({ msg: "not found" }, 404);
 }
 
-/** The other services' account wipe, recorded with the token's claims (read, not verified: the services' own tests
+/** The other services' account wipe and a removed device's, recorded with the token's claims (read, not verified: the services' own tests
  *  check the erase token; this checks what was sent). */
 async function fakeService(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -91,7 +93,7 @@ async function fakeService(request: Request): Promise<Response> {
   } catch {
     // recorded as sent
   }
-  erases.push({ host: url.host, path: url.pathname, method: request.method, claims });
+  erases.push({ host: url.host, path: url.pathname, method: request.method, claims, token });
   return new Response(null, { status: 204 });
 }
 
@@ -106,6 +108,7 @@ export default defineConfig({
           AUTH_ANON_KEY: ANON_KEY,
           SIGNING_JWKS: signingJwks,
           AUTH_SERVICE_ROLE_KEY: SERVICE_ROLE_KEY,
+          DELETION_SERVICES: "hooks,push,handshake",
           HOOKS_URL: "https://hooks.test",
           PUSH_URL: "https://push.test",
           HANDSHAKE_URL: "https://handshake.test",

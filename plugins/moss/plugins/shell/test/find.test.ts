@@ -60,6 +60,25 @@ describe("finding", () => {
     expect(groupsOf(things, "", undefined)[0]!.rows).toHaveLength(1);
   });
 
+  test("a phrase in quotes is one word; the kana's marks tell words apart; wide letters and a Mac's own spelling of a name are found", () => {
+    const things = [t("Harbour map"), t("Map of the harbour"), t("バスの時刻表"), t("パスの設定"), t("２０２６年"), t("がくふ.pdf".normalize("NFD"))];
+    expect(ids(things, '"harbour map"')).toEqual(["Harbour map"]);
+    expect(ids(things, "harbour map")).toHaveLength(2);
+    expect(ids(things, "バス")).toEqual(["バスの時刻表"]);
+    expect(ids(things, "2026")).toEqual(["２０２６年"]);
+    expect(ids(things, "がくふ")).toHaveLength(1);
+  });
+
+  test("2,000 matches announce the bound until the last session is found by name", () => {
+    const many = Array.from({ length: 2_000 }, (_, i) => t(`Draft ${i}`));
+    for (const kind of [undefined, "session"] as const) {
+      expect(groupsOf(many, "draft", kind)[0]?.limited).toBe(true);
+      const last = groupsOf(many, "draft 1999", kind)[0]!;
+      expect(last.limited).toBeUndefined();
+      expect(last.rows.map(r => r.thing.title)).toEqual(["Draft 1999"]);
+    }
+  });
+
   test("1,000 sessions are narrowed within a frame", () => {
     const things = sessionThings(Array.from({ length: 1_000 }, (_, i) => v(`s${i}`, { title: `Session ${i} about the ${["lantern", "harbour", "garden", "market"][i % 4]} hall`, root: `home/Studio/projects/p${i % 40}`, updatedAt: i })), words);
     groupsOf(things, "warm", undefined);

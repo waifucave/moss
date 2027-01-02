@@ -92,7 +92,7 @@ struct Holds<Content: View>: View {
                             HeldMessage(frame: held, outgoing: piece.outgoing, threads: threads, link: link, open: { values.openURL($0) }, chosen: reaction,
                                         react: { react(reaction == $0 ? nil : $0, piece, model) },
                                         reply: { if threads { model.open(threadOf: message, answer: true, lifted: $0, on: piece.on) } else { model.reply = MessageQuote(piece.words) } },
-                                        copy: { copy(piece) }, gone: { self.held = nil; links.holding = false; model.flight.held = nil }) {
+                                        copy: { copy(piece) }, report: piece.outgoing ? nil : values.reportAnswer.map { report in { report(piece.words) } }, gone: { self.held = nil; links.holding = false; model.flight.held = nil }) {
                                 content.environment(\.self, values).environment(\.holdsIn, nil)
                             }
                         }
@@ -238,6 +238,8 @@ private struct HeldMessage<Bubble: View>: View {
     /// How far down it was moved: the thread takes it from there.
     let reply: (CGFloat) -> Void
     let copy: () -> Void
+    /// Only for what a bot wrote (`AnswerReport`).
+    let report: (() -> Void)?
     let gone: () -> Void
     @ViewBuilder let bubble: () -> Bubble
     @State private var up = false
@@ -252,7 +254,12 @@ private struct HeldMessage<Bubble: View>: View {
     static var emojis: [String] { ["❤️", "👍", "👎", "😂", "‼️", "✅"] }
     private let gap: CGFloat = 10
     private var bar: CGSize { CGSize(width: 308, height: link == nil ? 50 : 0) }
-    private var menu: CGSize { link == nil ? CGSize(width: 230, height: 104) : CGSize(width: 264, height: 140) }
+    /// As high as its rows: they grow with the letters.
+    @State private var menuHeight: CGFloat?
+    @Environment(\.dynamicTypeSize) private var letters
+    private var menu: CGSize {
+        CGSize(width: letters.isAccessibilitySize ? bar.width : link == nil && report == nil ? 230 : 264, height: menuHeight ?? (link == nil ? report == nil ? 104 : 148 : 140))
+    }
 
     var body: some View {
         GeometryReader { g in
@@ -276,7 +283,8 @@ private struct HeldMessage<Bubble: View>: View {
                         .scaleEffect(up ? 1 : 0.5, anchor: outgoing ? .bottomTrailing : .bottomLeading).opacity(up && !picking ? 1 : 0)
                         .offset(x: side(bar.width), y: y - gap - bar.height)
                 }
-                actions(moved: y - frame.minY).frame(width: menu.width, height: menu.height)
+                actions(moved: y - frame.minY).frame(width: menu.width).fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { menuHeight = $0 }
                     .scaleEffect(up ? 1 : 0.5, anchor: outgoing ? .topTrailing : .topLeading).opacity(up && !picking ? 1 : 0)
                     .offset(x: side(menu.width), y: y + size.height + gap)
                 if picking { EmojiKeys { e in react(e); close() }.frame(width: 1, height: 1).opacity(0.02) }
@@ -301,7 +309,7 @@ private struct HeldMessage<Bubble: View>: View {
                 .buttonStyle(.plain).hoverEffect(.lift)
                 .accessibilityAddTraits(chosen == e ? .isSelected : [])
             }
-            Button { withAnimation(.smooth(duration: 0.25)) { picking = true } } label: { MossGlyph(.smile, size: 24).foregroundStyle(Theme.subtle).frame(width: 42, height: 42).contentShape(.circle) }
+            Button { withAnimation(.smooth(duration: 0.25)) { picking = true } } label: { MossGlyph(.smile, size: 24).dynamicTypeSize(...ComposerMetrics.iconCap).foregroundStyle(Theme.subtle).frame(width: 42, height: 42).contentShape(.circle) }
                 .buttonStyle(.plain).hoverEffect(.lift).accessibilityLabel("Another reaction")
         }
         .padding(.horizontal, 7).frame(height: bar.height)
@@ -318,6 +326,7 @@ private struct HeldMessage<Bubble: View>: View {
             } else {
                 action(phoneText("Reply"), .reply) { reply(moved); if threads { Task { await ThreadFlight.ready(); over = true; close() } } else { close() } }
                 action(phoneText("Copy"), .copy) { copy(); close() }
+                if let report { action(phoneText(AnswerReport.title), .flag) { close(); report() } }
             }
         }
         .padding(.vertical, 8)
@@ -325,8 +334,8 @@ private struct HeldMessage<Bubble: View>: View {
     }
     private func action(_ title: String, _ icon: MossIcon, _ act: @escaping () -> Void) -> some View {
         Button { act() } label: {
-            HStack(spacing: 14) { MossGlyph(icon, size: 21).frame(width: 24); Text(title).font(.body); Spacer(minLength: 0) }
-                .foregroundStyle(Color.primary).padding(.horizontal, 22).frame(height: 44).contentShape(.rect)
+            HStack(spacing: 14) { MossGlyph(icon, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 24); Text(title).font(.body); Spacer(minLength: 0) }
+                .foregroundStyle(Color.primary).padding(.horizontal, 22).padding(.vertical, 6).frame(minHeight: 44).contentShape(.rect)
         }
         .buttonStyle(.plain)
     }

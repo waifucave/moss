@@ -1,4 +1,5 @@
 import type { ResultFrame } from "./conversation";
+import { LOCAL_PROVIDER_ID } from "@waifucave/clover-provider-runtime";
 import { accountProviders } from "../runtime-sdk/account-use";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { classifyResult, historyDetail, isDataSharingRefusal, NOT_OPENED_AGAIN, NOT_STARTED, readableFailureText, requestFailure, runtimeFailureClass, sanitizeDetail, vendorFrameMessage, type AgentErrorCode } from "./errors";
@@ -12,7 +13,7 @@ import { classifyResult, historyDetail, isDataSharingRefusal, NOT_OPENED_AGAIN, 
  * `errors.ts` has made a code of. The runtime's class is asked first where it says more than the code: an account without credit comes as
  * a 400, and a provider that went silent has the code of one that can't be reached.
  */
-type Kind = AgentErrorCode | "silent" | "plan_used_up" | "not_sent" | "no_key" | "data_sharing";
+type Kind = AgentErrorCode | "silent" | "plan_used_up" | "not_sent" | "no_key" | "data_sharing" | "local_memory" | "local_start" | "local_stopped" | "local_moved" | "local_long";
 
 export interface Provider { name: string; /** A server on the person's own environment (Ollama, LM Studio). */ local: boolean }
 
@@ -40,7 +41,11 @@ export function providerOfModel(model: string): string | undefined {
   return at > 0 ? model.slice(0, at) : undefined;
 }
 
-const AGENT_GONE = "The agent stopped unexpectedly. Try again.";
+/** An agent whose program ended, or whose link broke, in the middle of its work. */
+export const AGENT_GONE = "The agent stopped unexpectedly. Try again.";
+
+/** The model or the effort a session is set to isn't taken: only another choice helps. */
+export const CHOOSE_ANOTHER = "MOSS couldn't send this to the model as it is set. Choose another model or effort.";
 
 const SENTENCE: Readonly<Record<Kind, (p: Provider) => string>> = {
   network: (p) => (p.local ? `${p.name} didn't answer. Check that it is running, then try again.` : `${p.name} can't be reached. Check your internet connection, then try again.`),
@@ -58,7 +63,7 @@ const SENTENCE: Readonly<Record<Kind, (p: Provider) => string>> = {
   image_limit: () => "The pictures exceed the model's limit. Send fewer or smaller pictures.",
   request_conflict: (p) => `${p.name} couldn't take this request just now. Try again in a moment.`,
   bad_request: (p) => `${p.name} couldn't accept the request from MOSS. Check the model settings.`,
-  not_sent: () => "MOSS couldn't send this to the model as it is set. Choose another model or effort.",
+  not_sent: () => CHOOSE_ANOTHER,
   max_output_tokens: () => "The answer reached the longest this model can write. Ask it to go on.",
   max_turns: () => "It stopped after too many steps. Send a message to go on.",
   max_budget: () => "It reached its spending limit and stopped. Send a message to go on.",
@@ -69,6 +74,11 @@ const SENTENCE: Readonly<Record<Kind, (p: Provider) => string>> = {
   pause_turn_limit: () => "The model kept pausing, so MOSS stopped it. Send a message to go on.",
   data_retention: () => "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model.",
   data_sharing: () => "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model.",
+  local_memory: () => "There isn't enough free memory for the local model right now. Close something, then try again.",
+  local_start: () => "The local model couldn't start on this environment. Try again, or choose another model.",
+  local_stopped: () => "The local model stopped while it was answering. Try again, or choose another model.",
+  local_moved: () => "The local model's files were moved or deleted. MOSS is looking for them: try again in a moment.",
+  local_long: () => "That was too much for the local model at once. Send less, or choose another model.",
   aborted: () => "The answer was stopped before it was finished.",
   process_death: () => AGENT_GONE,
   protocol_decode: () => AGENT_GONE,
@@ -83,8 +93,29 @@ const FROM_PROVIDER: ReadonlySet<Kind> = new Set(["rate_limit", "server", "auth"
 const PLAN_USED_UP = /usage limit reached/i;
 const NOT_SENT = "provider request failed (capability)";
 
-function kindOf(code: AgentErrorCode, raw: unknown): Kind {
+/** The local model's own engine says why it doesn't answer (the agent SDK's `local-engine/engine.ts`, `local-model/service.ts`): that is no fault of the model or
+ *  effort chosen. */
+const LOCAL_SAYS: readonly [RegExp, Kind][] = [
+  [/enough free memory for the local model/, "local_memory"],
+  [/The local model's files were moved or deleted/, "local_moved"],
+  [/The local model stopped while it was answering/, "local_stopped"],
+  [/The local model (?:couldn't start|took too long to start|was stopped while it was starting)/, "local_start"],
+];
+
+/** The runtime's own account of a chat that no longer fits (its reactive compaction didn't run, or failed). */
+const TOO_LONG = /^The conversation no longer fits the model's context window/;
+export const chatTooLong = (text: string | undefined): boolean => text !== undefined && TOO_LONG.test(text);
+
+/** The code a person's screen acts on. A chat on the local model isn't shortened (`context_overflow` offers that): its next message begins anew by itself. */
+export const shownCode = (code: AgentErrorCode, provider: string | undefined): AgentErrorCode => (code === "context_overflow" && provider === LOCAL_PROVIDER_ID ? "bad_request" : code);
+
+function kindOf(code: AgentErrorCode, raw: unknown, provider?: string): Kind {
   const text = typeof raw === "string" ? raw : "";
+  if (provider === LOCAL_PROVIDER_ID) {
+    if (code === "context_overflow") return "local_long";
+    const own = LOCAL_SAYS.find(([says]) => says.test(text));
+    if (own !== undefined) return own[1];
+  }
   if (code === "data_retention") return isDataSharingRefusal(text) ? "data_sharing" : code;
   if (text.includes(NOT_SENT)) return "not_sent";
   const named = runtimeFailureClass(text);
@@ -127,7 +158,7 @@ function asSentence(raw: string | undefined): string | undefined {
   if (text.length <= PROVIDER_SAID_MAX) return /[.!?…]$/.test(text) ? text : `${text}.`;
   const cut = text.slice(0, PROVIDER_SAID_MAX);
   const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
-  return end > 40 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(" "))}…`;
+  return end > 40 ? cut.slice(0, end + 1) : undefined;
 }
 
 /** The provider's own message in a failure's text, when it is a sentence. */
@@ -144,7 +175,7 @@ export function providerSaid(raw: unknown): string | undefined {
 export function failureWords(code: AgentErrorCode, raw?: unknown, provider?: string): string {
   // MOSS's own words for an agent that never began are said as they are.
   if (raw === NOT_STARTED || raw === NOT_OPENED_AGAIN) return raw;
-  const kind = kindOf(code, raw);
+  const kind = kindOf(code, raw, provider);
   const who = providerNamed(provider);
   const said = FROM_PROVIDER.has(kind) ? providerSaid(raw) : undefined;
   // (A free allowance is no plan of the person's. Where the message waits for it, `allowance-wait.ts` says until when instead.)
@@ -172,15 +203,20 @@ const RUNTIME_FAILURE = /^provider request failed(?: \([a-z_]+\))?: /;
  * (`provider`: whom it asked). Another maker's agent (Codex, Claude Code, OpenCode …) names none: a sentence stays as it is, and a body in
  * it never reaches the person: its message does, when it is a sentence.
  */
-export function agentFailureWords(text: string, provider?: string): string {
+export function agentFailureWords(text: string, provider?: string): string { return agentFailure(text, provider).words; }
+
+/** The same with the failure's code, by which the apps say MOSS's own sentence in the person's language. None for what another maker's agent said itself. */
+export function agentFailure(text: string, provider?: string): { words: string; code?: AgentErrorCode } {
   if (RUNTIME_FAILURE.test(text)) {
     const status = /^[^\n]*?: HTTP (\d{3})\b/.exec(text)?.[1];
-    return failureWords(classifyResult({ type: "result", subtype: "success", terminal_reason: "api_error", api_error_status: status === undefined ? null : Number(status), result: text } as ResultFrame).code, text, provider);
+    const { code } = classifyResult({ type: "result", subtype: "success", terminal_reason: "api_error", api_error_status: status === undefined ? null : Number(status), result: text } as ResultFrame);
+    return { words: failureWords(code, text, provider), code: shownCode(code, provider) };
   }
+  if (chatTooLong(text)) return { words: failureWords("context_overflow", text, provider), code: shownCode("context_overflow", provider) };
   const at = text.search(/[{[]\s*"|\[\s*\{|<!doctype|<html/i);
-  if (at < 0) return text;
+  if (at < 0) return { words: text };
   const said = text[at] === "<" ? undefined : asSentence(messageIn(text.slice(at)));
-  return said === undefined ? "The agent couldn't go on. Try again." : `The agent couldn't go on. It was told: ${said}`;
+  return { words: said === undefined ? "The agent couldn't go on. Try again." : `The agent couldn't go on. It was told: ${said}` };
 }
 
 /** The runtime's failure at the end of what the agent said before it. */

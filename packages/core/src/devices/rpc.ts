@@ -34,6 +34,8 @@ import { LINK_FEATURE_ONE_GROUP } from "../links/one-group";
 import type { FileDeviceRegistry } from "./registry";
 import { ANSWER_KEY_ROTATE_MAX_SKEW_MS, type AnswerKeyRotationRefusal, rotateOwnAnswerKey } from "../approvals/answer-key-rotation";
 import { nameInLine } from "../approvals/title-name";
+import { namedHere } from "../links/away";
+import { isPhoneCaller } from "../rpc/phone-door";
 import type { CardWords } from "../approvals/card-words";
 
 /** A JSON-RPC failure with the code a client branches on (lane D's shape). Its message never holds a secret. */
@@ -46,6 +48,7 @@ export class MethodError extends Error {
 
 export interface MethodContext {
   caller: Caller;
+  terminalClosed?: AbortSignal;
   /** Made at another of the person's environments, which carried it here (rpc/handler.ts). */
   from?: { device: string };
 }
@@ -143,6 +146,8 @@ export interface DevicesMethodsDeps {
   /** The main computer (the links' `main`); without it `main.*` answer that there's no lease here. */
   main?: Pick<MainComputerHandle, "lease" | "coordinator">;
   account?: AccountClient;
+  /** Opens a page in the person's browser on this environment; it rejects with why it couldn't. */
+  openPage?(url: string): Promise<void>;
   /** The person's devices as one group (the links' `oneGroup`). */
   oneGroup?: { leave(): Promise<void>; removedHere(): BelongRecord[]; addBack(id: string): DeviceRecord; members(): BelongRecord[]; statements(): Required<GroupSet>; samePhone(a: string, b: string): Promise<void>; replacesPhone(old: string, now: string): Promise<void>; seen?(id: string): { since?: number; at?: number } };
   /** Where a computer is reached (the links' `whereIs`). */
@@ -158,9 +163,9 @@ export interface DevicesMethodsDeps {
   /** `false`: `device.answerKey.set` is served elsewhere, from before the links start (the daemon's `answerKeyMethods`
    *  over the registry as soon as it opens): a device's own answer key is local state and never waits on a link. */
   answerKey?: false;
-  /** Lane XC: whether one of the person's apps or phones is connected to this engine now. While one is, a pairing or a
-   *  removal made in a terminal also raises the engine's own card there and waits for its answer (the typed words stay);
-   *  the terminal alone suffices only when none is (a server's case). Without it: as if none is. */
+  /** Whether a local app can answer the add card. Defaults to personAt for existing hosts. */
+  pairingApp?: () => boolean;
+  /** Whether one of the person's apps or phones is connected now. */
   personAt?: () => boolean;
   /** Where a change made in a terminal with no app or phone connected is kept until one connects and is shown it once
    *  (`terminal-changes.ts`); with `log`, the one plain line the engine writes for it. */
@@ -206,6 +211,7 @@ export const LEAVE_WORDS = {
 export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodHandler> {
   const M = DEVICES_METHODS;
   const { registry, pairing } = deps;
+  const selfName = (): string => registry.self().name;
   /** A device's card (§5.5): the engine's own title and sentence, and what a device calls itself only as the value of a row of its
    *  own, never inside a sentence, so no character in a name can close or continue what the engine says. */
   const changeCard = (words: CardWords, change: "device-add" | "device-revoke" | "main-computer", options: ApprovalRequest["options"], title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: ApprovalRequest["computersOnly"]): ApprovalRequest => ({
@@ -216,10 +222,13 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
   // The add card (§5.5): the engine raises it, with its own four words and the other device's name, on every pairing an app began
   // (a page's included) the moment the words step is reached; the person compares the words on the card and presses it. A
-  // pairing the user's own terminal began is confirmed there instead (`device.pair.confirm` with the words typed). The card is
-  // raised once per pairing, and what a card says is the engine's, never a caller's.
+  // pairing the user's own terminal began is confirmed there instead (`device.pair.confirm` with the words typed). The device that
+  // joins, by its app or its terminal, is asked nothing. The card is raised once per pairing, and what a card says is the engine's,
+  // never a caller's.
   const cardDriven = new Set<string>();
   const asked = new Map<string, Promise<ChangeResult>>();
+  /** The pairings confirmed or joined from this environment's terminal: noted once they are paired. */
+  const byTerminal = new Set<string>();
   /** Each pairing's card is withdrawn when the pairing ends any other way (cancelled, failed, a wrong guess): a yes on it later adds nothing. */
   const withdraw = new Map<string, AbortController>();
   const askToAdd = (pairingId: string): Promise<ChangeResult> => {
@@ -274,9 +283,13 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
         withdraw.delete(c.pairingId);
         cardDriven.delete(c.pairingId);
         asked.delete(c.pairingId);
+        byTerminal.delete(c.pairingId);
         return;
       }
       const pid = c.pairing.view.pairingId;
+      if (c.pairing.status === "paired" && byTerminal.delete(pid) && deps.personAt?.() !== true) {
+        noteTerminal({ kind: "paired", device: c.pairing.peer?.id ?? pid, name: c.pairing.peer?.name ?? "(no name)", at: deps.clock.now() });
+      }
       if (c.pairing.status === "failed" || c.pairing.status === "cancelled") {
         withdraw.get(pid)?.abort();
         return;
@@ -410,7 +423,9 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       const self = registry.self().id;
       // One on an older MOSS, which a phone of another environment's can't link with, is left out.
       const members = new Set((deps.oneGroup?.members() ?? []).map((m) => m.id));
+      const otherApp = ctx.caller.kind === "user" && ctx.caller.device !== undefined ? registry.otherApp(ctx.caller.device) : undefined;
       return {
+        ...(otherApp === undefined ? {} : { otherApp }),
         environments: registry.list().filter((d) => d.runsCore && (d.id === self || members.has(d.id))).slice(0, 64).map((d) => {
           const at = deps.whereIs?.(d.id);
           return {
@@ -553,19 +568,23 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
     [M.devicePairBegin.name]: handler(M.devicePairBegin, async (_p, ctx) => {
       requireUser(ctx, "pair a device");
-      const view = await pairing.begin({ appHost: !inTerminal(ctx) });
+      const view = await pairing.begin({ appHost: !inTerminal(ctx), ...(ctx.terminalClosed ? { owner: ctx.terminalClosed } : {}) });
       if (!inTerminal(ctx)) drive(view.pairingId);
       return view;
     }),
 
     [M.devicePairJoin.name]: handler(M.devicePairJoin, async (p, ctx) => {
       requireUser(ctx, "pair a device");
-      if (inTerminal(ctx)) return pairing.join(p.code);
-      if (ctx.caller.kind !== "user" || ctx.caller.client !== "app" || ctx.caller.device !== undefined) {
+      if (!inTerminal(ctx) && (ctx.caller.kind !== "user" || ctx.caller.client !== "app" || ctx.caller.device !== undefined)) {
         throw new MethodError(MOSS_ERR.NOT_THE_USER, "Join from this environment's own app.");
       }
-      const view = await pairing.join(p.code, { appJoin: true });
-      // The words event already happened inside join. Only the joining app gets its comparison here.
+      // One confirm, on the environment showing the code: this one asks nothing, in its app and in its terminal alike, and follows that confirm.
+      const view = await pairing.join(p.code, { appJoin: true, ...(ctx.terminalClosed ? { owner: ctx.terminalClosed } : {}) });
+      if (inTerminal(ctx)) {
+        watchPairings();
+        byTerminal.add(view.pairingId);
+      }
+      // The words event already happened inside join. Only the one that joins gets its comparison here.
       const state = pairing.get(view.pairingId);
       if (!state?.peer || state.status === "failed") throw new MethodError(ERR.INVALID_REQUEST, state?.error ?? "The pairing ended.");
       return { ...view, peerName: state.peer.name };
@@ -576,12 +595,12 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       const state = pairing.get(p.pairingId);
       if (!state) throw new MethodError(ERR.NOT_FOUND, `no pairing ${p.pairingId}`);
       if (state.appJoin) throw new MethodError(ERR.INVALID_REQUEST, "Approve the pairing on the environment showing the code.");
-      // From a terminal with none of the person's apps or phones connected (a server's case): the typed words alone, logged
-      // and kept to show. With one connected, the same as an app's: the words checked here, then the engine's own card.
-      if (inTerminal(ctx) && deps.personAt?.() !== true) {
+      // A phone cannot answer this computer's add card. For a terminal-hosted
+      // pairing with no local app, confirm the four typed words here.
+      if (inTerminal(ctx) && !cardDriven.has(p.pairingId) && !(deps.pairingApp ?? deps.personAt)?.()) {
+        watchPairings();
+        byTerminal.add(p.pairingId);
         await pairing.confirm(p.pairingId, p.words, { terminal: true });
-        const peer = state.peer;
-        noteTerminal({ kind: "paired", device: peer?.id ?? p.pairingId, name: peer?.name ?? "(no name)", at: deps.clock.now() });
         return { applied: true };
       }
       // Words that aren't the pairing's end it at once, and withdraw its card: one guess per pairing, so this is no oracle on the words
@@ -603,18 +622,31 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       return { ok: true as const };
     }),
 
-    [M.accountStatus.name]: handler(M.accountStatus, async (): Promise<AccountView> => (deps.account ? deps.account.status() : { signedIn: false })),
+    [M.accountStatus.name]: handler(M.accountStatus, async (p): Promise<AccountView> => {
+      namedHere(p.computer, selfName);
+      return deps.account ? deps.account.status() : { signedIn: false };
+    }),
 
     [M.accountSignIn.name]: handler(M.accountSignIn, async (p, ctx) => {
       requireUser(ctx, "sign in");
+      namedHere(p.computer, selfName);
       if (!deps.account) throw new MethodError(ERR.INVALID_REQUEST, "accounts aren't set up on this environment");
+      // The sign-in comes back to this environment, so its page opens here, for a phone and for a press made at another environment.
+      if (ctx.from !== undefined || isPhoneCaller(ctx.caller)) {
+        if (deps.openPage === undefined) throw new MethodError(ERR.INVALID_REQUEST, "MOSS isn't open on this environment, so its page can't open.");
+        const { url, done } = await deps.account.startSignIn(p.provider);
+        void done.catch(() => undefined);
+        await deps.openPage(url).catch((err: unknown) => { throw new ContractError("refused", err instanceof Error ? err.message : "Its page couldn't be opened."); });
+        return { opened: true as const };
+      }
       const { url, done } = await deps.account.startSignIn(p.provider);
       void done.catch(() => undefined);
       return { url };
     }),
 
-    [M.accountSignOut.name]: handler(M.accountSignOut, async (_p, ctx) => {
+    [M.accountSignOut.name]: handler(M.accountSignOut, async (p, ctx) => {
       requireUser(ctx, "sign out");
+      namedHere(p.computer, selfName);
       await deps.account?.signOut();
       return { ok: true as const };
     }),

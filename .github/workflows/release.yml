@@ -47,6 +47,10 @@ permissions:
   actions: read
 
 env:
+  # A fetch that brings nothing for a minute ends and is tried again (the checkout tries three times): one stood still for 17 minutes, until the job's limit
+  # (run 52518807772).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
   RUST_TOOLCHAIN: 1.99.1
   CARGO_TERM_COLOR: never
 
@@ -134,8 +138,10 @@ jobs:
           echo "$bin --version: $said"
           test "$said" = "moss $version"
 
-      # Both apps installed from what was built, checked and removed, on this disposable runner (scripts/release/install-check.ts).
-      - name: Install both apps, check them, and remove them
+      # Both apps installed from what was built, checked and removed, on this disposable runner (scripts/release/install-check.ts). Windows' rows take
+      # longer than the build and have runners of their own, below.
+      - name: Install both apps, check them, and remove them (macOS)
+        if: matrix.os == 'mac'
         run: bun scripts/release/install-check.ts ${{ matrix.os }}
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -156,6 +162,67 @@ jobs:
           if-no-files-found: error
           # A run from another ref than main (a dry run's) keeps its files one day; 0 is the repository's default.
           retention-days: ${{ inputs.off_main && 1 || 0 }}
+
+  # The Windows installers installed, checked and removed, as ci.yml's installers jobs do it: every row of install-check.ts is in exactly one part
+  # (WIN_PARTS), a runner to each, since all of them one after the other don't end within an hour.
+  windows-installed:
+    name: release · win, installed (${{ matrix.part }})
+    needs: desktop
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rest, one-copy-over, one-copy-step, one-copy-alone]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Only from main
+        if: ${{ !inputs.off_main }}
+        env:
+          REF: ${{ github.ref }}
+        run: test "$REF" = refs/heads/main || { echo "::error::a release builds from main, not $REF"; exit 1; }
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: The image's PowerShell toolkits off the module folders
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moss-win-${{ inputs.channel }}
+          path: apps/desktop/out/dist
+
+      # What a release ships is what is installed here: the files against the build's own checksums.
+      - name: The installers arrived whole
+        working-directory: apps/desktop/out/dist
+        run: sha256sum -c SHA256SUMS-win.txt
+
+      # The image ships with Defender's real-time protection off; a person has it on.
+      - name: Defender's real-time protection on
+        shell: pwsh
+        run: |
+          foreach ($p in (Get-MpPreference).ExclusionPath) { Remove-MpPreference -ExclusionPath $p -ErrorAction SilentlyContinue }
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Start-Sleep 10
+          if (-not (Get-MpComputerStatus).RealTimeProtectionEnabled) { throw 'Defender real-time protection did not come on' }
+
+      - name: Install both apps and check this part's rows
+        run: bun scripts/release/install-check.ts win --part ${{ matrix.part }}
 
   linux:
     name: release · linux-${{ matrix.arch }}

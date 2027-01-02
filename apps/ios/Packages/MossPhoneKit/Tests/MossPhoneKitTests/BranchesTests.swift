@@ -17,9 +17,15 @@ final class BranchesTests: XCTestCase {
 
     /// The desktop's rows (`beside.test.tsx`).
     func testWhichAnswersANewSessionCanGoOnFrom() {
-        let all = [("u1", 1), ("a1", 2), ("u2", 5), ("a2", 6), ("a3", 8)].map { ChatMessage(id: "c#\($0.1)", role: $0.0.hasPrefix("u") ? .user : .agent, text: $0.0, at: 0) }
-        func can(_ running: Bool, _ from: BranchesFrom) -> [String] { all.filter { Branches.can($0, in: all, running: running, from: from) { EarlierShown.seq(ofMessage: $0.id) } }.map(\.text) }
-        XCTAssertEqual(can(false, .answer), ["a1", "a2", "a3"])
+        // "b" is the line that says a turn began. In the second turn the person wrote while it answered ("u3"), and it said more.
+        let all = [("u1", 1), ("b", 2), ("a1", 3), ("u2", 5), ("b", 6), ("a2", 7), ("u3", 8), ("a3", 9)].map { t, n in
+            t == "b" ? ChatMessage.quiet(.began, id: "c#\(n)", at: 0) : ChatMessage(id: "c#\(n)", role: t.hasPrefix("u") ? .user : .agent, text: t, at: 0)
+        }
+        func can(_ running: Bool, _ from: BranchesFrom) -> [String] {
+            let places = Branches.places(in: all, running: running, from: from) { EarlierShown.seq(ofMessage: $0.id) }
+            return all.filter { places.contains($0.id) }.map(\.text)
+        }
+        XCTAssertEqual(can(false, .answer), ["a1", "a3"], "a reply the turn went on after is no place to go on from")
         XCTAssertEqual(can(true, .answer), ["a1"], "a running turn's own aren't finished")
         XCTAssertEqual(can(false, .end), ["a3"], "one that copies its conversation as it stands goes on from its end")
         XCTAssertEqual(can(true, .end), [])
@@ -43,6 +49,21 @@ final class BranchesTests: XCTestCase {
         // Shown beside a bot's conversation there is no way to another session: nothing is offered.
         let beside = try await model("c2", c, opens: false)
         XCTAssertNil(beside.branches); XCTAssertFalse(beside.commands.contains { $0.name == "fork" })
+    }
+
+    /// Each answer's row has a mark of its own, which hears only what changed for it.
+    func testARowHearsOnlyWhatChangedForIt() async throws {
+        let m = try await model("c2", FakeEngineClient(scenario: .branches)), ids = ["c2#4", "c2#10", "c2#16"]
+        XCTAssertEqual(ids.map { m.mark(of: $0).branches }, [false, false, false], "nobody looked yet")
+        m.marks(m.rowMarksNow)
+        XCTAssertEqual(ids.map { m.mark(of: $0).branches }, [true, true, true])
+        XCTAssertEqual(m.messages.filter { m.mark(of: $0.id).branches }.map(\.id), ids)
+        final class Heard: @unchecked Sendable { var of: [String] = [] }
+        let heard = Heard()
+        for id in ids { withObservationTracking { _ = m.mark(of: id).branches } onChange: { heard.of.append(id) } }
+        m.marks(.init(branches: ["c2#4", "c2#10"]))
+        XCTAssertEqual(heard.of, ["c2#16"])
+        XCTAssertEqual(ids.map { m.mark(of: $0).branches }, [true, true, false])
     }
 
     func testForkIsInTheSlashListAndSaysWhereItCant() async throws {
@@ -70,7 +91,8 @@ final class BranchesTests: XCTestCase {
         let rows = try await c.sessions(), made = try XCTUnwrap(rows.first { $0.id == id })
         XCTAssertEqual(made.branchOf, "c2"); XCTAssertEqual(made.title, "Move the settings page to the new form (branch)")
         let said = try await c.history(session: made.id, before: nil, limit: 50).messages
-        XCTAssertEqual(said.map(\.role), [.user, .agent])
+        // (Between the two the turn begins, which a chat doesn't show.)
+        XCTAssertEqual(said.map(\.role), [.user, .note, .agent])
         // In the list it stands under the session it goes on from.
         XCTAssertEqual(SessionNest.upper(of: made, in: rows)?.id, "c2")
     }

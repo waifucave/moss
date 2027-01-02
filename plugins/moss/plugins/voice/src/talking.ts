@@ -16,6 +16,9 @@ type Line = { who: "person" | "voice"; text: string };
 export interface AnswerPiece { answer: string; ask?: string; text?: string; flush?: true; end?: true; drop?: true }
 export interface Said { text: string; cut?: { heard?: string; unheard?: string }; through?: { asks: string; said?: string } }
 
+/** What a conversation cost, as far as that is known: a nothing its provider didn't count itself isn't. */
+const costOf = (end: Event): number | undefined => (typeof end.costUsd !== "number" || (end.costUsd === 0 && end.exact !== true) ? undefined : end.costUsd);
+
 /** What the window can show of it: the whole state, each time it changes. */
 export interface TalkState {
   phase: "starting" | "listening" | "thinking" | "speaking" | "over";
@@ -25,11 +28,17 @@ export interface TalkState {
   why?: string;
   /** The person switched their microphone off: nothing is heard, and the talk goes on. */
   muted?: true;
+  /** Off only because nobody has said yet how it was: the talk was on before this host half. */
+  unsure?: true;
   /** What the conversation itself has cost so far, without the agent's work. */
   costUsd?: number;
+  /** One of its conversations is over and nobody knows what it cost: its model has no price here. */
+  unpriced?: true;
 }
 
 export interface TalkingDeps {
+  /** Once per provider conversation, including one whose final word comes after Stop. */
+  charged?(name: string, cost: unknown): void;
   provider: {
     /** `again`: the same conversation, whose stream ended before it did. */
     open(name: string, again: boolean): Promise<Pick<ReadableStream<Uint8Array>, "getReader">>;
@@ -38,6 +47,8 @@ export interface TalkingDeps {
     /** The voice stops speaking now. */
     hush(name: string): Promise<unknown>;
     stop(name: string): Promise<unknown>;
+    /** It takes nothing but the answer to what it asked for: what the agent says by itself is only written. */
+    onlyAsked?(): boolean;
   };
   /** To the player: frames of sound and cuts. */
   sound(frame: Uint8Array): void;
@@ -53,6 +64,11 @@ export interface TalkingDeps {
   now?(): number;
   /** When a stream is taken up anew (`RENEW_MS`). */
   renewMs?: number;
+  /** The talk was on before this host half: its microphone is off until it is known that it was on (`stays`), or the person presses. */
+  takenUp?: true;
+  /** How long the last word of a conversation that is over is waited for, and before a provider that didn't take the end is told again. */
+  lastWordMs?: number;
+  againMs?: number;
 }
 
 /** How long a message waits for the word on what was heard of the answer it cut off. */
@@ -65,6 +81,9 @@ const RENEW_MS = 9 * 60_000;
 const EMPTY_MAX = 3;
 /** A conversation that lasted less than this doesn't begin anew. */
 const TOO_SHORT_MS = 5_000;
+/** The last word says what it cost. Whoever reads no longer lets a conversation go, whatever became of the word to end it. */
+const LAST_WORD_MS = 5_000;
+const AGAIN_MS = 1_000, STOP_TRIES = 3;
 const CUT_MAX = 2_000;
 const EMPTY = "The agent ended its turn without an answer.", FAILED = "The agent couldn't finish: something went wrong. The screen says what.";
 
@@ -91,6 +110,7 @@ export class Talking {
   #stopped = false;
   #state: TalkState = { phase: "starting" };
   #spent = 0;
+  #unpriced = false;
   #off: Unsubscribe | undefined;
   readonly #pieces: AnswerPiece[] = [];
   #giving = false;
@@ -102,7 +122,14 @@ export class Talking {
   #heldSize = 0;
   #hearing = false;
 
-  constructor(private readonly d: TalkingDeps) {}
+  /** What reads the conversation now, the timer that takes it up anew, and the one that stops reading once it is over. */
+  #reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  #renew: ReturnType<typeof setTimeout> | undefined;
+  #last: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly d: TalkingDeps) {
+    if (d.takenUp === true) this.#state = { phase: "starting", muted: true, unsure: true };
+  }
 
   /** Runs until the talk is over. */
   async run(): Promise<void> {
@@ -120,30 +147,40 @@ export class Talking {
         return this.#end((err instanceof Error ? err.message : String(err)).slice(0, 300));
       }
       next = undefined;
+      // Ended while it opened: what it was told then may have come before there was a conversation.
+      if (this.#over) void this.#letGo();
       this.#takes = true;
       void this.#hand();
-      const renew = setTimeout(() => {
+      if (!this.#over) this.#renew = setTimeout(() => {
         const taken = this.d.provider.open(this.#name, true);
         next = taken;
         taken.catch(() => { if (next === taken) next = undefined; });
       }, this.d.renewMs ?? RENEW_MS);
       const { end, frames: had } = await this.#read(stream);
-      clearTimeout(renew);
+      if (end || this.#over) this.d.charged?.(this.#name, end === undefined ? undefined : costOf(end));
+      clearTimeout(this.#renew);
+      if (this.#over || end !== undefined || (!had && empty + 1 >= EMPTY_MAX)) {
+        void (next as ReturnType<TalkingDeps["provider"]["open"]> | undefined)?.then((s) => s.getReader().cancel()).catch(() => undefined);
+        next = undefined;
+      }
       if (this.#over) {
         // What the last conversation cost is known once its provider let go of it.
-        if (typeof end?.costUsd === "number" && end.costUsd > 0) { this.#spent += end.costUsd; this.#show({}); }
+        if (end !== undefined) { this.#cost(end); this.#show({}); }
         return;
       }
       // The stream ended, or broke off; the conversation didn't.
       if (end === undefined) {
         empty = had ? 0 : empty + 1;
-        if (empty >= EMPTY_MAX) return this.#end("The connection to the voice broke off. Try again.");
+        if (empty >= EMPTY_MAX) {
+          this.d.charged?.(this.#name, undefined);
+          return this.#end("The connection to the voice broke off. Try again.");
+        }
         again = true;
         continue;
       }
       next = undefined;
-      this.#spent += typeof end.costUsd === "number" ? end.costUsd : 0;
-      if (end.why !== "time" || now() - began < TOO_SHORT_MS) return this.#end(typeof end.said === "string" ? end.said : undefined);
+      this.#cost(end);
+      if (end.why !== "time" || now() - began < TOO_SHORT_MS) return this.#end(typeof end.said === "string" ? end.said : undefined, true);
       // It lasted as long as the provider lets one: another goes on where it was.
       this.d.log("the conversation reached its provider's time; another begins");
       this.#ready = this.#takes = false;
@@ -156,22 +193,27 @@ export class Talking {
     }
   }
 
-  /** The person's sound. */
+  /** The person's sound. What comes before a conversation is ready waits for it, the newest of it. */
   hear(audio: Uint8Array): void {
-    if (this.#over || !this.#ready || this.#state.muted === true) return;
+    if (this.#over || this.#state.muted === true) return;
     this.#held.push(audio);
     this.#heldSize += audio.length;
     while (this.#heldSize > HELD_MAX && this.#held.length > 1) this.#heldSize -= this.#held.shift()!.length;
-    if (!this.#hearing) void this.#listen();
+    if (this.#ready && !this.#hearing) void this.#listen();
   }
 
   /** The person's microphone, off or on again. */
   mute(on: boolean): void {
-    if (this.#over || on === (this.#state.muted === true)) return;
-    const { muted: _, ...rest } = this.#state;
+    if (this.#over || (on === (this.#state.muted === true) && this.#state.unsure !== true)) return;
+    const { muted: _, unsure: __, ...rest } = this.#state;
     this.#state = rest;
+    // Nor does what was heard before and hasn't gone yet.
+    if (on) { this.#held = []; this.#heldSize = 0; }
     this.#show(on ? { muted: true } : {});
   }
+
+  /** It was on when the host half before this one went. The person's own press since counts more. */
+  stays(): void { if (this.#state.unsure === true) this.mute(false); }
 
   /** The voice stops now; what wasn't heard goes along with the next message, as when the person talks over it. */
   hush(): void {
@@ -184,19 +226,36 @@ export class Talking {
   stop(): void {
     if (this.#over) return;
     this.#close();
-    void this.d.provider.stop(this.#name).catch(() => undefined);
+    void this.#letGo();
     this.#show({ phase: "over" });
   }
 
-  #end(why?: string): void {
+  /** `there`: the provider ended it itself. */
+  #end(why?: string, there = false): void {
     if (this.#over) return;
     this.#close();
+    if (!there) void this.#letGo();
     this.#show({ phase: "over", ...(why !== undefined ? { why } : {}) });
     this.d.over(why);
   }
 
+  /** The provider is told that it is over, again when it didn't take it. */
+  async #letGo(): Promise<void> {
+    const name = this.#name;
+    for (let n = 1; ; n++) {
+      try { await this.d.provider.stop(name); return; } catch (err) {
+        if (n >= STOP_TRIES) return this.d.log(`the provider didn't take the end of a conversation: ${String(err).slice(0, 200)}`);
+        await new Promise((r) => setTimeout(r, this.d.againMs ?? AGAIN_MS));
+      }
+    }
+  }
+
+  #lastWord(): void { this.#last = setTimeout(() => void this.#reader?.cancel().catch(() => undefined), this.d.lastWordMs ?? LAST_WORD_MS); }
+
   #close(): void {
     this.#over = true;
+    clearTimeout(this.#renew);
+    if (this.#reader !== undefined) this.#lastWord();
     this.#off?.();
     this.#turn?.aloud.end(false);
     this.#receipt?.();
@@ -205,9 +264,16 @@ export class Talking {
 
   #named(): string { return `t${Date.now().toString(36)}-${(++this.#count).toString(36)}`; }
 
+  /** Seconds and no cost: it has no price. One that never began cost nothing, and there is nothing to say. */
+  #cost(end: Event): void {
+    const cost = costOf(end);
+    if (cost !== undefined) this.#spent += cost;
+    else if (typeof end.seconds === "number" && end.seconds > 0) this.#unpriced = true;
+  }
+
   #show(s: Partial<TalkState>): void {
-    const { why: _, ...was } = this.#state;
-    this.#state = { ...was, ...s, ...(this.#spent > 0 ? { costUsd: this.#spent } : {}) };
+    const { why: _, costUsd: __, ...was } = this.#state;
+    this.#state = { ...was, ...s, ...(this.#unpriced ? { unpriced: true as const } : this.#spent > 0 ? { costUsd: this.#spent } : {}) };
     this.d.state(this.#state);
   }
 
@@ -216,8 +282,11 @@ export class Talking {
   /** Reads a stream to its end, or to the conversation's. */
   async #read(stream: Pick<ReadableStream<Uint8Array>, "getReader">): Promise<{ end?: Event; frames: boolean }> {
     let had = false;
+    const reader = stream.getReader();
+    this.#reader = reader;
+    if (this.#over) this.#lastWord();
     try {
-      for await (const { kind, body } of frames(stream)) {
+      for await (const { kind, body } of frames({ getReader: () => reader } as Pick<ReadableStream<Uint8Array>, "getReader">)) {
         if (this.#over && kind !== EVENT) continue;
         had = true;
         if (kind === SOUND) { this.d.sound(frame(SOUND, body)); continue; }
@@ -229,6 +298,9 @@ export class Talking {
       }
     } catch (err) {
       this.d.log(`a stream of the conversation broke off: ${String(err).slice(0, 200)}`);
+    } finally {
+      clearTimeout(this.#last);
+      this.#reader = undefined;
     }
     return { frames: had };
   }
@@ -238,6 +310,7 @@ export class Talking {
       this.#ready = true;
       this.#itself = e.words === "itself";
       this.#show({ phase: "listening" });
+      if (!this.#hearing) void this.#listen();
     } else if (e.type === "stop") {
       this.#stopped = true;
       this.d.sound(frame(CUT));
@@ -310,6 +383,9 @@ export class Talking {
     else this.#turn?.aloud.hear(e);
   }
 
+  /** Nothing of this turn can be said: the voice didn't ask for it, and takes no other. */
+  #unsayable(turn: Turn): boolean { return !turn.asked && this.#to(turn.ask).ask === undefined && this.d.provider.onlyAsked?.() === true; }
+
   #to(ask: Ask | undefined): { ask?: string } { return ask?.of === this.#name ? { ask: ask.id } : {}; }
 
   #begin(next: { ask?: Ask }): void {
@@ -331,6 +407,7 @@ export class Talking {
   #speak(turn: Turn, text: string): void {
     // It was talked over: the person won't hear this either.
     if (this.#cutOff.has(turn.name)) { if (this.#cut?.unheard !== undefined) this.#cut.unheard = `${this.#cut.unheard}${text}`.slice(0, CUT_MAX); return; }
+    if (this.#unsayable(turn)) return;
     this.#open.add(turn.name);
     this.#give({ answer: turn.name, ...(turn.asked ? {} : this.#to(turn.ask)), text });
     turn.said = turn.asked = true;
@@ -341,7 +418,7 @@ export class Talking {
     turn.aloud.end(answered);
     if (turn.said) return this.#give({ answer: turn.name, end: true });
     // One that hands work over waits for the answer, whatever came of it.
-    if (this.#itself && turn.ask !== undefined) this.#give({ answer: turn.name, ...this.#to(turn.ask), text: answered ? EMPTY : FAILED, end: true });
+    if (this.#itself && turn.ask !== undefined && !this.#unsayable(turn)) this.#give({ answer: turn.name, ...this.#to(turn.ask), text: answered ? EMPTY : FAILED, end: true });
   }
 
   #done(stop: string): void {
@@ -381,7 +458,7 @@ export class Talking {
 
   async #listen(): Promise<void> {
     this.#hearing = true;
-    while (this.#held.length > 0 && !this.#over) {
+    while (this.#held.length > 0 && this.#ready && !this.#over) {
       const all = new Uint8Array(this.#heldSize);
       let at = 0;
       for (const p of this.#held) { all.set(p, at); at += p.length; }

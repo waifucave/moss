@@ -161,7 +161,7 @@ export const shellLinesHtml = (lines: readonly string[]): string => commandLines
 
 /** The sealed pages' look: the card's own tokens first (a part's), then MOSS's own base theme (light and dark) where
  *  a token is not given, so a frame or the fallback card reads like the rest of the app. A diff's colours are the text
- *  colour mixed toward the mark's own, so they hold on the island's black as on a window's white. */
+ *  colour mixed toward the mark's own, so they hold on black as on a window's white. */
 export const PAGE_CSS = `
 :root {
   color-scheme: light;
@@ -193,6 +193,9 @@ body {
   color: var(--moss-card-text, var(--seal-text));
   padding: 0;
   overflow-wrap: anywhere;
+  /* The words' own margins count in the height the page tells its frame (SIZE_SCRIPT). Left out, the frame was 4 or 8 pixels short and drew a scroll
+     bar; the bar took width, a line that just fitted wrapped, the frame grew, the bar went, the line fitted again: the card jumped without end. */
+  display: flow-root;
 }
 .text { margin: 0 }
 .code { margin: 0; overflow: auto; white-space: pre-wrap; font-family: var(--seal-mono); font-size: 0.93em }
@@ -281,11 +284,14 @@ body:has(.seal-button.glyph) .state { display: none }
 .state { margin: 0; font-size: 0.85em; color: var(--moss-card-muted, var(--seal-muted)); min-height: 1.2em }
 .hidden { visibility: hidden }
 /* The app's own card. */
-/* The card is the window: a frameless transparent window holds one rounded card with a hairline rim, as the island's card is, in the
+/* The card is the window: a frameless transparent window holds one rounded card with a hairline rim, in the
    same words and tokens; there is no bare window chrome around it. The header is where a hand takes it to move it. */
 .seal-own body, body:has(.own) { background: transparent }
 .own { box-sizing: border-box; min-height: 100vh; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 0; background: var(--seal-surface); border: 1px solid var(--seal-hairline); border-radius: 18px; overflow: clip }
 .own-head { -webkit-app-region: drag }
+/* Placed in MOSS Code's window it is the inside of the card that holds it: that one has the rim, and nothing moves it. */
+.seal-own[data-framed] .own { min-height: 0; border: 0; border-radius: 0 }
+.seal-own[data-framed] .own-head { -webkit-app-region: no-drag }
 .own-head { display: flex; gap: 10px; align-items: flex-start }
 .own-head .shield { flex: none; margin-top: 2px; color: #C27C00 }
 @media (prefers-color-scheme: dark) { :root:not([data-scheme]) .own-head .shield { color: #ECD575 } }
@@ -304,7 +310,11 @@ body:has(.seal-button.glyph) .state { display: none }
 .own .seal-button[data-remember="always"] { background: var(--seal-control); color: var(--seal-text) }
 /* A card's other plain approve (beside its primary one) is outlined: not the accent of the narrow answer, not the grey of a Deny, so no two buttons look the same. */
 .own .seal-button[data-secondary="yes"] { background: transparent; color: var(--seal-text); border-color: var(--seal-muted) }
-.own .who { margin: 6px 0 0; font-size: 0.85em; color: var(--seal-muted) }
+/* What a press is told stands beside the answers, and under them where they fill the width: its room is always there, so no answer moves as it is pressed. */
+.own-foot[data-row] { display: flex; flex-flow: row-reverse wrap; align-items: center; gap: 0 12px }
+.own-foot[data-row] > * { flex: 1 0 100% }
+.own-foot[data-row] > .buttons { flex: 0 1 auto }
+.own-foot[data-row] > .state { flex: 1 1 17em; min-height: 1lh }
 .own .review { margin: 4px 0 10px; border-top: 1px solid var(--seal-hairline); padding-top: 8px }
 .own .review-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
 .own .review-button { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--seal-hairline); background: var(--seal-control); color: var(--seal-text); cursor: pointer }

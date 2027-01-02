@@ -1,6 +1,6 @@
 // A coding routine made or changed: its name, when it runs, what it should do, the folder it works in, and the agent. One that exists stays on
 // its environment, since that one runs it; everything else can be changed. The press on Create or Save is the person's own.
-import { HelpMark, MossIcon, specOf, timeOf, weekday, WEEKDAYS, type CodeRoutineOpened, type RoutineEvery, type RoutineTime } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, errorWords, HelpMark, MossIcon, specOf, timeOf, weekday, WEEKDAYS, type CodeRoutineOpened, type RoutineEvery, type RoutineTime } from "@waifucave/moss-plugin-sdk/ui";
 import { Over } from "./Over";
 import { WindowOver } from "@waifucave/moss-plugin-sdk/window-over";
 import { useCallback, useState } from "react";
@@ -30,9 +30,12 @@ export function RoutineDialog({ source, routines, opened, onDone, onClose }: Rou
   const [busy, setBusy] = useState(false);
   const at = useStarting(source, r === undefined ? {} : { was: { environment: r.computer, agent: r.backend, model: r.model, effort: r.effort } });
   const { environments, on, root, setRoot, agent, agentOk, pick } = at;
-  const refuse = useCallback((e: unknown) => setWhy(e instanceof Refused ? e.refusal.why : e instanceof Error ? e.message : String(e)), []);
+  const refuse = useCallback((e: unknown) => setWhy(e instanceof Refused ? saidWords(e.refusal.why) : errorWords(e)), []);
 
   const schedule = specOf(time);
+  // Something typed and not kept: the window stays for it through Escape and a press beside it, as Settings does. Its cross and Cancel still close it.
+  const typed = name !== (r?.name ?? "") || told !== (opened?.instructions ?? "") || (time.every === "own" && schedule !== specOf(timeOf(r?.schedule ?? "0 9 * * 1-5")));
+  const leave = () => { if (!busy && !typed) onClose(); };
   const ready = name.trim() !== "" && told.trim() !== "" && schedule !== "" && !busy && cloning === "" && (r !== undefined || (root !== undefined && agentOk && pick !== undefined));
   const save = () => {
     if (!ready) return;
@@ -57,8 +60,8 @@ export function RoutineDialog({ source, routines, opened, onDone, onClose }: Rou
   const place = root !== undefined ? { name: root.folder.name, environment: root.environment } : r !== undefined ? placeOf(r.root) : undefined;
 
   return (
-    <Over onAside={() => { if (!busy) onClose(); }}>
-      <WindowOver title={r === undefined ? S.newRoutine : S.editRoutine} closeLabel={S.close} className="cv-project" onSubmit={save} onClose={() => { if (!busy) onClose(); }}
+    <Over onAside={leave}>
+      <WindowOver title={r === undefined ? S.newRoutine : S.editRoutine} closeLabel={S.close} className="cv-project" onSubmit={save} onClose={() => { if (!busy) onClose(); }} onEscape={leave}
         foot={<>
           <StartPills at={at} busy={busy} />
           <span className="cv-start__push" />

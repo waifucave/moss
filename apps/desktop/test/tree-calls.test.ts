@@ -500,7 +500,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.turnChanges", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput", "session.servers", "session.points", "session.pointLook"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.changeFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setManyAgents", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.closePrivate", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.changeFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setManyAgents", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.closePrivate", "session.pin", "session.putAway", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "talk.list": { needs: ["sessions.read"], gesture: false },
   "talk.end": { needs: ["sessions.work"], gesture: true },
@@ -537,6 +537,10 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "screen.remote.displays": { needs: ["screen.remote"], gesture: false },
   "screen.remote.watch": { needs: ["screen.remote"], gesture: true },
   "screen.remote.stop": { needs: ["screen.remote"], gesture: false },
+  "screen.works": { needs: ["screen.remote"], gesture: false },
+  "screen.work": { needs: ["screen.remote"], gesture: false },
+  "screen.take": { needs: ["screen.remote"], gesture: false },
+  "screen.giveBack": { needs: ["screen.remote"], gesture: false },
   "screen.permissions": { needs: ["app.settings"], gesture: false },
   "screen.ask": { needs: ["app.settings"], gesture: true },
   "settings.list": { needs: ["app.settings"], gesture: false },
@@ -600,7 +604,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "agent.options": { needs: ["sessions.start"], gesture: false },
   "agent.recent": { needs: ["sessions.start"], gesture: false },
   ...Object.fromEntries(["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.connector.list", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"].map((m) => [m, { needs: ["plugins.read"], gesture: false }])),
-  ...Object.fromEntries(["plugin.install", "plugin.remove", "plugin.update", "plugin.pin", "plugin.restart", "plugin.index.add", "plugin.index.remove", "plugin.auth.signIn", "plugin.auth.signOut", "plugin.dev.add", "plugin.dev.remove", "plugin.grant.remove", "plugin.setScope", "plugin.setComputers", "plugin.confirmAdult", "plugin.dev.renew", "notify.setMuted", "plugin.setEnabled"].map((m) => [m, { needs: ["plugins.manage"], gesture: true }])),
+  ...Object.fromEntries(["plugin.install", "plugin.remove", "plugin.update", "plugin.pin", "plugin.restart", "plugin.index.add", "plugin.index.remove", "plugin.auth.signIn", "plugin.auth.signOut", "plugin.dev.add", "plugin.dev.remove", "plugin.grant.remove", "plugin.setScope", "plugin.setPlace", "plugin.setComputers", "plugin.confirmAdult", "plugin.dev.renew", "notify.setMuted", "plugin.setEnabled"].map((m) => [m, { needs: ["plugins.manage"], gesture: true }])),
 };
 /** One active message action, as the part's own spot resolves it. */
 const PIN_ENTRY = [{ ref: "alpha#pin", pluginId: "alpha", fields: { title: "Pin", call: "pinReply" } }];
@@ -685,6 +689,7 @@ const WORST: Record<string, Worst> = {
   "session.folderOpen": "user's permission press", // shows the session's own folder in this computer's file manager, as opening it by hand would
   "session.programs": "read", // the names of the editors and terminals installed on this environment
   "session.pin": "harmless change", // an answer pinned in the person's own overview, or taken off
+  "session.putAway": "harmless change", // takes away the card an agent left as its turn ended; nothing is sent
   "session.organize": "harmless change", // a session's name and place in the person's list; it goes on as it was, and archiving is taken back the same way
   "session.closePrivate": "user's permission press", // deletes a private chat, which is known to its window alone; the engine refuses any other session
   "session.read": "harmless change", // takes the unread mark off the session the person has open
@@ -743,6 +748,10 @@ const WORST: Record<string, Worst> = {
   "screen.remote.displays": "read", // the displays of one of the person's own computers: sizes and which is the main one
   "screen.remote.watch": "user's permission press", // starts a view of another of the person's own computers' screens (the watched computer's own consent is unchanged); the person's own press on Watch
   "screen.remote.stop": "read", // ends one's own view session; nothing is opened
+  "screen.works": "read", // who uses a computer now, without the pictures
+  "screen.work": "read", // the newest picture a bot or a session took itself; MOSS's own parts' alone
+  "screen.take": "harmless change", // the agent waits while the person has that screen: only through a watch, which only their press began; it ends with the watch
+  "screen.giveBack": "harmless change", // the agent goes on
   "screen.permissions": "read", // what macOS has granted MOSS Screen: two booleans; never raises a macOS prompt
   "screen.ask": "user's permission press", // asks macOS for the two grants (its own prompts): the person's own press on Allow… in Settings
   "settings.list": "read", // every environment's settings entries; a key only as set
@@ -822,6 +831,7 @@ const WORST: Record<string, Worst> = {
   "plugin.dev.remove": "harmless change", // stops loading a development folder
   "plugin.grant.remove": "harmless change", // takes a picked file or folder back: the plugin no longer reaches it
   "plugin.setScope": "harmless change", // the user's own choice of where a plugin works (bots, agents, both); the manifest's stays the default
+  "plugin.setPlace": "harmless change", // the user's own choice of which of their devices its tools run on; the manifest's stays the default
   "plugin.setComputers": "harmless change", // ticks the computers a plugin's server runs on; code already OK'd, the core cards anything that moves a host
   "plugin.confirmAdult": "sealed card", // the user's own statement that they are 18 or older, only on the sealed card (main sets card)
   "plugin.dev.renew": "sealed card", // main sets card: another 24 hours of code that reloads asks on the development-folder card
@@ -965,6 +975,26 @@ describe("the one settings list (G1) on the door", () => {
     expect(asked).toEqual([]);
   });
 
+  test("every pin of one turn goes by one press", async () => {
+    const sent: unknown[] = [];
+    let presses = 1;
+    const { r } = route({ tree: { windowId: 1, pluginId: "moss/conversation" }, method: "session.pin", params: { id: "s1", seqs: [4, 9], on: false }, gesture: true, request: async (m: string, p: unknown) => { sent.push([m, p]); return { ok: true }; } });
+    r.takeGesture = () => presses-- > 0;
+    expect(await routeCall(r)).toEqual({ ok: true });
+    expect(sent).toEqual([["session.pin", { id: "s1", seq: 4, on: false }], ["session.pin", { id: "s1", seq: 9, on: false }]]);
+  });
+
+  test("the local model fetched anew with no room for both takes the answer given in its row, and asks nothing about levels", async () => {
+    for (const confirmed of [true, undefined]) {
+      const p = { computer: "Studio", id: "model.localFiles", value: "again", ...(confirmed === undefined ? {} : { confirmed }) };
+      const sent: unknown[] = [], asked: unknown[] = [];
+      const { r } = route({ tree: { windowId: 1, pluginId: SETTINGS_PART }, method: "settings.set", params: p, gesture: true, request: async (m: string, x: unknown) => { sent.push([m, x]); return { applied: true }; } });
+      r.confirmFullyAutomatic = async (_w, q) => { asked.push(q); return false; };
+      await routeCall(r);
+      expect([sent, asked]).toEqual([[["settings.set", p]], []]);
+    }
+  });
+
   test("a raise to Fully automatic from the settings part asks once in the main process, and yes sets it, no leaves it", async () => {
     const yes = settingsRoute({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "automatic" }, answer: true });
     await routeCall(yes.r);
@@ -1026,6 +1056,10 @@ describe("the door, table by table: what each entry needs, with what press", () 
           // Another environment's folders and the person's repositories are MOSS's own page's, whatever an installed part holds.
           if (["session.move", "session.moveStatus", "session.moveGo", "session.moveStop", "session.moveCopy"].includes(method)) {
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Moving a session is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
+          if (["screen.works", "screen.work", "screen.take", "screen.giveBack"].includes(method)) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, "What bots and sessions do at a computer is shown by MOSS's own parts.", []]);
             continue;
           }
           if (method === "app.installUpdate") {
@@ -1222,6 +1256,15 @@ describe("the Screen panel's calls", () => {
     }
   });
 
+  test("the calls about a computer in use are MOSS's own parts': another plugin is refused each, also with screen.remote", async () => {
+    for (const m of ["screen.works", "screen.work", "screen.take", "screen.giveBack"]) {
+      const calls: string[] = [], request = async (n: string) => { calls.push(n); return "app"; };
+      expect(await routeCall(route({ tree: { windowId: 1, pluginId: "moss/screen-view" }, method: m, params: {}, gesture: false, request }).r)).toBe("app");
+      await expect(routeCall(route({ tree: { windowId: 1, pluginId: "acme-screens" }, caps: ["screen.remote"], method: m, params: {}, gesture: true, request }).r)).rejects.toThrow("shown by MOSS's own parts");
+      expect(calls).toEqual([m]);
+    }
+  });
+
   test("watching outside the person's press is refused; the display list and the stop need none", async () => {
     const watch = route({ tree: { windowId: 1, pluginId: "moss/screen-view" }, method: "screen.remote.watch", params: params("screen.remote.watch"), gesture: false });
     await expect(routeCall(watch.r)).rejects.toThrow("only right after the user's own");
@@ -1259,6 +1302,20 @@ describe("the account's sign-in and sign-out", () => {
       expect(c.sent).toEqual([["account.signIn", { provider }]]);
       expect(c.opened).toEqual(["https://accounts.example.test/start"]);
     }
+  });
+
+  test("a provider reached with the account is turned on and the account's page opens, by one press", async () => {
+    let presses = 1;
+    const c = go("account.signIn", { params: { provider: "google", use: { id: "moss/model-moss-cloud", index: 0 } }, takeGesture: () => presses-- > 0 });
+    expect(await c.run).toEqual({ opened: true });
+    expect(c.sent).toEqual([["plugin.auth.signIn", { id: "moss/model-moss-cloud", index: 0 }], ["account.signIn", { provider: "google" }]]);
+    expect(c.opened).toHaveLength(1);
+    const refused = go("account.signIn", { params: { provider: "google", use: { id: "moss/model-moss-cloud", index: 0 } }, request: async () => { throw new Error("MOSS Cloud isn't open to this account yet."); } });
+    expect(await refused.run).toBe("MOSS Cloud isn't open to this account yet.");
+    expect(refused.opened).toEqual([]);
+    const other = go("account.signIn", { tree: { windowId: 1, pluginId: THIRD }, caps: ["data.delete"], params: { provider: "google", use: { id: "notes", index: 0 } } });
+    expect(await other.run).toContain("plugins.manage");
+    expect(other.sent).toEqual([]);
   });
 
   test("Settings signs out on the person's press", async () => {
@@ -1578,7 +1635,7 @@ describe("the Plugins page's calls as main sends them", () => {
   test("a setting from the page is id, key and value only, and the value fits the field's kind (main reads the kind; the page's word for it is ignored)", async () => {
     const fields: Record<string, Record<string, unknown>> = {
       region: { type: "string" }, size: { type: "number", min: 1, max: 9 }, on: { type: "boolean" },
-      order: { type: "enum", options: ["newest", { value: "oldest", title: "Oldest" }] }, tint: { type: "color" }, mood: { type: "string", scope: "bot" },
+      order: { type: "enum", options: ["newest", { value: "oldest", title: "Oldest" }] }, tint: { type: "color" }, mood: { type: "string", scope: "bot" }, shown: { type: "boolean", scope: "device", userOnly: true },
     };
     const set = (params: Record<string, unknown>) => page("plugin.settings.set", { id: "tarot", ...params }, {
       request: async (m, p) => (m === "plugin.get" ? { plugin: { id: "tarot", manifest: { settings: fields } } } : (sent.push(p), "app")),
@@ -1593,6 +1650,11 @@ describe("the Plugins page's calls as main sends them", () => {
       { id: "tarot", key: "on", value: false, noSecret: true }, { id: "tarot", key: "order", value: "oldest", noSecret: true },
       { id: "tarot", key: "tint", value: "#A1B2C3", noSecret: true }, { id: "tarot", key: "region", value: null, noSecret: true },
     ]);
+    sent.length = 0;
+    // A switch only the person turns on: main says that this press is theirs, never the page.
+    await routeCall(set({ key: "shown", value: true }).r);
+    await routeCall(set({ key: "on", value: true, byHand: true }).r);
+    expect(sent).toEqual([{ id: "tarot", key: "shown", value: true, noSecret: true, byHand: true }, { id: "tarot", key: "on", value: true, noSecret: true }]);
     sent.length = 0;
     // Doesn't fit: refused by main, nothing reaches the core.
     const bad: [string, unknown, string][] = [

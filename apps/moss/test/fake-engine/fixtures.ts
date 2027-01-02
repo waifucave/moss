@@ -4,6 +4,8 @@
 // person's, and the real engine never sees it.
 import type { MossApprovalRequest } from "../../../../packages/core/src/approvals/broker";
 import { cardSay } from "../../../../packages/core/src/approvals/card-words";
+import { editCard } from "../../../../packages/core/src/bots/edit-bot";
+import { settingsTools } from "../../../../packages/core/src/settings-list/bot-tools";
 import { partCard } from "../../../../packages/core/src/plugin-host/part-connect";
 import { setUpCardOf } from "../../../../packages/core/src/plugin-host/set-up-cards";
 import { setUpList } from "../../../../packages/core/src/registry/connector-list";
@@ -89,11 +91,11 @@ export function routinesOf(bot: string, now: number): RoutineView[] {
   const file = (n: string) => `home/Studio/.moss/routines/${bot}/${n}.md`;
   if (bot === "juniper") {
     return [
-      { ...base, id: `${bot}-prices`, name: "Watch flight prices", file: file("prices"), triggers: [{ type: "schedule", summary: "Every day at 7:00" }], state: "active", nextRunAt: nextAt(now, 7, 0) },
+      { ...base, id: `${bot}-prices`, name: "Watch flight prices", file: file("prices"), triggers: [{ type: "schedule", summary: "Every day at 7:00" }], state: "active", made: { by: "conversation", at: now - 9 * 86_400_000 }, nextRunAt: nextAt(now, 7, 0) },
       { ...base, id: `${bot}-inbox`, name: "Sort the travel inbox", file: file("inbox"), triggers: [{ type: "schedule", summary: "Weekdays at 9:00" }], state: "active", nextRunAt: nextAt(now, 9, 0, [1, 2, 3, 4, 5]) },
       { ...base, id: `${bot}-visa`, name: "Visa paperwork reminders", file: file("visa"), triggers: [{ type: "schedule", summary: "Mondays at 8:30" }], state: "paused" },
       { ...base, id: `${bot}-passport`, name: "Pick up the passport", file: file("passport"), triggers: [{ type: "schedule", summary: `at ${new Date(nextAt(now, 16, 0)).toISOString()}` }], state: "active", once: true, thread: "main", nextRunAt: nextAt(now, 16, 0) },
-      { ...base, id: `${bot}-ferry`, name: "Ferry to Barreiro", file: file("ferry"), triggers: [{ type: "schedule", summary: "every 12h" }], state: "active", chat: true, thread: "fork", lately: { runs: 9, brought: 2 }, nextRunAt: nextAt(now, 19, 0) },
+      { ...base, id: `${bot}-ferry`, name: "Ferry to Barreiro", file: file("ferry"), triggers: [{ type: "schedule", summary: "every 12h" }], state: "active", chat: true, thread: "fork", lately: { runs: 9, brought: 2 }, made: { by: "itself", at: now - 6 * 86_400_000 }, nextRunAt: nextAt(now, 19, 0) },
     ];
   }
   if (bot === "fern") return [{ ...base, id: `${bot}-notes`, name: "Meeting notes digest", file: file("notes"), triggers: [{ type: "schedule", summary: "30 12 * * 1-5" }], state: "active", thread: "new", zone: "America/New_York" },
@@ -145,17 +147,34 @@ export function appCardsAt(now: number): Card[] {
   ];
 }
 
-/** A locked Mac that three bots need (engine: approvals/unlock-card.ts): with the password's field, with one kept, and back after a kept one no longer fits. */
+/** A question of macOS that a bot needs answered (engine: approvals/question-card.ts): asked, asked again right after "Always allow" for its own answer,
+ *  where macOS took no press from a program, and asked for by a routine's run. */
+export function questionCardsAt(now: number): Card[] {
+  const card = (bot: string, name: string, state: "asks" | "given" | "stays" | "routine"): Card => {
+    const title = state === "stays" ? "Press it at the Mac" : "Answer macOS on Studio?";
+    return sealedCard({
+      id: `card_${bot}_macos`, kind: "tool", access: "foreground", accessRow: "opensky:system-question", computer: "Studio", session: `bot:${bot}`, bot, origin: "user", issuedAt: now - 30_000, expiresAt: null,
+      fields: { ...(state === "stays" ? {} : { reason: { type: "text", text: state === "routine" ? `${name} · Look after the game: “The game doesn't open without it.”` : `${name}: “I need it to run the tests you asked for.”` } }), detail: { type: "text", text: "macOS: “claude” is an app downloaded from the Internet. Are you sure you want to open it?" }, title: { type: "text", text: title }, computer: { type: "text", text: "Studio" } },
+      options: state === "stays" ? [{ id: "ok", kind: "deny", label: "OK" }] : [{ id: "b0", kind: "approve", label: "Cancel" }, { id: "b1", kind: "approve", label: "Open" }, ...(state === "given" ? [] : [{ id: "always", kind: "approve", label: "Always allow" }]), { id: "no", kind: "deny", label: "Not now" }],
+      say: { ask: title, labels: { title: "Request", computer: "Environment", reason: "Why", detail: "macOS asks" }, said: ["computer", "title"], title, acts: ["detail", "reason"],
+        ...(state === "asks" ? { always: `Always allow counts for ${name} on Studio. MOSS can then open programs and give them access to this Mac without asking you.` } : {}),
+        line: state === "stays" ? "macOS wants this pressed at the Mac itself. The question is still on Studio's screen." : state === "given" ? `${name} may answer macOS on Studio from now on. Choose the answer to this question yourself.` : `${name} wants the answer “Open”.` },
+    } as Omit<Card, "hash">);
+  };
+  return [card("juniper", "Juniper", "asks"), card("kite", "Kite", "given"), card("cobalt", "Cobalt", "stays"), card("fern", "Fern", "routine")];
+}
+
+/** A locked Mac that three bots need (engine: approvals/unlock-card.ts): asked for the first time, with a password kept already, back after the kept one no longer fits, and for a routine's run. */
 export const UNLOCK_KEPT = "card_kite_unlock";
 export function unlockCardsAt(now: number): Card[] {
   const card = (bot: string, name: string, note?: string): Card => sealedCard({
     id: `card_${bot}_unlock`, kind: "tool", access: "foreground", accessRow: "opensky:unlock-screen", computer: "Studio", session: `bot:${bot}`, bot, origin: "user", issuedAt: now - 30_000, expiresAt: null,
     fields: { ...(note === undefined ? {} : { reason: { type: "text", text: note } }), title: { type: "text", text: "Unlock Delta?" }, computer: { type: "text", text: "Studio" } },
-    options: [{ id: "unlock", kind: "approve", label: "Unlock" }, { id: "no", kind: "deny", label: "Not now" }],
-    say: { ask: "Unlock Delta?", labels: { title: "Request", computer: "Environment" }, said: ["computer", "title"], title: "Unlock Delta?", acts: ["reason"],
+    options: [{ id: "unlock", kind: "approve", label: "Unlock once" }, { id: "always", kind: "approve", label: "Always allow" }, { id: "no", kind: "deny", label: "Not now" }],
+    say: { ask: "Unlock Delta?", labels: { title: "Request", computer: "Environment" }, always: `Always allow counts for ${name} on Delta.`, said: ["computer", "title"], title: "Unlock Delta?", acts: ["reason"],
       line: `${name} needs Delta's screen, and it is locked. MOSS types your password and locks Delta again when ${name} is done.` },
   } as Omit<Card, "hash">);
-  return [card("juniper", "Juniper"), card("kite", "Kite"), card("cobalt", "Cobalt", "That isn't Delta's password. Nothing was typed.")];
+  return [card("juniper", "Juniper"), card("kite", "Kite"), card("cobalt", "Cobalt", "The password kept on Delta is no longer right. Nothing was typed. Enter it again."), card("fern", "Fern", "Fern · Look after the game")];
 }
 
 /** What a bot proposes to connect: two of the person's own apps on a Mac and a service with a sign-in, as the engine words and seals them. */
@@ -196,10 +215,50 @@ export function wantedCard(now: number, which: "wanted" | "wanted-plugin"): Card
   return sealedCard({ ...card, id: `card_${which}`, issuedAt: now - 30_000, ...(which === "wanted" ? { session: "bot:juniper", bot: "juniper", ownedBy: undefined } : {}) } as Omit<Card, "hash">);
 }
 
+/** A plugin the person added in a terminal, as the engine's own card asks it: no bot, no session. */
+export function addedPluginCard(now: number): Card {
+  const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.kind === "plugin-ok" && c.pluginId === "deck")!;
+  return sealedCard({ ...card, id: "card_added_plugin", issuedAt: now - 5_000 } as Omit<Card, "hash">);
+}
+
+/** Two of the person's own at once: a service they connect, and then the plugin. */
+export function addedTwoCards(now: number): Card[] {
+  const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.fields.title?.type === "text" && c.fields.title.text === "Connect Linear?")!;
+  return [sealedCard({ ...card, id: "card_added_first", origin: "user", bot: undefined, session: undefined, issuedAt: now - 60_000 } as Omit<Card, "hash">), addedPluginCard(now)];
+}
+
 /** Another bot changed in one call, its look and its instructions, as the engine's own card asks it in Juniper's conversation. */
 export function editBotCard(now: number): Card {
   const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.fields.title?.type === "text" && c.fields.title.text === "Change another bot?")!;
   return sealedCard({ ...card, id: "card_edit_bot", issuedAt: now - 30_000, session: "bot:juniper", bot: "juniper", ownedBy: undefined, fields: { ...card.fields, source: { type: "code", code: "juniper" } } } as Omit<Card, "hash">);
+}
+
+/** The card the engine's own settings tool asks before it sets one of these rows, as Juniper's call raises it. */
+async function askedBySettings(id: string, value: string | boolean): Promise<MossApprovalRequest> {
+  let asked: MossApprovalRequest | undefined;
+  const row = { apps: ["moss"], change: "yes", asOf: 1 } as const;
+  const entries = [{ ...row, id: "browser.proxyAddress", section: "opensky", title: "Your proxy's address", kind: "text", value: "" }, { ...row, id: "bot:kite.lan", section: "bot:kite", title: "Kite: local network", kind: "toggle", value: false }];
+  const set = settingsTools({
+    list: { list: async () => [{ computer: "Studio", device: "a".repeat(32), self: true, online: true, entries }] }, request: async (r: MossApprovalRequest) => { asked = r; return false; },
+    origin: () => "user", session: "bot:juniper", bot: "juniper", home: "/nowhere", granted: () => true, routines: () => undefined, step: async () => ({}), dispatch: async () => ({}),
+  } as never).find((t) => t.name === "SettingsSet")!;
+  await set.run({ id, value });
+  if (asked === undefined) throw new Error(`the settings tool asked nothing for ${id}`);
+  return asked;
+}
+const NETWORK_CARDS = {
+  proxy: await askedBySettings("browser.proxyAddress", "http://192.168.1.5:3128"),
+  "bot-lan": await askedBySettings("bot:kite.lan", true),
+  "bot-lan-edit": { computers: [], effect: "other", ...editCard({ editor: "juniper", target: { id: "kite", name: "Kite" }, byRule: false, instructions: undefined, lines: [{ label: "Local network", was: "Off", now: "On" }] }) } as unknown as MossApprovalRequest,
+};
+/** What widens what bots' pages reach, asked in Juniper's conversation with the engine's own requesters: the built-in browser's proxy, and another
+ *  bot's local network, from the settings tool and from `EditBot`. */
+export function networkCard(now: number, which: keyof typeof NETWORK_CARDS): Card {
+  const r = NETWORK_CARDS[which];
+  return sealedCard({
+    id: `card_juniper_${which}`, kind: "change", change: "core-setting", computer: null, session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now - 30_000, expiresAt: null, fields: r.fields, options: r.options!,
+    say: cardSay({ card: { kind: "change", fields: r.fields, options: r.options! }, effect: r.effect, bot: "juniper", name: "Juniper", computers: [], words: r.words! }),
+  } as Omit<Card, "hash">);
 }
 
 /** A command a coding agent of Juniper's asks to run, in the shape the engine gives such a card (agents/manager.ts `cardFields`). */
@@ -293,10 +352,10 @@ export function cardsAt(now: number, third = false, long = false): Card[] {
         title: { type: "text", text: "Delete two folders?" },
         what: { type: "text", text: "Bash" },
         command: { type: "code", code: "rm -rf build/ .cache/old-builds/", language: "sh" },
-        risk: { type: "text", text: "Deletes 4.2 GB in your project folder" },
+        risk: { type: "text", text: "The reviewer wrote: “It deletes two build folders, one of them hidden, which can't be taken back.”" },
         computer: { type: "text", text: "Studio" },
       },
-      say: { ask: "Kite wants to run a command on Studio", labels: { command: "Command" }, said: ["title"], title: "Run a command?", line: "Kite wants to delete two build folders.", acts: ["command"], words: "The sentence is Kite's own description." },
+      say: { ask: "Kite wants to run a command on Studio", labels: { command: "Command", risk: "Why it asks" }, said: ["title"], title: "Run a command?", line: "Kite wants to delete two build folders.", acts: ["command"], words: "The sentence is Kite's own description." },
       options: [{ id: "allow_once", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }],
     }),
     ...(third

@@ -2,7 +2,7 @@
 // (`generated/moss.schema.json`) and its validation (`validate.ts`). Every shape below follows §5.9's reference; the
 // details §5.9 leaves open are noted where they are chosen.
 import { z } from "zod";
-import { LookColor, Os, Platform, RunsOn, Scope, SemverVersion, SessionKind, TopPluginId, COMPUTER_NAME_RE, utf16 } from "@waifucave/moss-protocol";
+import { LookColor, Os, Platform, PluginPlace, RunsOn, Scope, SemverVersion, SessionKind, TopPluginId, COMPUTER_NAME_RE, utf16 } from "@waifucave/moss-protocol";
 import { AUTH_SCHEME_RE } from "../api/keyed-fetch";
 import { DATA_FILE_CAPS, DATA_FILE_TYPES } from "../catalogs/data-files";
 import { TURN_LOCAL_NAME } from "../catalogs/turns";
@@ -40,6 +40,8 @@ export const PointDeclSchema = z.strictObject({
   /** The point's own title: Settings' picker for a one-at-a-time point is titled by it ("Voice", "Stage"), and a
    *  `fills` line names the point by it. */
   title: Text.optional(),
+  /** A short label on each contributor's row when its point title is not the name of the contribution. */
+  label: Text.optional(),
   /** The line its fillers' OK cards show (`fillsOkLines`): what a plugin that fills this point is given or does, in the
    *  declarer's words, shown as plain text and attributed to the declarer. `warns`: shown as a caution. A point declared
    *  without it carries no point messages: `points.send` and `points.onMessage` on it are refused, since no OK card told
@@ -93,6 +95,9 @@ export const AuthSchema = z.discriminatedUnion("method", [
   z.strictObject({ method: z.literal("core"), flow: z.enum(CORE_SIGN_IN_FLOWS), help: utf16(2000).optional(), placement: KeyPlacementSchema.optional() }),
 ]);
 
+/** The pages of Settings a bundled plugin's setting may stand on (`page`). */
+export const SETTING_PAGES = ["appearance", "models", "notifications"] as const;
+
 export const SettingSchema = z.strictObject({
   type: z.enum(["string", "number", "boolean", "enum", "color", "secret"]),
   title: Text,
@@ -100,17 +105,33 @@ export const SettingSchema = z.strictObject({
   default: z.unknown().optional(),
   options: z.array(z.union([utf16(256, 1), z.strictObject({ value: utf16(256, 1), title: Text })])).max(256).optional(),
   /** A `string` field's choices, when they aren't fixed: a handler of the host half's `ui` table, asked each time somebody opens the list
-   *  (with `{ bot }` for a bot's own field, else with nothing). One that fails leaves the field to be typed. It answers `[{ value, title, detail?, help?, off?, needsKey?, now? }]`: a few words beside the title, a sentence about
-   *  it, why it can't be chosen now, the plugin whose key is all it waits for, and what holds while nothing is chosen. */
+   *  (with `{ bot }` for a bot's own field, else with nothing). One that fails leaves the field to be typed. It answers `[{ value, title, detail?, help?, off?, needsKey?, now?, family?, maker?, model?, providerName? }]`: a few words beside the title, a sentence about
+   *  it, why it can't be chosen now, the plugin whose key is all it waits for, what holds while nothing is chosen, and, for a model, which one it is and whose. An entry `{ more: true }` says that this isn't
+   *  all there is: a value that isn't on the list may be typed then (`SettingChoiceAnswer`). An entry `{ reset: true }` offers a return to the default. A MOSS from before it shows the list alone. */
   choices: HandlerName.optional(),
   min: z.number().optional(),
   max: z.number().optional(),
-  /** Default `account`; `device` values don't sync; `bot` is one value per bot. */
-  scope: z.enum(["account", "device", "bot"]).optional(),
+  /** Default `account`; `device` values don't sync; `bot` is one value per bot; `bot-device` is one value per bot on each environment, and
+   *  doesn't sync. */
+  scope: z.enum(["account", "device", "bot", "bot-device"]).optional(),
   /** The plugin waits until the value is set. */
   required: z.boolean().optional(),
   /** The plugin's own state: readable and writable through `settings.get/set` as any setting, never listed in Settings. Not for a `secret`. */
   hidden: z.boolean().optional(),
+  /** `look`: a value of a bot's about how it looks. MOSS shows it on the bot's look page, beside its face, not among the bot's settings.
+   *  `portrait`: a hidden `bot` string that holds the bot's picture, which every list and small place then shows for the bot, in a circle, in
+   *  place of its drawn face. It `dependsOn` the setting it is a picture of, and holds that setting's value, a line break,
+   *  and a square WebP or PNG as a `data:` URL: once that setting has another value, the picture isn't the bot's any more. "" for none. */
+  about: z.enum(["look", "portrait"]).optional(),
+  /** For a bot's value: another of this plugin's bot settings. This one is shown, and counts, only while that one differs from its default. */
+  dependsOn: SettingKey.optional(),
+  /** Only the person can switch this `boolean` on, in MOSS on that environment: no bot, no tool and no other device can. The plugin's own page can, right
+   *  after their press in it. Its scope is `device` or `bot-device`, and its default isn't true. One that `dependsOn` another setting goes on by itself
+   *  when the person picks that one there for the first time, and off when that one goes back to its default. */
+  userOnly: z.boolean().optional(),
+  /** The page of Settings it stands on, in both apps and on the phones, in place of its plugin's own. For the plugins MOSS ships only, and not for a
+   *  bot's value. */
+  page: z.enum(SETTING_PAGES).optional(),
 });
 
 // -------------------------------------------------------------------------------------------------
@@ -156,6 +177,10 @@ export const ModelSchema = z.strictObject({
  *  conversation, side threads and the agents it starts; the owner's rule of November 14, §5.5). */
 export const PartScope = z.union([Scope, z.literal("own-bot")]);
 
+/** Folders of the person's outside the plugin's own data folder that a `stdio` server (or, in `host.outside`, the host half) reads and
+ *  writes: `~/…` or an absolute path. The OK card names each; a change asks again. */
+export const OutsideWrite = z.array(utf16(1024, 1)).min(1).max(8);
+
 export const McpServerSchema = z.strictObject({
   /** `host` is the plugin's own code, served as an MCP server. */
   type: z.enum(["host", "stdio", "http"]),
@@ -173,6 +198,9 @@ export const McpServerSchema = z.strictObject({
     /** That way back named `localhost` (with `callbackPort`), for a maker that takes no other; else it is `127.0.0.1`. */ callbackHost: z.literal("localhost").optional() }).optional(),
   /** Per tool, `preload` or `on-demand`; `"*"` sets the default for the rest (§6.7). */
   tools: z.record(utf16(64, 1), z.enum(["preload", "on-demand"])).optional(),
+  /** One of the plugin's own settings of scope `bot` or `bot-device`: a bot for which it differs from its default has this server's tools from the start,
+   *  whatever `tools` says for the rest (a character's own movements, for the bot that has one). MOSS's own plugins alone, as `preload` is. */
+  preloadWith: utf16(128, 1).optional(),
   /** The tools of this server that only read (lane C's ask): named on the OK card, and only as that card shows them, a
    *  call to one runs without an approval card at the default level. Never a hint a server gives at run time; a change
    *  to the list asks for the OK again. */
@@ -210,6 +238,15 @@ export const McpServerSchema = z.strictObject({
   instructions: Path.optional(),
   /** `host` only: bound to its computer, so a local server (§9.1). */
   perComputer: z.boolean().optional(),
+  /** From where it is used while a session is attached to another environment. `attached` (the default): the copy on the environment in use. `home`: always the copy
+   *  on the environment the session or bot lives on, for a tool that holds an identity or a memory; no session of another environment reaches it, and a session whose
+   *  home doesn't have the plugin doesn't have its tools. Left out, the plugin's own `place`. The person's choice in its settings wins over both. */
+  place: PluginPlace.optional(),
+  /** `stdio` only: a process of its own for each session that calls it, for a server that holds one session's state. It gets the session's id in
+   *  `MOSS_SESSION`; every call carries it too, whatever this says (`_meta["moss/session"]`). Left out, one process serves all sessions. */
+  process: z.literal("session").optional(),
+  /** `stdio` only: the folders outside the plugin's data folder it reads and writes (`OutsideWrite`). */
+  outside: z.strictObject({ write: OutsideWrite }).optional(),
   /** `own-bot`: the bot this plugin holds only (inside the bot); else beside it, every bot and coding agent the scope says. */
   scope: PartScope.optional(),
   when: z.strictObject({ os: z.array(Os).min(1).max(3).optional() }).optional(),
@@ -348,6 +385,19 @@ export const ServiceSchema = z.strictObject({
   ...declares,
 });
 
+/** A `figures` entry: a bot's character on the person's phones. `page` is one module of the plugin's that draws it (built as a page of its own, with
+ *  everything it needs inside); `handler` answers `{ bot }` with which character that bot has: `{ point, plugin, entry, field, name, about? }`, an entry of
+ *  a point this plugin's own tree declares and the field of it that names the character's file, or null for none. The files are the ones that point lets
+ *  an entry bring (its `files`). `about` (at most 16 KB) reaches the page as it is. */
+export const FigureSchema = z.strictObject({
+  id: EntryId,
+  page: Path,
+  /** The part of this plugin (its folder under `plugins/`) whose host has the handler; without it, this plugin's own. */
+  plugin: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
+  handler: HandlerName,
+  ...declares,
+});
+
 /** A `relays` entry (§8.3): a service, and whether its handler keeps sync mail (`putMail`, `takeMail`, `ackMail`): only
  *  a relay that says so is the memory mailbox, and only those count when MOSS asks how many mail relays are on. */
 export const RelaySchema = z.strictObject({
@@ -384,6 +434,8 @@ export const UiSchema = z.object({
     surface: z.union([utf16(128, 1), z.array(utf16(128, 1)).min(1).max(64)]).optional(),
     os: z.array(Os).min(1).max(3).optional(),
     setting: z.record(SettingKey, z.unknown()).optional(),
+    /** On `app.surface`: it is opened only while at least one of these `boolean` settings is on; a bot's counts when it is on for any bot. */
+    anySetting: z.array(SettingKey).min(1).max(8).optional(),
     /** The kinds of session the entry shows for, where its spot offers `session` (a code-only panel: `"coding"`). */
     session: z.union([SessionKind, z.array(SessionKind).min(1).max(4)]).optional(),
   }).catchall(z.unknown()).optional(),
@@ -407,11 +459,18 @@ export const UiSchema = z.object({
     /** How the surface stands when the main window is in front: `stays` (the default) or `steps-aside` (it leaves the
      *  screen and comes back when another app is in front). */
     front: z.enum(["stays", "steps-aside"]).optional(),
-    /** The surface draws the pending cards (with `approvals` and `approvals.all`): the platform's rule is one place at a
-     *  time, so it shows them only while the main window is not in front, and the window draws them otherwise. */
+    /** Accepted, and does nothing any more: a card that waits shows in the windows of MOSS and MOSS Code, never in a surface of its own. */
     cards: z.boolean().optional(),
     /** How the user summons it: `tap` (a four-finger tap on the trackpad, when the add-on is there). */
     summon: z.array(z.enum(["tap"])).max(1).optional(),
+    /** `never`: the surface never takes the keyboard, whatever is clicked on it. */
+    focus: z.enum(["never"]).optional(),
+    /** The person moves it: it stands where they left it, with a place and a size kept for each display. `placement` is where it stands
+     *  before that. It stays off another app's full screen and out of pictures of the screen unless it asks (`SurfaceRequest`). Not
+     *  opened on Wayland, where no window may place itself or let clicks through. */
+    moves: z.boolean().optional(),
+    /** `apps`: it shows only while MOSS or MOSS Code runs, with their windows closed too, and goes when the person quits them. */
+    with: z.enum(["apps"]).optional(),
   }).optional(),
   /** On an `app.tray` entry: the own surface (an `app.surface` entry id of this plugin) the menu item hides and shows. */
   toggles: EntryId.optional(),
@@ -447,6 +506,7 @@ export const CORE_CONTRIBUTION_SCHEMAS = {
   relays: z.array(RelaySchema).max(16),
   notifiers: z.array(ServiceSchema).max(16),
   companions: z.array(ServiceSchema).max(16),
+  figures: z.array(FigureSchema).max(4),
   themes: z.array(ThemeEntrySchema).max(256),
   locales: z.array(LocaleEntrySchema).max(512),
   ui: z.array(UiSchema).max(1000),
@@ -474,6 +534,7 @@ export const ContributionsSchema = z.object({
   relays: CORE_CONTRIBUTION_SCHEMAS.relays.optional(),
   notifiers: CORE_CONTRIBUTION_SCHEMAS.notifiers.optional(),
   companions: CORE_CONTRIBUTION_SCHEMAS.companions.optional(),
+  figures: CORE_CONTRIBUTION_SCHEMAS.figures.optional(),
   themes: CORE_CONTRIBUTION_SCHEMAS.themes.optional(),
   locales: CORE_CONTRIBUTION_SCHEMAS.locales.optional(),
   ui: CORE_CONTRIBUTION_SCHEMAS.ui.optional(),
@@ -565,6 +626,8 @@ export const ManifestSchema = z.strictObject({
   /** Default "both"; covers mcpServers, skills, agents, hooks. `own-bot`: a bot plugin's own parts, only the sessions of
    *  the bots its tree contributes and the agents they delegate to (a server or hook may still say otherwise). */
   scope: z.union([Scope, z.literal("own-bot")]).optional(),
+  /** From where all its MCP servers are used while a session is attached to another environment (a server's `place`, which wins). */
+  place: PluginPlace.optional(),
   /** Only these Agent backends receive it, e.g. ["claude-code"]. */
   onlyBackends: z.array(EntryId).min(1).max(64).optional(),
   host: z.strictObject({
@@ -585,7 +648,7 @@ export const ManifestSchema = z.strictObject({
      *  card"). `programs`: what its host half runs OUTSIDE the sandbox through `api.outside.run`, with the user's own
      *  access (their sign-ins, their Keychain, their files, their network), each a bare name found on the user's PATH or
      *  an absolute path; only these leave the sandbox. `read`: folders of the user's (`~/…` or an absolute path) its
-     *  host process reads, read only. The OK card names every one with a warning; a change to either list asks for the
+     *  host process reads, read only; `write`: folders it reads and writes. The OK card names every one with a warning; a change to a list asks for the
      *  OK again. A top-level plugin's only, or a child of the app's own trees (which has no card of its own; the build's
      *  copy judges that child alone as running outside). A program may also be a file of one of the plugin's own
      *  downloads, `download:<name>/<path>`: it runs only while the download's hash matched and the file is still the one
@@ -606,6 +669,7 @@ export const ManifestSchema = z.strictObject({
     outside: z.strictObject({
       programs: z.array(utf16(1024, 1)).max(16).optional(),
       read: z.array(utf16(1024, 1)).max(16).optional(),
+      write: OutsideWrite.optional(),
       servers: z.array(z.strictObject({ name: utf16(40, 1).regex(OUTSIDE_SERVER_NAME_RE), program: utf16(1024, 1) })).max(OUTSIDE_SERVERS_MAX).optional(),
       spawns: z.array(z.strictObject({ name: utf16(40, 1).regex(OUTSIDE_SERVER_NAME_RE), program: utf16(1024, 1) })).max(OUTSIDE_SPAWNS_MAX).optional(),
     }).optional(),

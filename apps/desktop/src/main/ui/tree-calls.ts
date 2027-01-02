@@ -42,6 +42,8 @@ const MOSS_TREE = "moss";
  *  door names: `app.settings` is a capability any plugin may hold behind its OK card, and the list reaches every setting
  *  (the level, keys, tools, the relay), so the list is the app's own Settings page's alone. */
 export const SETTINGS_PART = "moss/settings";
+/** A computer in use by a bot or a session: MOSS's own parts' alone, as the pictures are of the person's screen. */
+const WORK_CALLS: ReadonlySet<string> = new Set(["screen.works", "screen.work", "screen.take", "screen.giveBack"]);
 /** The one settings list's calls (G1): served to the settings part only. */
 export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "others.look", "others.take"]);
 
@@ -120,7 +122,7 @@ const namesBot = (params: unknown): boolean => obj(params).bot !== undefined;
 const PLUGINS_READS = ["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.connector.list", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"] as const;
 const PLUGINS_ACTS = [
   "plugin.install", "plugin.remove", "plugin.update", "plugin.pin", "plugin.restart", "plugin.index.add", "plugin.index.remove", "plugin.auth.signIn", "plugin.auth.signOut",
-  "plugin.dev.add", "plugin.dev.remove", "plugin.dev.renew", "plugin.grant.remove", "plugin.setScope", "plugin.setComputers", "plugin.confirmAdult", "notify.setMuted", "plugin.setEnabled",
+  "plugin.dev.add", "plugin.dev.remove", "plugin.dev.renew", "plugin.grant.remove", "plugin.setScope", "plugin.setPlace", "plugin.setComputers", "plugin.confirmAdult", "notify.setMuted", "plugin.setEnabled",
 ] as const;
 /** The methods whose params are shaped as the Plugins page's (`pageParams`). */
 const PAGE_METHODS: ReadonlySet<string> = new Set<string>([...PLUGINS_READS, ...PLUGINS_ACTS, "plugin.settings.get", "plugin.settings.set"]);
@@ -211,6 +213,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.closePrivate": press(SESSIONS_WORK),
   // An answer pinned under it, or taken off.
   "session.pin": press(SESSIONS_WORK),
+  // The card an agent left as its turn ended, put away.
+  "session.putAway": press(SESSIONS_WORK),
   // The session the person has open is read; it changes nothing but its mark in the list, and comes without a press.
   "session.read": read(SESSIONS_READ),
   // One session's own switches: its environment stays awake for it, a plugin off for it.
@@ -374,6 +378,13 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "screen.remote.displays": read(SCREEN_REMOTE),
   "screen.remote.watch": press(SCREEN_REMOTE),
   "screen.remote.stop": read(SCREEN_REMOTE),
+  // Who uses a computer now, with the newest picture they took there, and that screen taken over through this window's own watch and given back: MOSS's own
+  // parts' alone (`WORK_CALLS`, routeCall). Taking is no second press: it goes through a watch, which only the person's own press
+  // began. Giving back is none either: the page going away does it too.
+  "screen.works": read(SCREEN_REMOTE),
+  "screen.work": read(SCREEN_REMOTE),
+  "screen.take": read(SCREEN_REMOTE),
+  "screen.giveBack": read(SCREEN_REMOTE),
   // The Settings row for the two macOS grants of MOSS Screen, the program that shares this computer's screen (role app and userOnly,
   // protocol/src/screen.ts): the state is a read that never raises a macOS prompt, and `screen.ask` is the person's own press on Allow…,
   // the one call that does. The settings part holds `app.settings`; no other capability opens either.
@@ -382,7 +393,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // The one settings list (G1, protocol/src/settings-list.ts; role app and userOnly): the settings part reads every environment's
   // entries and a long choice list, and changes one entry on the person's own press. The engine holds each entry to its owner's
   // rule. Served to the bundled settings part alone (`SETTINGS_PART`, routeCall), never to another holder of `app.settings`;
-  // a page's `confirmed` is never taken: a raise to Fully automatic is confirmed by main's own dialog (`confirmFullyAutomatic`).
+  // a page's `confirmed` is never taken for a level: a raise to Fully automatic is confirmed by main's own dialog (`confirmFullyAutomatic`).
+  // Only the local model's fresh download takes the answer given in its row (`settingsSet`).
   "settings.list": read(APP_SETTINGS),
   "settings.choices": read(APP_SETTINGS),
   "settings.icon": read(APP_SETTINGS),
@@ -709,7 +721,7 @@ export interface TreeRoute {
   appUpdate?: { read(pluginId: string): UpdateView; press(): UpdateView };
   /** Main's own question before a raise to Fully automatic from Settings (`settings.set`): a native dialog the page can't draw
    *  or answer. True on the person's yes. Absent: such a raise is refused. */
-  confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
+  confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string; codingStart?: string }): Promise<boolean>;
   /** Opens an address in the person's own browser (the app's link opener, the same the part's links go through): the page the
    *  engine answers to `account.signIn`, on the press that made the call. */
   openLink?(url: string): void;
@@ -747,15 +759,19 @@ const SETTING_KEY_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 /** A field's kind from the plugin's manifest as the registry holds it (`plugin.get` on the app's connection), never
  *  from the page. */
 /** A setting's field as the plugin's manifest has it (main reads it from the core's record, never from the page). */
+/** Whether a field has one value per bot. */
+const botsOwn = (f: { scope?: unknown } | undefined): boolean => f?.scope === "bot" || f?.scope === "bot-device";
+
 interface PageSettingField {
   type?: unknown;
   options?: unknown;
   min?: unknown;
   max?: unknown;
   scope?: unknown;
+  userOnly?: unknown;
 }
 
-async function settingField(r: TreeRoute, id: string, key: string): Promise<PageSettingField | undefined> {
+export async function settingField(r: Pick<TreeRoute, "request">, id: string, key: string): Promise<PageSettingField | undefined> {
   const got = (await r.request("plugin.get", { id })) as { plugin?: { manifest?: { settings?: Record<string, PageSettingField> } } };
   const settings = got.plugin?.manifest?.settings;
   const f = settings !== undefined && Object.hasOwn(settings, key) ? settings[key] : undefined;
@@ -766,7 +782,7 @@ async function settingField(r: TreeRoute, id: string, key: string): Promise<Page
  *  bounds, true or false for a switch, one of an enum's choices, `#rrggbb` for a color; null puts the default back.
  *  The core checks again (`checkSettingValue`); main refuses first so a wrong value never reaches a card. */
 export function pageSettingWhy(key: string, field: PageSettingField, value: unknown, forBot = false): string | undefined {
-  if (field.scope === "bot" && !forBot) return `${key} has one value per bot: it is set in that bot's settings`;
+  if (botsOwn(field) && !forBot) return `${key} has one value per bot: it is set in that bot's settings`;
   if (value === null) return undefined;
   switch (field.type) {
     case "string":
@@ -835,6 +851,11 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     r.log(`tree: ${part}: ${loggedMethod(r.method)} refused (${verdict.why})`);
     throw r.refuse(verdict.why);
   }
+  if (WORK_CALLS.has(r.method) && !part.startsWith(MOSS_TREE + "/")) {
+    const why = "What bots and sessions do at a computer is shown by MOSS's own parts.";
+    r.log(`tree: ${part}: ${loggedMethod(r.method)} refused (${why})`);
+    throw r.refuse(why);
+  }
   // The settings list is the app's own Settings page's: another holder of `app.settings` is refused, as before the list.
   // Entering the code now authorizes this end. Another plugin cannot supply a code of its own.
   if ((SETTINGS_LIST_CALLS.has(r.method) || r.method === "device.pair.join") && part !== SETTINGS_PART) {
@@ -872,6 +893,12 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if (verdict.call.disposition === "gesture" && !listing && !r.takeGesture(c.windowId)) {
     r.log(`tree: ${part}: ${loggedMethod(r.method)} refused (no key press or click of the user's just before)`);
     throw r.refuse(`${r.method} goes only right after the user's own key press or click`);
+  }
+  // Every pin of one turn, taken off by its one press.
+  if (r.method === "session.pin" && Array.isArray(obj(r.params).seqs)) {
+    const { id, seqs, on } = obj(r.params) as { id?: unknown; seqs: unknown[]; on?: unknown };
+    for (const seq of seqs.slice(0, 100)) await r.request("session.pin", { id, seq, on });
+    return { ok: true };
   }
   if (r.method === "ui.set") {
     const shape = uiSetShape(r.params);
@@ -954,7 +981,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     if (r.appUpdate === undefined) throw r.refuse("there is no update to install");
     return r.appUpdate.press();
   }
-  if (r.method === "account.signIn") return accountSignIn(r, part);
+  if (r.method === "account.signIn") return accountSignIn(r, part, c.capabilities);
   if (r.method === "settings.set") return settingsSet(r, part, c);
   if (r.method === "conversation.messageAction") return messageAction(r, part);
   if (r.method === "ui.secret") return secret(r, part, has(PLUGINS_MANAGE));
@@ -978,6 +1005,8 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
         r.log(`tree: ${part}: plugin.settings.set refused (${why})`);
         throw r.refuse(why);
       }
+      // The press this call was let through with is the person's own: a switch only they turn on takes it.
+      if (field?.userOnly === true) return r.request(r.method, { ...(shaped.params as object), byHand: true });
     }
     if (r.method === "plugin.auth.signIn") return pluginSignIn(r, part, shaped.params);
     return r.request(r.method, logsCapped(r.method, shaped.params));
@@ -997,7 +1026,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   return got;
 }
 
-/** `settings.set` from the settings part: its environment, entry and value only (a page's `confirmed` is dropped). A raise to
+/** `settings.set` from the settings part: its environment, entry and value only (a page's `confirmed` is dropped, but for the local model's fresh download). A raise to
  *  Fully automatic (the entry's choice marked `confirm`, not its value now, as the engine lists it) goes only after main's own
  *  question and the person's yes, which alone sends `confirmed: true`; a no sends nothing. */
 async function settingsSet(r: TreeRoute, part: string, c: TreeCaller): Promise<unknown> {
@@ -1007,13 +1036,15 @@ async function settingsSet(r: TreeRoute, part: string, c: TreeCaller): Promise<u
     throw r.refuse("settings.set takes an environment, a setting and a value");
   }
   const params = { computer: p.computer, id: p.id, value };
+  // Whether the local model that is here may go before the new one comes is asked in its own row; the press on that answer made this call.
+  if (p.id === "model.localFiles") return r.request("settings.set", p.confirmed === true ? { ...params, confirmed: true } : params);
   const listed = obj(await r.request("settings.list", { computer: p.computer }));
   const env = (Array.isArray(listed.computers) ? listed.computers : []).map(obj)[0];
   const entry = (env !== undefined && Array.isArray(env.entries) ? env.entries : []).map(obj).find((e) => e.id === p.id);
   const choice = (entry !== undefined && Array.isArray(entry.choices) ? entry.choices : []).map(obj).find((x) => x.value === value);
-  if (entry !== undefined && choice?.confirm === true && entry.value !== value) {
+  if (entry !== undefined && choice?.confirm === true && (entry.value !== value || (p.id === "computer.level" && value === "ask-risky"))) {
     const ask = r.confirmFullyAutomatic;
-    const yes = ask === undefined ? false : await ask(c.windowId, { environment: typeof env?.computer === "string" ? env.computer : p.computer, self: env?.self === true, choice: typeof choice.title === "string" ? choice.title : String(value) });
+    const yes = ask === undefined ? false : await ask(c.windowId, { environment: typeof env?.computer === "string" ? env.computer : p.computer, self: env?.self === true, choice: typeof choice.title === "string" ? choice.title : String(value), ...(p.id === "coding.startLevel" && typeof value === "string" ? { codingStart: value } : {}) });
     if (!yes) {
       r.log(`tree: ${part}: settings.set ${p.id.slice(0, 80)}: not confirmed, nothing sent`);
       throw r.refuse(`${typeof choice.title === "string" ? choice.title : "That level"} wasn't confirmed: nothing changed`);
@@ -1024,11 +1055,19 @@ async function settingsSet(r: TreeRoute, part: string, c: TreeCaller): Promise<u
 }
 
 /** `account.signIn`: Discord or Google only (the email door is not offered here). The engine answers the page to open; main opens
- *  it in the person's browser when it is an https address, and the part is told only that it opened. */
-async function accountSignIn(r: TreeRoute, part: string): Promise<{ opened: true }> {
-  const provider = obj(r.params).provider;
+ *  it in the person's browser when it is an https address, and the part is told only that it opened. `use`: a provider's sign-in reached with
+ *  the account (Settings' key rows), turned on first by the same press. */
+async function accountSignIn(r: TreeRoute, part: string, capabilities: ReadonlySet<string>): Promise<{ opened: true }> {
+  const { provider, use } = obj(r.params);
   if (provider !== "discord" && provider !== "google") throw r.refuse("sign in with Discord or Google");
   if (r.openLink === undefined) throw r.refuse("this app can't open a sign-in page in your browser");
+  if (use !== undefined) {
+    const may = treeVerdict(capabilities, "plugin.auth.signIn");
+    const on = obj(use);
+    if (!may.ok) throw r.refuse(may.why);
+    if (typeof on.id !== "string" || typeof on.index !== "number") throw r.refuse("which sign-in?");
+    await r.request("plugin.auth.signIn", { id: on.id, index: on.index });
+  }
   const got = obj(await r.request("account.signIn", { provider }));
   let page: string | undefined;
   try {
@@ -1104,8 +1143,8 @@ async function editorSetting(r: TreeRoute, part: string): Promise<unknown> {
     throw r.refuse(why);
   }
   // The bot is named to the core only for a setting kept per bot.
-  const { bot: _named, ...rest } = shaped.params as { bot?: unknown };
-  return r.request("plugin.settings.set", field?.scope === "bot" ? { ...rest, bot } : rest);
+  const { bot: _named, ...said } = shaped.params as { bot?: unknown }, rest = field?.userOnly === true ? { ...said, byHand: true } : said;
+  return r.request("plugin.settings.set", botsOwn(field) ? { ...rest, bot } : rest);
 }
 
 /** `ui.secret`: the app's own key dialog for one plugin's secret setting (`{id, key}`) or `api-key` sign-in

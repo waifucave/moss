@@ -1,8 +1,13 @@
 // The dev copy's side in both apps (`bun run dev:copy`, scripts/dev-copy.ts): MOSS Dev and MOSS Code Dev built from one pushed
 // commit and run unpackaged next to the installed apps. The command sets `MOSS_DEV_COPY=1` and the mark (`MOSS_DEV_COPY_MARK`, the
 // branch when the ref was one, and the short commit: "lane/x · abc1234"). An app reads them only unpackaged on the dev profile, so a
-// packaged build never takes either: it then says what it is in its title and in one plain line at the window's bottom right, and
-// leaves the island out (the engine does too, packages/core/src/dev-copy.ts). Pure: no Electron import.
+// packaged build never takes either: it then says what it is in its title and in one plain line at the window's bottom right. What stands
+// beside its windows is its background host's, less the pill while the installed MOSS's own host runs.
+// No Electron import.
+import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 /** The dev copy's variable (packages/core/src/dev-copy.ts's `DEV_COPY_ENV`, which a test holds equal). */
 export const DEV_COPY_ENV = "MOSS_DEV_COPY";
@@ -23,6 +28,34 @@ export function devCopyOf(env: Record<string, string | undefined>, o: { packaged
   if (o.packaged || o.profile !== "dev" || env[DEV_COPY_ENV] !== "1") return undefined;
   const mark = env[DEV_COPY_MARK_ENV];
   return mark !== undefined && mark.length <= MARK_MAX && MARK.test(mark) ? { mark } : {};
+}
+
+/** Whether the installed MOSS's background host runs (macOS): it draws a pill of its own, so the dev copy keeps its own away. Read only: the
+ *  pid its host wrote under `~/.moss`, whether that process runs, and that its program is the installed host's. Its lock is never tried and nothing of it is
+ *  touched. Nothing waits for it: `ps` is asked once for each pid. */
+export async function lookForInstalledHost(o: { userHome?: string; image?: (pid: number) => Promise<string | undefined>; alive?: (pid: number) => boolean } = {}): Promise<boolean> {
+  try {
+    const pid = Number((await readFile(join(o.userHome ?? homedir(), ".moss", "run", "host.lock"), "utf8")).trim().split(/\s+/)[0]);
+    if (!Number.isInteger(pid) || pid <= 1) return false;
+    if (o.alive === undefined) process.kill(pid, 0); // (throws when nothing runs under it)
+    else if (!o.alive(pid)) return false;
+    if (installedSeen?.pid !== pid || o.image !== undefined) installedSeen = { pid, host: /\/MOSS Host\.app\/Contents\/MacOS\/[^/]+$/.test((await (o.image ?? imageOf)(pid)) ?? "") };
+    return installedSeen.host;
+  } catch { return false; }
+}
+let installedSeen: { pid: number; host: boolean } | undefined;
+const imageOf = (pid: number): Promise<string> => new Promise((done, no) => { execFile("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 }, (err, out) => (err === null ? done(out.trim()) : no(err))); });
+/** How often the dev copy looks whether the installed MOSS's host came or went. */
+export const INSTALLED_HOST_LOOK_MS = 30_000;
+
+/** Looks now and every `INSTALLED_HOST_LOOK_MS`: `heard` the first answer and each other one after it. The returned function ends it. */
+export function followInstalledHost(heard: (up: boolean) => void, look: () => Promise<boolean> = lookForInstalledHost, every = INSTALLED_HOST_LOOK_MS): () => void {
+  let was: boolean | undefined, over = false;
+  const once = (): void => void look().then((up) => { if (over || up === was) return; was = up; heard(up); });
+  once();
+  const timer = setInterval(once, every);
+  timer.unref();
+  return () => { over = true; clearInterval(timer); };
 }
 
 /** The window's title: "MOSS Code Dev · lane/x · abc1234"; the product name alone without a dev copy's mark. */

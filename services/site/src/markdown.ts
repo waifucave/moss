@@ -5,6 +5,7 @@
 //   {{picture moss-card "What the picture shows" "Its caption"}}
 import { esc } from "./html";
 import { picture } from "./pictures";
+import { talkMakersSaid } from "./talk-makers";
 
 export interface FrontMatter {
   title: string;
@@ -63,10 +64,11 @@ export function pendingMarks(source: string): string[] {
   return [...source.matchAll(PENDING_MARK)].map((m) => m[1]!);
 }
 
-export function renderDoc(source: string, file: string, blocks: Blocks = {}): RenderedDoc {
+/** `lang`: the language of the names a sentence takes from the plugins (`{{talk-makers}}`). */
+export function renderDoc(source: string, file: string, blocks: Blocks = {}, lang: "en" | "ja" = "en"): RenderedDoc {
   for (const kind of pendingMarks(source)) if (!(PENDING_KINDS as readonly string[]).includes(kind)) throw new Error(`${file}: an unknown pending mark, ${kind}: ${PENDING_KINDS.length > 0 ? `one of ${PENDING_KINDS.join(", ")}` : "none is known today; add its kind to PENDING_KINDS"}`);
   const { meta, body: marked } = frontMatter(source, file);
-  const body = marked.replace(PENDING_MARK, "");
+  const body = marked.replace(PENDING_MARK, "").replaceAll("{{talk-makers}}", () => talkMakersSaid(lang));
   // Pictures and blocks first: each becomes a placeholder paragraph the renderer leaves alone, and is put back after.
   const held: string[] = [];
   const md = body.split("\n").map((line) => {
@@ -101,5 +103,5 @@ export function renderDoc(source: string, file: string, blocks: Blocks = {}): Re
 
 /** One short piece of `text` around the first place `words` appear, for a search hit. */
 export function snippet(text: string, max = 160): string {
-  return esc(text.length <= max ? text : `${text.slice(0, max).replace(/\s+\S*$/, "")}…`);
+  return esc(text.length <= max ? text : text.slice(0, max).replace(/\s+\S*$/, ""));
 }

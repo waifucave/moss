@@ -7,6 +7,10 @@ import { API_CALLS, CAPABILITIES, PICTURE_OK_LINE, apiCallAllowed, capabilityOkT
 describe("reads by kind (G6)", () => {
   test("code sessions and bots are separate capabilities, each with its own line; pictures warn", () => {
     expect(capabilityOkText("sessions.read")).toBe("reads your code sessions");
+    // Who is there, without what is said: a capability of its own, in host halves, which opens none of the reads.
+    expect(capabilityOkText("sessions.names")).toContain("nothing said in them");
+    expect(["sessions.names", "sessions.watchNames", "sessions.list", "sessions.history"].map((c) => apiCallAllowed(c as "sessions.names", "own", ["sessions.names"]))).toEqual([true, true, false, false]);
+    expect(apiCallAllowed("sessions.names", "own", ["sessions.read"])).toBe(false);
     expect(capabilityOkText("activity.read.bots")).toBe("follows what all your bots are doing: their names, their states and which tool they are using, never their words");
     expect(capabilityOkText("activity.read.sessions")).toBe("follows what your code sessions are doing: their titles, their states and which tool they are using");
     for (const kind of ["sessions", "bots"]) {
@@ -31,7 +35,7 @@ describe("reads by kind (G6)", () => {
     const split = Object.entries(API_CALLS).filter(([k]) => /^(sessions|activity|pictures)\./.test(k));
     expect(split.map(([k]) => k).sort()).toEqual([
       "activity.list", "activity.watch", "pictures.list", "pictures.open", "pictures.publish", "pictures.watch",
-      "sessions.follow", "sessions.get", "sessions.history", "sessions.list", "sessions.watch",
+      "sessions.follow", "sessions.get", "sessions.history", "sessions.list", "sessions.names", "sessions.watch", "sessions.watchNames",
     ]);
     for (const [, info] of split) expect((info as { notYet?: string }).notYet).toBeUndefined();
     expect(API_CALLS["pictures.publish"]).toMatchObject({ where: "host" });

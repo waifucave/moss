@@ -56,18 +56,35 @@ export function isTalkKey(input: KeyInput): boolean {
 export class Talk {
   /** Whom the hold is for: it names one bot, from its press to its end. */
   private bot: string | undefined;
-  /** What was said is being written down: no other hold begins, or its words could not be told from these. */
+  /** What was said is being written down: no other hold begins yet, or its words could not be told from these. */
   private writing = false;
+  /** A press made meanwhile: it begins as soon as those words are written, if it is still held then. */
+  private next: { how: "button" | "key"; bot: string } | undefined;
+  /** Whose press was let go before that: told to hold again. */
+  private missed: string | undefined;
 
-  constructor(private readonly run: (held: Held, bot: string) => Promise<boolean>, private readonly log: (line: string) => void = () => {}) {}
+  /** `wait`: what to say of a press made while the last words are still being written down ("over": nothing more). */
+  constructor(private readonly run: (held: Held, bot: string) => Promise<boolean>, private readonly log: (line: string) => void = () => {}, private readonly wait: (bot: string, waited: "held" | "let-go" | "over") => void = () => {}) {}
 
   get holding(): boolean {
-    return this.bot !== undefined;
+    return this.bot !== undefined || this.next !== undefined;
+  }
+
+  /** There is something to say of a waiting press: the writing's own line gives way to it. */
+  get waiting(): boolean {
+    return this.next !== undefined || this.missed !== undefined;
   }
 
   /** `bot`: whose conversation is shown; where none is, there is nobody to talk to. */
   down(how: "button" | "key", bot: string | undefined): void {
-    if (this.bot !== undefined || this.writing || bot === undefined) return;
+    if (this.bot !== undefined || this.next !== undefined || bot === undefined) return;
+    if (this.writing) {
+      this.next = { how, bot };
+      this.missed = undefined;
+      this.log(`voice: talk held (${how}) while the last words are written: it begins after`);
+      this.wait(bot, "held");
+      return;
+    }
     this.bot = bot;
     this.log(`voice: talk held (${how})`);
     void this.run("down", bot).then((ok) => {
@@ -79,20 +96,41 @@ export class Talk {
   }
 
   up(): void {
+    if (this.next !== undefined) {
+      this.missed = this.next.bot;
+      this.next = undefined;
+      this.wait(this.missed, "let-go");
+      return;
+    }
     if (this.bot === undefined) return;
     const bot = this.bot;
     this.bot = undefined;
     this.writing = true;
-    void this.run("up", bot).finally(() => { this.writing = false; });
+    void this.run("up", bot).finally(() => this.written());
   }
 
   /** The window lost the focus or closed mid-hold: the recording is dropped, nothing is sent. */
   cancel(): void {
+    if (this.next !== undefined) {
+      const { bot } = this.next;
+      this.next = undefined;
+      this.wait(bot, "over");
+      return;
+    }
     if (this.bot === undefined) return;
     const bot = this.bot;
     this.bot = undefined;
     // The system may be asking for the microphone, which takes the focus: how that ends is waited for too.
     this.writing = true;
-    void this.run("cancel", bot).finally(() => { this.writing = false; });
+    void this.run("cancel", bot).finally(() => this.written());
+  }
+
+  private written(): void {
+    this.writing = false;
+    const { next, missed } = this;
+    this.next = this.missed = undefined;
+    const told = next?.bot ?? missed;
+    if (told !== undefined) this.wait(told, "over");
+    if (next !== undefined) this.down(next.how, next.bot);
   }
 }

@@ -15,7 +15,8 @@
 //
 // Control (GET, plain JSON answers; the QR goes only to the emulator that asked, never to a log):
 //   /pair                        begin a pairing; answers {pairingId, qr}. In the background the engine's person confirms
-//                                the four words the add card shows and approves the card.
+//                                the four words the add card shows and approves the card (`hold=1`: they never answer it).
+//   /adds                        how many add cards wait for an answer {waiting}
 //   /words?pairing=ID            the four words the engine's person read, once shown ("w1 w2 w3 w4")
 //   /bot                         the test bot {id, mainSession}   /coding  the test coding session {id}
 //   /agentcoding                 a coding session run by the engine's agent manager (a scripted agent): {id}; it has its own approval level
@@ -30,6 +31,7 @@
 //   /folder/write?path&text  /folder/read?path  /folder/names   the phone's MOSS folder, as this engine reaches it
 //   /page/told                   how often a connector's page told a bot something (`connector-page.ts`; "show me the page" has the bot send one)
 //   /screen/show, /screen/came   the card on this runner's screen (where it is), and what came to it since the last time (`screen.ts`)
+//   /screen/work?of=bot|coding   the test bot or the coding session is told to work on the screen, and does until /screen/done (`bot-screen.ts`): {id}; /screen/acts: how often it acted and was refused, and whether the person has the screen from it
 //   /laptop                      a second environment of the person's, Laptop, started and paired with this one
 //   /counts                      the person's messages in the test bot's and coding session, the sessions, the bots
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
@@ -65,9 +67,17 @@ const { PhoneFolderHarness } = await import(join(repo, "apps/ios/EngineTests/har
 const phoneFolder = new PhoneFolderHarness();
 const { ConnectorPageHarness } = await import(join(repo, "apps/ios/EngineTests/harness/connector-page"));
 const connectorPage = new ConnectorPageHarness();
+const { CharacterHarness } = await import(join(repo, "apps/ios/EngineTests/harness/character"));
+const character = new CharacterHarness();
+const { LongChatHarness } = await import(join(repo, "apps/ios/EngineTests/harness/long-chat"));
+const longChat = new LongChatHarness();
+const { BotScreenHarness, WORK } = await import(join(repo, "apps/ios/EngineTests/harness/bot-screen"));
+const botScreen = new BotScreenHarness();
 const { PhoneBrowserHarness } = await import(join(repo, "apps/ios/EngineTests/harness/phone-browser"));
 const { ScreenHarness } = await import(join(repo, "apps/ios/EngineTests/harness/screen"));
 const screen = new ScreenHarness();
+/** Who was told last to work on the screen. */
+let works: { id: string; bot?: string } | undefined;
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -133,7 +143,10 @@ class EchoDriver {
       this.failOnce = false;
       return { reason: "failed" as const, failure: "error" as const };
     }
+    if (this.bot !== undefined && await longChat.turn(input, { session: this.bot, say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m) })) return { reason: "end_turn" as const };
     if (this.bot !== undefined && await connectorPage.turn(input, { session: this.bot, pages: daemon.mossParts.pages(), say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m), record: (e) => ctl.record(e) })) return { reason: "end_turn" as const };
+    const session = this.bot ?? testCoding;
+    if (session !== undefined && await botScreen.turn(input, { session, screens: daemon.mossParts.botScreens(), signal: ctl.signal, record: (e: { type: string; text: string }) => ctl.record(e) })) return { reason: "end_turn" as const };
     if (this.reports && testCoding) {
       const host = daemon.mossParts.bots()!.host;
       ctl.record({ type: "compaction", phase: "ended", reason: "user", outcome: "compacted" });
@@ -210,7 +223,7 @@ async function boot(): Promise<void> {
       userHome,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
       browser: { attachSocketPaths: [browser.socket] },
-      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: (parts: { node?: { tree: unknown }; phones?: unknown }) => (phoneFolder.use(parts), browser.use(parts), (ctx: { sessionId: string }) => new EchoDriver(ctx.sessionId)), defaultModel: () => ({ model: "winter-test/calls" }),
+      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: character.plugins }), pillTargets: character.host, drivers: (parts: { node?: { tree: unknown }; phones?: unknown }) => (phoneFolder.use(parts), browser.use(parts), (ctx: { sessionId: string }) => new EchoDriver(ctx.sessionId)), defaultModel: () => ({ model: "winter-test/calls" }),
         // The composer's door for a phone (`session.composerOffers`), as the daemon wires it by default: no model plugins
         // here, so no Model row; pictures and files as the engine's own rules decide.
         composerModels: async () => ({ models: [] }) },
@@ -270,8 +283,9 @@ const decisions = new Map<string, Promise<unknown>>();
 let testBot: { id: string; mainSession: string } | undefined;
 let testCoding: string | undefined;
 
-async function pair(): Promise<{ pairingId: string; qr: string }> {
+async function pair(hold: boolean): Promise<{ pairingId: string; qr: string }> {
   const v = await ok<{ pairingId: string; qr: string }>("device.pair.begin", { ttlMs: 10 * 60_000 });
+  if (hold) return { pairingId: v.pairingId, qr: advertise(v.qr) };
   void (async () => {
     let w: string[] | undefined;
     await until("the phone's words", () => (w = newWords()) !== undefined, 10 * 60_000);
@@ -387,6 +401,8 @@ async function restart(): Promise<void> {
 
 // MOSS's own plugins, as a run from source has them: a phone sets one of its connectors up (GitHub's made-up token).
 await buildDevBundledPlugins({ sources: join(repo, "plugins"), ids: ["moss"], mossHome: home });
+// (`--character`: a bot can be given the repository's figure, as in an installed MOSS.)
+if (args.includes("--character")) await character.build(join(root, "character"));
 await boot();
 await bot();
 await coding();
@@ -400,7 +416,8 @@ Bun.serve({
     const u = new URL(req.url);
     try {
       switch (u.pathname) {
-        case "/pair": return json(await pair());
+        case "/pair": return json(await pair(u.searchParams.get("hold") === "1"));
+        case "/adds": return json({ waiting: (broker()?.cards() ?? []).filter((c: { fields: unknown }) => ADD_WORDS.test(JSON.stringify(c.fields))).length });
         case "/words": {
           const id = u.searchParams.get("pairing") ?? "";
           await until("the words", () => words.has(id), 120_000);
@@ -433,6 +450,17 @@ Bun.serve({
         case "/folder/read": return json({ text: await phoneFolder.read(u.searchParams.get("path")!) });
         case "/screen/show": return json(await screen.show());
         case "/screen/came": return json({ came: screen.take() });
+        case "/longchat": return json(await longChat.make(ok, u.searchParams.get("name")!, Number(u.searchParams.get("messages"))));
+        case "/character": return json({ given: character.give(u.searchParams.get("bot")!, u.searchParams.get("figure") ?? undefined) ?? null });
+        case "/screen/work": {
+          const its: { id: string; bot?: string } = u.searchParams.get("of") === "coding" ? { id: await coding() } : await bot().then((b) => ({ id: b.mainSession, bot: b.id }));
+          botScreen.of(its.id, its.bot);
+          works = its;
+          await ok("session.send", { id: its.id, message: { text: WORK, clientMessageId: `screen-${Date.now()}` } });
+          return json({ id: its.id });
+        }
+        case "/screen/done": botScreen.finish(); return json({ ok: true });
+        case "/screen/acts": return json({ ...botScreen.acts(), held: works !== undefined && daemon.mossParts.botScreens().held(works.bot, works.id) });
         case "/page/told": return json({ told: connectorPage.told() });
         case "/folder/names": return json({ names: await phoneFolder.names() });
         case "/laptop":

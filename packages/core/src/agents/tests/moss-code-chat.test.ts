@@ -8,7 +8,8 @@ import { SESSIONS_METHODS, type Caller, type SessionView } from "@waifucave/moss
 import { darwinTest, onDarwin } from "../../../test/helpers/darwin-only";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { chatFolderOf } from "../../bots/staged-files";
-import { buildCoreBrand } from "../../runtime-sdk/brand";
+import { runtimeSessionTemp } from "../../fence/runtime-sockets";
+import { buildCoreBrand, CORE_BRAND } from "../../runtime-sdk/brand";
 import { runtimeModelId } from "../../runtime-sdk/model-tag";
 import { DurableSessionHost } from "../../sessions/durable-host";
 import { chatFileRefusal, chatReads, chatSendFile, freeInChat } from "../chat";
@@ -39,7 +40,7 @@ let server: ReturnType<typeof Bun.serve> | undefined;
 afterEach(async () => { await world?.close(); world = undefined; await server?.stop(true); server = undefined; });
 
 /** `HOLD` in a message: its answer waits for `release`. `afterwards`: what it calls when it hears that a command in the background has ended. */
-function anthropic(): { url: string; asked: Asked[]; release(): void; afterwards?: string } {
+function anthropic(): { url: string; asked: Asked[]; held: boolean; release(): void; afterwards?: string } {
   const asked: Asked[] = [];
   const gate = Promise.withResolvers<void>();
   let n = 0;
@@ -51,7 +52,11 @@ function anthropic(): { url: string; asked: Asked[]; release(): void; afterwards
       // (At read-only a note of the runtime's own follows the person's words.)
       const { content } = body.messages.findLast((m) => m.role === "user")!;
       const blocks = Array.isArray(content) ? content as { type?: string; text?: string }[] : [{ type: "text", text: String(content) }];
-      if (blocks.some((b) => b.text === undefined ? false : /^HOLD$/m.test(b.text) && !b.text.includes("CALL Agent"))) await gate.promise;
+      if (blocks.some((b) => b.text !== undefined && /^HOLD$/m.test(b.text) && !b.text.includes("CALL Agent"))) {
+        api.held = true;
+        await gate.promise;
+        api.held = false;
+      }
       const calls = blocks.some((b) => b.type === "tool_result") ? []
         : [...[...blocks.map((b) => b.text ?? ""), ...(blocks.some((b) => b.text?.includes("<task-notification>")) ? [api.afterwards ?? ""] : [])].join("\n").matchAll(/^CALL (\w+) (\{.*\})$/gm)].map((m) => ({ name: m[1]!, input: m[2]! }));
       const said: [string, object][] = calls.length === 0
@@ -68,7 +73,7 @@ function anthropic(): { url: string; asked: Asked[]; release(): void; afterwards
       return new Response(events.map(([type, d]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
     },
   });
-  const api: ReturnType<typeof anthropic> = { url: `http://127.0.0.1:${server.port}`, asked, release: () => gate.resolve() };
+  const api: ReturnType<typeof anthropic> = { url: `http://127.0.0.1:${server.port}`, asked, held: false, release: () => gate.resolve() };
   return api;
 }
 
@@ -155,7 +160,7 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     await waitFor(() => ends(w, id) === 1, "the first turn");
     expect([w.host.get(id)?.shellMode, ...routed]).toEqual([undefined, undefined]);
     const { tools } = await w.manager.bridgeHandlers().tools(id);
-    expect(tools.map((t) => t.name)).toEqual(["Glossary", "NotifyPerson"]);
+    expect(tools.map((t) => t.name)).toEqual(["Glossary", "NotifyPerson", "WrapUp"]);
     expect(api.asked[0]!.tools.filter((t) => /send_file/.test(t))).toHaveLength(1);
     // A private one is the same agent, known by its id alone, and sends the person no note.
     const { session: own } = await methods["agent.start"]!({ backend: MOSS_CODE_ID, computer: "Studio", chat: true, private: true, prompt: "hello" }, { caller: { kind: "user", client: "app" } as Caller }) as { session: string };
@@ -410,10 +415,14 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     const w = tasked(api.url);
     const { id, folder } = await start(w, "hello");
     await say(w, id, sendOff(["HOLD", call("Write", { file_path: join(folder, "plan.md"), content: "a plan" })], {}));
-    await waitFor(() => w.host.get(id)?.status === "idle", "the session free");
+    // Both use the same model. The session can be idle before the worker's first request arrives.
+    await waitFor(() => w.host.get(id)?.status === "idle" && api.held, "the session free and the worker waiting for its answer");
     expect([rows(w, id), w.host.get(id)?.waiting?.tasks]).toEqual([["Write the plan running"], 1]);
+    const from = w.host.history(id).length;
     await say(w, id, "And meanwhile?");
     expect([JSON.stringify(api.asked.at(-1)!.messages.at(-1)).includes("And meanwhile?"), rows(w, id)]).toEqual([true, ["Write the plan running"]]);
+    const answer = projectRecords(w.host.history(id).slice(from), { kind: "coding" } as never);
+    expect(answer.filter((e) => e.type === "assistant_message").map((e) => e.text)).toEqual(["done"]);
     const before = ends(w, id);
     api.release();
     await waitFor(() => ends(w, id) === before + 1, "the turn that hears of it");
@@ -683,6 +692,17 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     expect(readFileSync(join(folder, "made.txt"), "utf8")).toBe("made\n");
     expect([back(api).includes("greetings"), back(api).includes(folder), back(api).includes("dear-aunt")]).toEqual([true, true, false]);
     expect(w.approvals.cards()).toEqual([]);
+  }, 60_000);
+
+  commandTest("a command's TMPDIR is the very folder MOSS names for its session, and it can write there", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    w.level = "ask";
+    const { id, folder } = await start(w, "hello");
+    await say(w, id, call("Bash", { command: `echo kept > "$TMPDIR/kept.txt"; cat "$TMPDIR/kept.txt"; echo "at=$TMPDIR=" > where.txt` }));
+    const said = /at=(.*)=/.exec(readFileSync(join(folder, "where.txt"), "utf8"))![1]!;
+    expect(said).toBe(runtimeSessionTemp({ cwd: folder, sessionId: w.manager.movable(id)!.agentSession!, brand: CORE_BRAND })!);
+    expect(readFileSync(join(said, "kept.txt"), "utf8")).toBe("kept\n");
   }, 60_000);
 });
 

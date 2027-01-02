@@ -32,6 +32,12 @@ internal sealed class HostPage {
     data class Provider(val id: String, val name: String) : HostPage()
     data class Secret(val name: String?) : HostPage()
     data class Device(val id: String) : HostPage()
+    /** The Account tab's own pages: the guide's steps, the environment's settings file, and the plan and what was used. */
+    data object Setup : HostPage()
+    data object SettingsFile : HostPage()
+    data object Usage : HostPage()
+    /** What other coding agents have set up on the environment. */
+    data object OtherAgents : HostPage()
 
     fun title(model: SettingsModel): String = when (this) {
         is Plugin -> model.host.plugins.firstOrNull { it.id == id }?.name ?: phoneText("Plugin")
@@ -42,6 +48,10 @@ internal sealed class HostPage {
         is Provider -> name
         is Secret -> name ?: phoneText("Add a secret")
         is Device -> model.host.devices.firstOrNull { it.id == id }?.name ?: phoneText("Device")
+        Setup -> phoneText("Setup guide")
+        SettingsFile -> phoneText("Settings file")
+        Usage -> phoneText("Usage")
+        OtherAgents -> phoneText("From other agents")
     }
 }
 
@@ -50,8 +60,8 @@ private const val OFFERED_HELP = "Off hides a tool and refuses calls to it. On d
 
 /** A quiet line under a row: what became of its last change. */
 @Composable
-private fun HostNote(text: String?, modifier: Modifier = Modifier) {
-    if (text != null) Text(text, style = MossType.footnote, color = MossTheme.colors.secondary, modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+internal fun HostNote(text: String?, modifier: Modifier = Modifier) {
+    if (text != null) Text(phoneText(text), style = MossType.footnote, color = MossTheme.colors.secondary, modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 }
 
 /** A group's heading with its question mark. */
@@ -65,13 +75,13 @@ private fun HelpHeader(title: String, help: String) {
             Icon(MossIcon.Help.vector, phoneText("About {0}", title), tint = c.secondary, modifier = Modifier.size(16.dp))
         }
     }
-    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(title) }, text = { Text(help) },
+    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(title) }, text = { Text(phoneText(help)) },
         confirmButton = { TextButton(onClick = { open = false }) { Text("OK", color = c.text) } }, containerColor = c.card)
 }
 
 /** A row that opens a page: its name, one quiet line and the value at its end. */
 @Composable
-private fun PageRow(title: String, line: String = "", value: String = "", tag: String, whole: Boolean = false, open: () -> Unit) {
+internal fun PageRow(title: String, line: String = "", value: String = "", tag: String, whole: Boolean = false, open: () -> Unit) {
     val c = MossTheme.colors
     // Beside large text there is no room: a line that is read whole has the value under it.
     val under = whole && largeText()
@@ -89,7 +99,7 @@ private fun PageRow(title: String, line: String = "", value: String = "", tag: S
 }
 
 @Composable
-private fun PressRow(title: String, tag: String, destructive: Boolean = false, enabled: Boolean = true, press: () -> Unit) {
+internal fun PressRow(title: String, tag: String, destructive: Boolean = false, enabled: Boolean = true, press: () -> Unit) {
     val c = MossTheme.colors
     Text(title, style = MossType.body, color = if (!enabled) c.secondary else if (destructive) c.destructive else c.text,
         modifier = Modifier.fillMaxWidth().testTag(tag).clickable(enabled = enabled, role = Role.Button, onClick = press).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 15.dp))
@@ -102,7 +112,7 @@ private fun SwitchRow(title: String, on: Boolean, enabled: Boolean, tag: String,
 
 /** A row's value with the system's menu of what it may be. */
 @Composable
-private fun <T> MenuRow(label: String, current: String, options: List<Pair<T, String>>, selected: T?, tag: String, help: String? = null, pick: (T) -> Unit) {
+internal fun <T> MenuRow(label: String, current: String, options: List<Pair<T, String>>, selected: T?, tag: String, help: String? = null, pick: (T) -> Unit) {
     val c = MossTheme.colors
     var open by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
@@ -128,7 +138,7 @@ private fun <T> MenuRow(label: String, current: String, options: List<Pair<T, St
             Icon(MossIcon.Help.vector, phoneText("About {0}", label), tint = c.secondary, modifier = Modifier.size(16.dp))
         }
     }
-    if (asking && help != null) AlertDialog(onDismissRequest = { asking = false }, title = { Text(label) }, text = { Text(help) },
+    if (asking && help != null) AlertDialog(onDismissRequest = { asking = false }, title = { Text(label) }, text = { Text(phoneText(help)) },
         confirmButton = { TextButton(onClick = { asking = false }) { Text("OK", color = c.text) } }, containerColor = c.card)
 }
 
@@ -174,6 +184,7 @@ private fun PluginsTab(model: SettingsModel, open: (HostPage) -> Unit) {
         rest.forEach { PluginRow(it, open) }
         if (many.isNotEmpty()) PageRow(phoneText("Model providers"), value = "${many.size}", tag = "settings-model-plugins") { open(HostPage.ModelPlugins) }
     }
+    OnePicksSection(model)
 }
 
 @Composable
@@ -189,9 +200,12 @@ private fun PluginRow(plugin: HostPlugin, open: (HostPage) -> Unit) {
 private fun ToolsTab(model: SettingsModel, open: (HostPage) -> Unit) {
     LaunchedEffect(model) { model.host.loadTools() }
     val groups = model.host.tools
+    val issue = model.host.readNotes["tools"]
     HelpHeader(phoneText("What each tool may do"), TOOLS_HELP)
     SettingsGroup {
+        ReadAgain(issue) { model.host.loadTools() }
         when {
+            groups == null && issue != null -> Unit
             groups == null -> Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), color = MossTheme.colors.secondary, strokeWidth = 2.dp) }
             groups.isEmpty() -> QuietRow(phoneText("No plugin gives your bots tools yet."))
             else -> groups.forEach { g ->
@@ -203,7 +217,15 @@ private fun ToolsTab(model: SettingsModel, open: (HostPage) -> Unit) {
 }
 
 @Composable
-private fun QuietRow(text: String) = Text(text, style = MossType.body, color = MossTheme.colors.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
+internal fun ReadAgain(words: String?, retry: suspend () -> Unit) {
+    if (words == null) return
+    val scope = rememberCoroutineScope()
+    QuietRow(words)
+    PressRow(phoneText("Try again"), "settings-read-again") { scope.launch { retry() } }
+}
+
+@Composable
+internal fun QuietRow(text: String) = Text(text, style = MossType.body, color = MossTheme.colors.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
 
 @Composable
 private fun PrivateFilesTab(model: SettingsModel) {
@@ -211,7 +233,7 @@ private fun PrivateFilesTab(model: SettingsModel) {
     val scope = rememberCoroutineScope()
     val host = model.host
     var draft by remember { mutableStateOf("") }
-    fun add() { val typed = draft; scope.launch { if (host.addPrivate(typed)) draft = "" } }
+    fun add() { val typed = draft; scope.launch { if (host.addPrivate(typed) && draft == typed) draft = "" } }
     HelpHeader(phoneText("Private files"), phoneText("Bots and coding sessions can't read these on this environment. A folder covers everything in it."))
     SettingsGroup {
         if (host.rules.isEmpty()) QuietRow(phoneText("No private files yet."))
@@ -246,6 +268,7 @@ internal fun KeysTabMore(model: SettingsModel, open: (HostPage) -> Unit) {
     LaunchedEffect(model) { model.host.loadSecrets() }
     HelpHeader(phoneText("Saved secrets"), phoneText("Passwords and tokens for your bots. A bot uses one by its name and never sees it."))
     SettingsGroup {
+        ReadAgain(model.host.readNotes["secrets"]) { model.host.loadSecrets() }
         model.host.secrets.orEmpty().forEach { s ->
             val used = s.lastUsed?.let { phoneText("Last used ") + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, PhoneWords.locale).format(java.util.Date(it)) }
             PageRow(s.name, listOfNotNull(s.purpose.ifEmpty { null }, used).joinToString(" · "), tag = "settings-secret-${s.name}") { open(HostPage.Secret(s.name)) }
@@ -267,8 +290,8 @@ private fun DevicesTab(model: SettingsModel, now: Long, open: (HostPage) -> Unit
 internal fun deviceLine(d: HostDevice, now: Long, apps: Boolean = true,
                        /** When it was paired, where two of one name have to be told apart. */
                        paired: Boolean = false): String =
-    if (d.isUnconfirmed) phoneText("{0} · Not confirmed, so it isn't let in", d.kind.name) else
-    (listOf(d.kind.name) + (if (apps) d.apps else emptyList()).map { if (it == PhoneApp.moss) "MOSS" else "MOSS Code" } +
+    if (d.isUnconfirmed) phoneText("{0} · Not confirmed, so it isn't let in", phoneText(d.kind.name)) else
+    (listOf(phoneText(d.kind.name)) + (if (apps) d.apps else emptyList()).map { if (it == PhoneApp.moss) "MOSS" else "MOSS Code" } +
         listOfNotNull(d.added?.takeIf { paired }?.let { phoneText("Paired ") + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it)) }) +
         if (d.online) phoneText("Online now") else d.lastSeen?.let { phoneText("Last seen ") + TimeText.divider(it, now) } ?: phoneText("Not seen yet")).joinToString(" · ")
 
@@ -286,6 +309,9 @@ internal fun HostPageBody(page: HostPage, model: SettingsModel, now: Long, open:
         is HostPage.Provider -> ProviderKeyPage(page.id, model) { back(2) }
         is HostPage.Secret -> SecretPage(page.name, model) { back(1) }
         is HostPage.Device -> DevicePage(page.id, model, now)
+        HostPage.OtherAgents -> OtherAgentsPage(model)
+        // (The settings screen draws these with what only it has.)
+        HostPage.Setup, HostPage.SettingsFile, HostPage.Usage -> {}
     }
 }
 
@@ -297,8 +323,11 @@ private fun PluginPage(id: String, model: SettingsModel, field: @Composable (Set
     val there = model.there
     LaunchedEffect(id) { if (there == null) { host.loadMuted(); host.loadTools() } }
     // Opened from a card, before the environment has answered.
-    val plugin = host.plugins.firstOrNull { it.id == id } ?: return if (there != null && !host.checked) Waits(model)
-        else SettingsGroup { QuietRow(if (there != null) phoneText("{0} is off or can't be reached. Its settings show here once it's back.", there) else phoneText("This plugin was removed.")) }
+    val plugin = host.plugins.firstOrNull { it.id == id } ?: return if (!host.checked) Waits(model)
+        else SettingsGroup {
+            val issue = host.readNotes["pages"]
+            if (issue != null) ReadAgain(issue) { host.refresh() } else QuietRow(phoneText("This plugin was removed."))
+        }
     val up = plugin.setUp
     val here = model.named ?: phoneText("your environment")
     val fields = model.fieldsOf(id)
@@ -310,6 +339,7 @@ private fun PluginPage(id: String, model: SettingsModel, field: @Composable (Set
         if (plugin.macAsks && !plugin.enabled) HostNote(phoneText("macOS asks on {0}. Connect it there: MOSS, Settings, Plugins.", here), Modifier.padding(bottom = 8.dp))
         if (up == null) fields.forEach { key(it.id) { field(it) } }
         val muted = host.muted
+        if (plugin.mutable) ReadAgain(host.readNotes["muted"]) { host.loadMuted() }
         if (plugin.mutable && muted != null) {
             SwitchRow(phoneText("Notifications"), id !in muted, "mute:$id" !in host.busy, "settings-plugin-notifications") { on -> scope.launch { host.setMuted(plugin, !on) } }
             HostNote(host.notes["mute:$id"])
@@ -326,7 +356,7 @@ private fun PluginPage(id: String, model: SettingsModel, field: @Composable (Set
     ToolsOfPlugin(model, id)
     if (model.app == PhoneApp.code && there == null && "plugins" in model.client.code.controls.collectAsState().value.features) {
         var advanced by remember { mutableStateOf(false) }
-        TextButton({ advanced = true }, Modifier.padding(horizontal = 16.dp)) { Text(phoneText("Version and access")) }
+        TextButton({ advanced = true }, Modifier.padding(horizontal = 16.dp).testTag("settings-plugin-access")) { Text(phoneText("Version and access")) }
         if (advanced) PluginAccess(model, plugin) { advanced = false }
         if ("pluginLog" in model.client.code.controls.collectAsState().value.features) {
             var showingLog by remember(id) { mutableStateOf(false) }
@@ -400,11 +430,13 @@ private fun SignIns(plugin: HostPlugin, model: SettingsModel, here: String) {
             FadingDetailRow(auth.name ?: plugin.name, auth.words)
             if (auth.signedIn && model.app == PhoneApp.code && model.there == null && "plugins" in model.client.code.controls.collectAsState().value.features) {
                 TextButton(enabled = !op.busy, onClick = {
-                    op.run { op.notice = model.client.code.signOut(plugin.id, auth.index).words; host.loadSignIns(plugin.id) }
+                    op.run { op.notice = phoneText(model.client.code.signOut(plugin.id, auth.index).words); host.loadSignIns(plugin.id) }
                 }) { Text(phoneText("Sign out")) }
             }
         }
-        if (all.isEmpty() || all.any { !it.signedIn }) Text(phoneText("Finish the sign-in on {0}: MOSS, Settings, Plugins, {1}.", here, plugin.name), style = MossType.body, color = MossTheme.colors.secondary,
+        val issue = host.readNotes["signIn:${plugin.id}"]
+        if (plugin.enabled && issue != null) ReadAgain(issue) { host.loadSignIns(plugin.id) }
+        else if (all.isEmpty() || all.any { !it.signedIn }) Text(phoneText("Finish the sign-in on {0}: MOSS, Settings, Plugins, {1}.", here, plugin.name), style = MossType.body, color = MossTheme.colors.secondary,
             modifier = Modifier.testTag("settings-sign-in-there").padding(horizontal = 16.dp, vertical = 14.dp))
     }
 }
@@ -431,7 +463,7 @@ private fun ToolChoices(model: SettingsModel, server: String, tool: String?, per
     val host = model.host
     MenuRow(phoneText("What it may do"), permission?.let { phoneText(it.title) } ?: phoneText("Mixed"), ToolPermission.entries.map { it to phoneText(it.title) }, permission, "settings-tool-permission") { scope.launch { host.setTool(server, tool, it) } }
     if (offers) MenuRow(phoneText("Offered"), availability?.let { phoneText(it.title) } ?: phoneText("Mixed"), ToolAvailability.entries.map { it to if (it == declared) phoneText("{0} (default)", phoneText(it.title)) else phoneText(it.title) }, availability, "settings-tool-offered",
-        if (availability == ToolAvailability.OnDemand) phoneText("{0} A conversation already running may keep it loaded until it starts over.", OFFERED_HELP) else OFFERED_HELP) { scope.launch { host.setTool(server, tool, it) } }
+        if (availability == ToolAvailability.OnDemand) phoneText("{0} A conversation already running may keep it loaded until it starts over.", phoneText(OFFERED_HELP)) else OFFERED_HELP) { scope.launch { host.setTool(server, tool, it) } }
     HostNote(host.toolNote(server, tool))
 }
 
@@ -439,11 +471,11 @@ private fun ToolChoices(model: SettingsModel, server: String, tool: String?, per
 private fun PluginToolsPage(server: String, model: SettingsModel, open: (HostPage) -> Unit) {
     val group = model.host.tools?.firstOrNull { it.server == server }
     LaunchedEffect(server) { if (group == null) model.host.loadTools() }
-    if (group == null) return
+    if (group == null) return ReadAgain(model.host.readNotes["tools"]) { model.host.loadTools() }
     SettingsSectionHeader(phoneText("All tools"))
     SettingsGroup { ToolChoices(model, server, null, group.permission, group.offers, group.availability, null) }
     group.parts.forEach { part ->
-        SettingsSectionHeader(part.title ?: phoneText("Each tool"))
+        SettingsSectionHeader(part.title?.let { phoneText(it) } ?: phoneText("Each tool"))
         SettingsGroup {
             HostNote(group.unmarkedLine, Modifier.padding(top = 10.dp))
             if (part.title != null) GroupChoice(model, server, part)
@@ -488,7 +520,7 @@ private fun ToolsOfPlugin(model: SettingsModel, plugin: String) {
     val several = groups.size + waiting.size > 1
     groups.forEach { g ->
         g.parts.forEach { part ->
-            HelpHeader(listOfNotNull(g.name.takeIf { several }, part.title ?: phoneText("Tools")).joinToString(": "), TOOLS_HELP)
+            HelpHeader(listOfNotNull(g.name.takeIf { several }, part.title?.let { phoneText(it) } ?: phoneText("Tools")).joinToString(": "), TOOLS_HELP)
             SettingsGroup {
                 HostNote(g.unmarkedLine, Modifier.padding(top = 10.dp))
                 if (part.title != null) GroupChoice(model, g.server, part)
@@ -525,17 +557,19 @@ private fun ToolPage(server: String, name: String, model: SettingsModel) {
 /** The providers that take a key and have none yet. */
 @Composable
 private fun AddProviderPage(model: SettingsModel, open: (HostPage) -> Unit) {
-    LaunchedEffect(model) { model.host.loadProviders() }
+    LaunchedEffect(model, model.host.checked) { if (model.host.checked) model.host.loadProviders() }
     var query by remember { mutableStateOf("") }
     val all = model.host.providers
     SettingsSearch(query, phoneText("Find a provider"), "settings-provider-search") { query = it }
     val found = all.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }
     SettingsGroup {
         when {
-            all == null -> Box(Modifier.fillMaxWidth().height(88.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), color = MossTheme.colors.secondary, strokeWidth = 2.dp) }
+            model.host.readNotes["pages"] != null -> ReadAgain(model.host.readNotes["pages"]) { model.host.refresh() }
+            model.host.readNotes["providers"] != null -> ReadAgain(model.host.readNotes["providers"]) { model.host.loadProviders() }
+            all == null || !model.host.checked -> Box(Modifier.fillMaxWidth().height(88.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), color = MossTheme.colors.secondary, strokeWidth = 2.dp) }
             found.isEmpty() -> QuietRow(if (query.isBlank()) phoneText("Every provider here has its key.") else phoneText("No provider matches."))
-            else -> found.forEach { p -> PageRow(p.name, tag = "settings-provider-${p.id}") { open(HostPage.Provider(p.id, p.name)) } }
         }
+        found.forEach { p -> PageRow(p.name, tag = "settings-provider-${p.id}") { open(HostPage.Provider(p.id, p.name)) } }
     }
 }
 

@@ -312,6 +312,58 @@ class ScreenWatchTest {
         assertTrue("offered again", r.model.hears)
     }
 
+    @Test fun oneAppIsHeardAloneAndNeverEverythingInItsPlace() = runTest {
+        val r = ScreenRig(backgroundScope)
+        val ears = mutableListOf<Ear>()
+        r.model.makeSpeaker = { Ear(it).also { e -> ears.add(e) } }
+        r.model.start(); testScheduler.runCurrent()
+        val music = SoundingApp("com.example.music", "Music")
+        fun says(from: ScreenSoundOffer?) { r.watch.say(ScreenCursorEvent.Session(ScreenSession(sound = true, soundFrom = from))); testScheduler.runCurrent() }
+        says(ScreenSoundOffer(listOf(music)))
+        r.model.chooseSound(ScreenSoundSource.App(music))
+        assertTrue("choosing it is the press", r.model.hears)
+        assertEquals(listOf("com.example.music"), r.watch.heard)
+        assertEquals("Music", r.model.soundWords)
+        ears[0].changed(ScreenSoundChange.held); testScheduler.runCurrent()
+        ears[0].changed(ScreenSoundChange.back); testScheduler.runCurrent()
+        r.model.rest(); r.model.back()
+        assertEquals("a call, and the app away and back: the same one", List(3) { "com.example.music" }, r.watch.heard)
+        says(ScreenSoundOffer(emptyList(), gone = true))
+        assertTrue(r.model.soundGone)
+        assertEquals("Music isn't open", r.model.soundWords)
+        assertEquals(listOf(music), r.model.soundApps)
+        r.model.chooseSound(ScreenSoundSource.Front)
+        assertFalse(r.model.soundGone)
+        assertEquals("front", r.watch.heard.last())
+        // A computer that stops offering it (an older MOSS there now) sends nothing, and the choice comes back with the offer.
+        says(null)
+        assertFalse(r.model.hears)
+        r.model.turnSound(true)
+        assertFalse(r.model.hears)
+        says(ScreenSoundOffer(listOf(music)))
+        assertTrue(r.model.hears)
+        assertEquals("front", r.watch.heard.last())
+        assertFalse("everything was never asked for", r.watch.sound.contains(true))
+        r.model.chooseSound(null)
+        assertFalse(r.model.hears)
+        r.model.chooseSound(ScreenSoundSource.All)
+        assertEquals(true, r.watch.sound.last())
+        r.model.stop()
+    }
+
+    @Test fun aComputerThatSendsOnlyEverythingOffersNoChoice() = runTest {
+        val r = ScreenRig(backgroundScope)
+        r.model.makeSpeaker = { Ear(it) }
+        r.model.start(); testScheduler.runCurrent()
+        r.watch.say(ScreenCursorEvent.Session(ScreenSession(sound = true))); testScheduler.runCurrent()
+        r.model.chooseSound(ScreenSoundSource.Front)
+        assertFalse(r.model.canChooseSound || r.model.hears)
+        r.model.turnSound(true)
+        assertEquals(listOf(true), r.watch.sound)
+        assertEquals(emptyList<String>(), r.watch.heard)
+        r.model.stop()
+    }
+
     @Test fun theSoundOfAnotherDisplayGoesOnAsItWas() = runTest {
         val r = ScreenRig(backgroundScope)
         r.model.makeSpeaker = { Ear(it) }
@@ -380,6 +432,17 @@ class ScreenWatchTest {
         assertEquals(listOf(ScreenInput.KeyDown(9, command), ScreenInput.KeyUp(9, command)), r.watch.inputs)
         r.model.paste(null)
         assertEquals(ScreenWatchModel.nothingToPasteWords, r.model.said)
+    }
+
+    @Test fun aPullKeepsTheSameChoiceWhenMoreActionsArrive() {
+        val early = ScreenFanAct.entries.filterNot { it == ScreenFanAct.copy || it == ScreenFanAct.paste }
+        val start = Offset(4f, 400f)
+        val point = Offset(115f, 318f)
+        val first = ScreenFanPull().move(start, point, 800f, early)
+        assertEquals(ScreenFanAct.windows, first.aim)
+        val held = first.move(start, point, 800f, ScreenFanAct.entries)
+        assertEquals(first.aim, held.aim)
+        assertNull(held.move(start, start, 800f, ScreenFanAct.entries).released().dragging)
     }
 
     @Test fun theFanReachesEitherEndEvenWhenTheFingerReturnsToTheEdge() {

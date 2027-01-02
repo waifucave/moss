@@ -17,16 +17,6 @@ object SampleData {
     const val computerName = "Studio"
     const val phoneName = "Phone"
 
-    /** What Alpha did by itself: the last look didn't finish; two that did something, with quiet ones between and after. */
-    val looks: List<OwnWorkLook> = listOf(
-        OwnWorkLook(now - 3_600_000L, "failed"),
-        OwnWorkLook(now - 5 * 3_600_000L, "did", "Three routes to Lisbon for March", "I looked at March: three ways to Lisbon."),
-        OwnWorkLook(now - 10 * 3_600_000L, "nothing"),
-        OwnWorkLook(now - 27 * 3_600_000L, "did", "Sort the notes from Tuesday’s call into the project folder"),
-        OwnWorkLook(now - 33 * 3_600_000L, "stopped"),
-        OwnWorkLook(now - 58 * 3_600_000L, "failed"),
-    ) + (0 until 7).map { OwnWorkLook(now - (75 + it * 24) * 3_600_000L, "nothing") }
-
     val bots: List<Bot> = listOf(
         Bot("alpha", "Alpha", model = "fireworks/kimi-k3", effort = "medium", face = BotFaceSpec(color = "coral"), state = BotState.idle, computer = computerName, mainSession = "s_alpha"),
         Bot("luna", "Luna", model = "anthropic/claude-sonnet", state = BotState.thinking, computer = computerName, mainSession = "s_luna"),
@@ -70,6 +60,7 @@ object SampleData {
             startedAt = ago(1500), updatedAt = ago(30), backend = "claude-code", model = "claude-opus", root = "home/Studio/moss", branch = "lane/settings-form-with-a-long-branch-name"),
         SessionRow("ln2", computer = computerName, title = "Why does the pairing test fail one run in five on a busy runner", status = SessionStatus.prompting,
             startedAt = ago(1400), updatedAt = ago(60), backend = "codex", model = "gpt-5-codex", root = "home/Studio/moss"),
+        SessionRow("ln-ar", computer = computerName, title = "مراجعة التغييرات في الملفات وإعداد تقرير مفصل عن نتائج الاختبارات في كل بيئة قبل نشر الإصدار الجديد", status = SessionStatus.idle, startedAt = ago(1600), updatedAt = ago(1200), backend = "codex", model = "gpt-5-codex", root = "home/Studio/moss"),
         SessionRow("ln3", computer = "Mac mini", title = "A short one", status = SessionStatus.idle, startedAt = ago(5000), updatedAt = ago(4000),
             backend = "gemini", model = "gemini-pro", root = "home/Mac mini/tools"),
     )
@@ -136,6 +127,20 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             ChatMessage("p4", MessageRole.agent, "I looked at the charts as well. Here is the plan again, with them in it.", ago(600)),
         )
     }
+
+    /** A turn that ended with a card (`SessionRow.closing`): its last words hold the question too. */
+    fun closingTurn(japanese: Boolean): List<ChatMessage> = if (japanese) listOf(
+        ChatMessage("k1", MessageRole.user, "散歩コースの冊子を印刷できるようにして", ago(900)),
+        ChatMessage("k2", MessageRole.agent, "十二のコースすべてに地図とルートカードが付きました。試し刷りも問題ありません。索引はまだ空のままです。索引は距離順にまとめますか？", ago(600)),
+    ) else listOf(
+        ChatMessage("k1", MessageRole.user, "Get the walking guide ready to print", ago(900)),
+        ChatMessage("k2", MessageRole.agent, "All twelve walks have a map and a route card now, and the proof prints cleanly. The index is still empty. Should I group it by distance?", ago(600)),
+    )
+    fun withClosing(row: SessionRow, japanese: Boolean): SessionRow = row.copy(
+        title = if (japanese) "散歩コースの冊子" else "Walking guide", status = SessionStatus.idle, waiting = null, needsYou = NeedsYou(0, 1),
+        closing = if (japanese) ClosingCard("card_k", "十二のコースすべてに地図とルートカードができ、試し刷りも問題ありません。索引はまだ空のままです。", "索引は距離順にまとめますか？", listOf("距離順にまとめる", "出発地点ごとにまとめる", "索引なしで印刷する", "あとで決める"))
+        else ClosingCard("card_k", "All twelve walks have a map and a route card, and the proof prints cleanly. The index is still empty.", "Group the index by distance?", listOf("Group by distance", "By starting point")),
+    )
 
     /** Questions of a coding session that are over, each way the phone draws them. */
     val codeQuestionsOver: List<ChatMessage> = run {
@@ -211,7 +216,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             ChatMessage("w2", MessageRole.user, "Is it still on time?", ago(600)),
             card("w3", ago(590), Warning.modelEnded, "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on."),
             card("w4", ago(580), Warning.localModel, "No internet: answered by Gemma on this environment. Your own model is back when the connection is."),
-            card("w5", ago(400), Warning.plan, "95 % of your Claude plan is used, so your bots start nothing on their own until it is new (18:00). They answer you as always."),
+            card("w5", ago(400), Warning.plan, "95 % of your Claude plan is used, so the routines your bots made by themselves wait until it is new (Fri, 1 Jan 2027, 18:00). Everything else goes on."),
             card("w6", ago(200), Warning.allowance, "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings."),
             card("w7", ago(100), Warning.internet, "No internet. This is sent when the connection is back."),
         )
@@ -282,16 +287,17 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     val warningNotices: List<EngineNotice> = listOf(
         EngineNotice("nw1", "No internet", at = ago(100), warning = Warning.internet, said = "What you write is sent when the connection is back."),
         EngineNotice("nw2", "MOSS Cloud is used up for today", at = ago(200), warning = Warning.allowance, said = "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings."),
-        EngineNotice("nw3", "95 % of your Claude plan is used", at = ago(400), warning = Warning.plan, said = "Your bots start nothing on their own until it is new (18:00). They answer you as always."),
+        EngineNotice("nw3", "95 % of your Claude plan is used", at = ago(400), warning = Warning.plan, said = "The routines your bots made by themselves wait until it is new (Fri, 1 Jan 2027, 18:00). Everything else goes on."),
         EngineNotice("nw4", "The local model answers", at = ago(580), warning = Warning.localModel, said = "No internet: Gemma answers on this environment. Your own model is back when the connection is."),
         EngineNotice("nw5", "Claude Opus 5 has ended", at = ago(590), warning = Warning.modelEnded, said = "Claude Opus 5.6 answers from now on."),
     )
 
-    /** Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first. */
+    /** Engine notices as the desktop would list them: one from a plugin, one said 3 times, one with "and 2 more", newest first. */
     val notices: List<EngineNotice> = listOf(
-        EngineNotice("n3", "A folder on another environment was not checked before it was shared.", names = "\"Laptop\" · \"/Users/sam/Code/site\"", first = ago(600), at = ago(120)),
+        EngineNotice("n3", "This reply couldn't be spoken. The voice service needs a working key or sign-in. Check Voice in Settings.", first = ago(600), at = ago(120)),
         EngineNotice("n2", "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first = ago(7200), at = ago(1800), count = 3),
-        EngineNotice("n1", "A file was moved aside because another environment changed it too.", names = "\"Laptop\" · \"notes.md\"", more = 2, first = ago(86400), at = ago(5400), seen = true),
+        EngineNotice("n1", "Your theme and text size were changed on two of your environments at about the same time; the ones from the environment shown are kept.", names = "\"Laptop\"", more = 2,
+            told = Told("said.yourWereChangedOnTwoOf", mapOf("a" to "theme and text size")), first = ago(86400), at = ago(5400), seen = true),
     )
 
     /**
@@ -457,7 +463,22 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         options = listOf(CardOption("deny", CardOption.Kind.deny, "No"), CardOption("approve", CardOption.Kind.approve, "Yes")),
     )
 
+    /** A picture that costs money, as the engine makes its card: what it is given, whose pictures go where, and the price. */
+    val pictureCard = Card("card_d4a30001", "tool", computer = computerName, session = "s_alpha", bot = "alpha", origin = "bot",
+        issuedAt = now - 20_000, expiresAt = Long.MAX_VALUE, hash = "7".repeat(64),
+        fields = mapOf("title" to SealedValue.Text("Use a tool"), "what" to SealedValue.Text("mcp__moss__GenerateImage"), "computer" to SealedValue.Text(computerName),
+            "detail" to SealedValue.Code("{\n  \"prompt\": \"A red boat at dawn, soft light on the water\",\n  \"images\": [\n    \"file_harbour\"\n  ]\n}", "json"),
+            "host" to SealedValue.ListOf(listOf("One of your pictures goes to Google.")),
+            "source" to SealedValue.Rows(listOf(SealedValue.Row("Price", "About \$0.134"), SealedValue.Row("MOSS Pictures says", "Gemini 3 Pro Image from Google · 1 picture · about \$0.134")))),
+        options = listOf(CardOption("allow", CardOption.Kind.approve, "Allow once"), CardOption("always", CardOption.Kind.approve, "Always allow", rememberAlways = true), CardOption("deny", CardOption.Kind.deny, "Deny")),
+        say = CardSay("Alpha wants to spend money", labels = mapOf("detail" to "What it is given", "host" to "Leaves your environment", "source" to "What it costs", "what" to "Tool", "computer" to "Environment", "title" to "What"),
+            always = "Always: Alpha may use Generate image from moss on $computerName, whatever it is given", said = setOf("title", "what", "computer"), title = "Use MOSS Pictures?",
+            line = "Alpha wants to spend money with Generate image from moss on $computerName.", acts = listOf("detail", "host", "source")))
     /** The card with no internet, as the engine makes it (`local-model/card.ts`): its title, one sentence, Wait and Allow. */
+    val looseCard = Card("card_loose0001", "plugin-ok", computer = computerName, origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "e".repeat(64),
+        fields = linkedMapOf("title" to SealedValue.Text("Allow the plugin Harbour?"), "source" to SealedValue.Code("~/plugins/harbour")),
+        options = listOf(CardOption("approve", CardOption.Kind.approve, "Allow"), CardOption("deny", CardOption.Kind.deny, "Deny")))
+
     val noInternetCard = Card("card_0ff1e001", "change", session = "s_alpha", bot = "alpha", origin = "user",
         issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "f".repeat(64),
         fields = linkedMapOf(
@@ -481,12 +502,27 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     val unlockCard = accessCard(9, "", UNLOCK_ROW, access = "foreground").let { card ->
         val title = "Unlock Delta?"
         card.copy(fields = card.fields + ("title" to SealedValue.Text(title)),
-            options = listOf(CardOption("unlock", CardOption.Kind.approve, "Unlock"), CardOption("no", CardOption.Kind.deny, "Not now")),
-            say = CardSay(title, card.say!!.labels, said = setOf("title", "computer"), title = title,
+            options = listOf(CardOption("unlock", CardOption.Kind.approve, "Unlock once"), CardOption("always", CardOption.Kind.approve, "Always allow"), CardOption("no", CardOption.Kind.deny, "Not now")),
+            say = CardSay(title, card.say!!.labels, "Always allow counts for Alpha on Delta.", said = setOf("title", "computer"), title = title,
                 line = "Alpha needs Delta's screen, and it is locked. MOSS types your password and locks Delta again when Alpha is done.", acts = listOf("reason")))
+    }
+    /** A question of macOS that a bot needs answered (`approvals/question-card.ts`), and the card that says macOS wants the press at the Mac itself. */
+    val questionCard = accessCard(8, "", QUESTION_ROW, access = "foreground").let { card ->
+        val title = "Answer macOS on Studio?"
+        card.copy(fields = card.fields + ("title" to SealedValue.Text(title)) + ("reason" to SealedValue.Text("Alpha: “I need it to run the tests you asked for.”")) +
+            ("detail" to SealedValue.Text("macOS: “claude” is an app downloaded from the Internet. Are you sure you want to open it?")),
+            options = listOf(CardOption("b0", CardOption.Kind.approve, "Cancel"), CardOption("b1", CardOption.Kind.approve, "Open"), CardOption("always", CardOption.Kind.approve, "Always allow"), CardOption("no", CardOption.Kind.deny, "Not now")),
+            say = CardSay(title, mapOf("reason" to "Why", "detail" to "macOS asks"), "Always allow counts for Alpha on Studio. MOSS can then open programs and give them access to this Mac without asking you.",
+                said = setOf("title", "computer"), title = title, line = "Alpha wants the answer “Open”.", acts = listOf("detail", "reason")))
+    }
+    val questionStaysCard = questionCard.let { card ->
+        val title = "Press it at the Mac"
+        card.copy(fields = card.fields - "reason" + ("title" to SealedValue.Text(title)), options = listOf(CardOption("ok", CardOption.Kind.deny, "OK")),
+            say = card.say!!.copy(ask = title, always = null, title = title, line = "macOS wants this pressed at the Mac itself. The question is still on Studio's screen.", acts = listOf("detail")))
     }
     val unlockAbout = UnlockAbout("Delta", true, "0".repeat(24), "A".repeat(43))
     const val wrongPassword = "That isn't Delta's password. Nothing was typed."
+    const val changedPassword = "The password kept on Delta is no longer right. Nothing was typed. Enter it again."
 
     /** The person's own browser, as the engine asks about it: the one card for it, and the two when it can't be used (`approvals/browser-choice.ts`). */
     private fun browserCard(n: Int, ask: String, note: String, row: String, vararg options: CardOption): Card {
@@ -649,6 +685,8 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             "delete" to card(4, "change", "Delete a bot?", "Alpha wants to delete Fern for good. It can't be undone.", mapOf("detail" to SealedValue.Rows(listOf(SealedValue.Row("Bot", "Fern")))), two("Delete", "Keep"), emptyList()),
             "plugin" to card(5, "plugin-ok", "Turn on a plugin?", "Alpha wants to turn on Office, which works with documents.", mapOf("source" to SealedValue.Text("From the plugins of MOSS")), two("Turn on", "Don't"), emptyList(),
                 children = listOf(CardChild("office", "Office", true), CardChild("office-sheets", "Office: spreadsheets", true), CardChild("office-mail", "Office: sends mail", false))),
+            "proxy" to card(7, "change", "Change the browser's proxy?", "Alpha wants to change the proxy of the built-in browser.", mapOf("detail" to SealedValue.Rows(listOf(SealedValue.Row("Environment", computerName),
+                SealedValue.Row("Setting", "Your proxy's address"), SealedValue.Row("Now", "None"), SealedValue.Row("To", "http://192.168.1.5:3128")))), two("Change", "Don't"), listOf("detail")),
             "app" to accessCards[0].copy(id = "card_kind0006", say = accessCards[0].say!!.copy(title = "Use Notebook?", line = "Alpha wants to use this app on Studio.", acts = emptyList())),
         )
     }
@@ -835,23 +873,35 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             asOf = ago(10),
             entries = listOf(
                 SettingsEntry(
-                    id = "levels.default",
+                    id = "computer.level",
                     section = "levels",
                     title = "Approval level",
                     help = "Controls when MOSS asks for your approval before running commands or editing files.",
                     apps = listOf("moss", "moss-code"),
                     kind = "choice",
                     choices = listOf(
-                        SettingChoice(SettingValue.Text("ask"), "Ask before risky actions"),
-                        SettingChoice(SettingValue.Text("accept-edits"), "Accept edits"),
+                        SettingChoice(SettingValue.Text("ask-risky"), "Ask if risky"),
                         SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
                     ),
-                    value = SettingValue.Text("ask"),
+                    value = SettingValue.Text("automatic"),
                     change = SettingChange.confirm,
                     asOf = ago(10),
                 ),
                 SettingsEntry(
-                    id = "keys.defaultModel",
+                    id = "coding.startLevel", section = "levels", title = "New coding sessions start at",
+                    help = "Applies to new coding sessions on this environment. Existing sessions keep their own level.",
+                    apps = listOf("moss-code"), kind = "choice",
+                    choices = listOf(
+                        SettingChoice(SettingValue.Text("read-only"), "Read only"),
+                        SettingChoice(SettingValue.Text("ask"), "Ask before every action"),
+                        SettingChoice(SettingValue.Text("ask-risky"), "Ask before risky actions"),
+                        SettingChoice(SettingValue.Text("accept-edits"), "Ask before risky actions, edits allowed", confirm = true),
+                        SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
+                    ),
+                    value = SettingValue.Text("ask-risky"), change = SettingChange.confirm, asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "model.default",
                     section = "keys",
                     title = "Default model",
                     help = "The model used for new bots and coding sessions unless you pick another.",
@@ -897,6 +947,17 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
                         SettingChoice(SettingValue.Text("direct"), "Direct only"),
                     ),
                     value = SettingValue.Text("n0"),
+                    change = SettingChange.yes,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "links.relayAddress",
+                    section = "devices",
+                    title = "Relay server's address",
+                    help = "Like https://relay.example.com. Saving an address uses it. Empty: n0's public relays.",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "text",
+                    value = SettingValue.Text(""),
                     change = SettingChange.yes,
                     asOf = ago(10),
                 ),
@@ -986,15 +1047,16 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             asOf = ago(7200),
             entries = listOf(
                 SettingsEntry(
-                    id = "levels.default",
+                    id = "computer.level",
                     section = "levels",
                     title = "Approval level",
                     apps = listOf("moss", "moss-code"),
                     kind = "choice",
                     choices = listOf(
-                        SettingChoice(SettingValue.Text("ask"), "Ask before risky actions"),
+                        SettingChoice(SettingValue.Text("ask-risky"), "Ask if risky"),
+                        SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
                     ),
-                    value = SettingValue.Text("ask"),
+                    value = SettingValue.Text("ask-risky"),
                     change = SettingChange.confirm,
                     asOf = ago(7200),
                 ),
@@ -1030,16 +1092,16 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             asOf = ago(5),
             entries = listOf(
                 SettingsEntry(
-                    id = "levels.default",
+                    id = "computer.level",
                     section = "levels",
                     title = "Approval level",
                     apps = listOf("moss", "moss-code"),
                     kind = "choice",
                     choices = listOf(
-                        SettingChoice(SettingValue.Text("ask"), "Ask before risky actions"),
-                        SettingChoice(SettingValue.Text("accept-edits"), "Accept edits"),
+                        SettingChoice(SettingValue.Text("ask-risky"), "Ask if risky"),
+                        SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
                     ),
-                    value = SettingValue.Text("accept-edits"),
+                    value = SettingValue.Text("ask-risky"),
                     change = SettingChange.confirm,
                     asOf = ago(5),
                 ),

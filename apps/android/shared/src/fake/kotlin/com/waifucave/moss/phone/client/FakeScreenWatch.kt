@@ -38,8 +38,11 @@ object FakeScreenSamples {
     fun cursorEvents(relayed: Boolean = false): List<ScreenCursorEvent> = listOf(
         ScreenCursorEvent.Shape("arrow", arrowPNG(), Pt.zero),
         ScreenCursorEvent.Cursor(720.0, 450.0, "arrow"),
-        ScreenCursorEvent.Session(ScreenSession(sound = true, clip = true, path = if (relayed) ScreenPath.relay else ScreenPath.direct)),
+        ScreenCursorEvent.Session(ScreenSession(sound = true, clip = true, path = if (relayed) ScreenPath.relay else ScreenPath.direct, soundFrom = ScreenSoundOffer(playing))),
     )
+
+    /** What plays something there. */
+    val playing = listOf(SoundingApp("com.example.browser", "Browser"), SoundingApp("com.example.music", "Music"), SoundingApp("com.example.calls", "Video calls with a long name"))
 
     val away: List<String> = listOf(
         "After a restart someone has to sign in there first.", "It sleeps when its lid is closed, and can't be reached then.",
@@ -101,6 +104,8 @@ class FakeScreenWatch(
     private val soundChannel = Channel<ByteArray>(Channel.UNLIMITED)
     /** The sound turned on and off, how often copies were asked for, and what was pasted, marked and reported, in order. */
     val sound = mutableListOf<Boolean>()
+    /** Each app that was asked for, and "front". */
+    val heard = mutableListOf<String>()
     var takesCopies = 0
         private set
     val pasted = mutableListOf<ScreenClip>()
@@ -109,15 +114,16 @@ class FakeScreenWatch(
     /** The next pastes are refused in these words. */
     var pasteRefusal: String? = null
 
-    /** The bots the screen was taken over from; the environment refuses the take in [takeRefusal]. */
-    val takenFrom = mutableListOf<String>()
+    /** Whom the screen was taken over from; the environment refuses the take in [takeRefusal]. */
+    val takenFrom = mutableListOf<ScreenWorker>()
     var takeRefusal: String? = null
-    override suspend fun takeFrom(bot: String) { takeRefusal?.let { throw ScreenRefused(it) }; takenFrom.add(bot) }
+    override suspend fun takeFrom(worker: ScreenWorker) { takeRefusal?.let { throw ScreenRefused(it) }; takenFrom.add(worker) }
 
     /** The computer plays something. */
     fun play(packet: ByteArray) { soundChannel.trySend(packet) }
     override suspend fun nextSound(): ByteArray? = soundChannel.receiveCatching().getOrNull()
     override fun setSound(on: Boolean) { sound.add(on) }
+    override fun hear(app: String?) { heard.add(app ?: "front") }
     override fun takeCopies() { takesCopies += 1 }
     override fun paste(clip: ScreenClip) { pasteRefusal?.let { throw ScreenRefused(it) }; pasted.add(clip) }
     override fun mark(id: Long) { marks.add(id) }

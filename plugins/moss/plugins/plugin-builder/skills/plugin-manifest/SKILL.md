@@ -29,6 +29,7 @@ written with `/`, and must stay inside it. `Text` (a name, a description, a titl
 | `adult` | no | `true` keeps the whole tree off until the user confirms they are 18+. |
 | `enabledByDefault` | no | Children only (default `true`): `false` ships it off until the user turns it on. |
 | `scope` | no | Who gets its tools, skills, agents and hooks: `bots` (bots and the agents they start), `agents` (every agent, no bot), `both` (default), or `own-bot` (in a plugin with a bot: inside the bot, only that bot, its side threads and the agents it starts). The default for its parts; each tool server, skill, agent definition, hook and command may say its own. |
+| `place` | no | From where its tools on a device are used: `attached` (default), the device the session is attached to; or `home`, the session's or bot's own device, for a plugin that keeps an identity, a memory or an account. A server may say its own. The person can change it. |
 | `onlyBackends` | no | Only these agent backends receive it, e.g. `["claude-code"]`. Rarely needed. |
 | `host` | for host code | `{ "entry": "host/index.ts", "runtime": "bun" }`; see below. |
 | `client` | for components | `{ "entry": "client/index.ts", "css": ["client/style.css"], "isolated": true }`: `isolated` (default false) makes its pages cross-origin isolated, for `SharedArrayBuffer`; see plugin-ui. |
@@ -132,8 +133,14 @@ person's press, e.g. a "Get the editor (14 MB from github.com)" button.
 - `title` (required), `description`, `default`, `min`, `max`.
 - `choices`, for a `string` whose choices aren't fixed: a handler in the host half's `ui` table, asked each time somebody chooses. It
   answers `[{ value, title, detail?, help?, off?, needsKey?, now? }]`: `off` says why one can't be chosen now, `needsKey` names the
-  plugin whose key it waits for, and `now` marks what holds while nothing is chosen.
-- `scope`: `account` (default, synced), `device` (this environment only), `bot` (one value per bot).
+  plugin whose key it waits for, and `now` marks what holds while nothing is chosen. MOSS shows the choices in your order. One that is a model may
+  add `family: { id, name }`, `maker`, `model` (its own id, the same at every provider) and `providerName`.
+- `scope`: `account` (default, synced), `device` (this environment only), `bot` (one value per bot, synced), `bot-device` (one value per bot on each environment, never synced).
+- `about: "look"` (scope `bot`): a value about how the bot looks; MOSS shows it on the bot's look page, beside its face. `about: "portrait"` (a `hidden` string of scope `bot`): the bot's picture, shown in a circle wherever the bot is small. It `dependsOn` the setting it is a picture of, and holds that setting's value, a line break, and a square WebP or PNG as a `data:` URL of at most 16,384 characters.
+- `dependsOn: "<key>"` (a bot's value): shown, and counted, only while that other setting of the bot differs from its default.
+- `userOnly: true` (a `boolean` of scope `device` or `bot-device`, off by default): only the person can switch it on, in MOSS on that environment, or in the plugin's own page right after their press there. With `dependsOn`, their first pick of that setting there switches it on, and that setting back at its default switches it off.
+- `page`: only for the plugins that come with MOSS, the page of Settings a setting stands on (`appearance`, `models` or `notifications`). Leave it out: yours are on your plugin's own page.
+- `about`, `dependsOn`, `userOnly`, `bot-device`, `when.anySetting`, `place`, a server's `process` and `outside`, `host.outside.write`, `session.contacts` and the capability `sessions.names` came with version 1.1.0 of the plugin API: a plugin that uses one says `"engines": { "moss": "^1.1.0" }`. An older MOSS refuses it.
 - `hidden: true`: the plugin's own state (a place it remembers, a last choice): the plugin reads and writes it with
   `api.settings.get/set` as any setting, and Settings never lists it. Not for a `secret`.
 - `required: true`: the plugin waits until the user sets it. Avoid it unless the plugin can't work at all without it.
@@ -178,14 +185,17 @@ spot is never a key here, it goes in `ui`. plugin-catalog lists every point and 
   "anthropic-messages", baseUrl }` (no code) or `adapter` (a host export).
 - **`mcpServers`** (by name: letters, digits, `_`, `-`): `type` `host` (the host half's `mcp.<name>` export) or
   `stdio` (`command`, `args`, `env`) or `http` (a remote server: `url`, `headers`; `oauth` names an app for the sign-in and is for MOSS's own plugins only). `tools`: per tool `preload` or `on-demand`, `"*"` the
-  default (on-demand when unsaid). `readOnly` / `contained` / `webSearch` / `webFetch`: tools the approvals judge as
+  default (on-demand when unsaid). `preloadWith` (MOSS's own plugins only): one of the plugin's `bot` settings; a bot for which it differs from its default has these tools from the start. `readOnly` / `contained` / `webSearch` / `webFetch`: tools the approvals judge as
   their list says (plugin-cards); `browserTools`: tools that take a browser's verbs (`input.verb`) and drive the
   calling bot's own tab through `api.browser` (the plugin holds `browser`), judged by the verb (plugin-cards); `needs`: `{ "<tool>": "<capability>" }`, a tool offered only while the plugin holds
   that capability. `picture: true` (a `host` server only): its tools publish a live picture of their work for the
   session of the tool call they serve (`api.pictures.publish`, not served yet), and its card says "It shows a live
   picture of what it is doing." `instructions`
   (a Markdown file, about 4 KB at most), `perComputer`, `scope` (its own, over the plugin's: `own-bot` keeps the
-  server's tools inside the plugin's bot), `when: { os }`. A session sees a tool as `mcp__<server>__<tool>`.
+  server's tools inside the plugin's bot), `place` (its own, over the plugin's), `when: { os }`. A `stdio` server also has
+  `process: "session"` (a process for each session, its id in `MOSS_SESSION`) and `outside: { "write": ["~/.letters"] }` (folders of
+  the user's it reads and writes, as `host.outside.write`: plugin-host). Every call says which session it is for in
+  `_meta["moss/session"]`, the same id after a restart. A session sees a tool as `mcp__<server>__<tool>`.
 - **`skills`** (list): a path or glob (`skills/*/SKILL.md`), or `{ "path": "<glob>", "scope": "own-bot" }` for skills
   inside the plugin's bot. Each file starts with `---` frontmatter holding `name` and `description`; the description is
   what a bot searches, so say when to use it.
@@ -223,6 +233,8 @@ spot is never a key here, it goes in `ui`. plugin-catalog lists every point and 
 - **`computerProviders`**, **`computer`**, **`agentBackends`**, **`relays`**, **`notifiers`**, **`companions`**:
   MOSS's own services use these; a bot building a plugin for a user rarely needs them. Their fields are in the SDK's
   schema (`ServiceSchema`: `{ id, name, handler, runsOn }`).
+- **`figures`**: MOSS's own avatar plugin uses it to show a bot's character on the person's phones; one of another plugin is
+  taken but not drawn yet. To bring a character, make an avatar pack instead (`moss.character.packs`).
 - **`themes`** (list): `{ id, file }`, a theme file (plugin-examples has one; tokens in plugin-catalog).
 - **`locales`** (list): `{ lang, file }`: a JSON file of the plugin's strings in that language, read with `t`. In a
   plugin with a bot, `"app": true` lets a table translate other plugins' keys too (it is then beside the bot).
@@ -255,9 +267,9 @@ Every entry above may also carry `declares` (below).
 - the spot's own fields: plugin-catalog lists them (`title` and `icon` for `sidebar.app`, `opens` naming a `main`
   key, `title` for `settings.section`…);
 - `window` (for an `app.surface` entry: `{ type: "overlay" | "window", alwaysOnTop, transparent,
-  placement, front, cards, summon }`). `alwaysOnTop` needs the `overlay` capability; `front: "steps-aside"` leaves the screen while
-  MOSS's window is in front; `cards: true` draws the pending cards while the window is not in front (needs `approvals` and
-  `approvals.all`). A container that holds a sealed card (the surface's card shell, its stack, its panel) must not move, scale, fade or filter it, nor transition those, on hover, focus or press while the user can press: a sealed button is read afresh at the press, and one read while its container moves says "not visible", so the press is refused (give a hover cue that only paints, such as a rim or a shadow); `summon: ["tap"]` is the four-finger tap. `toggles` (an own surface's id) or `command` (an own command) on an
+  placement, front, cards, summon, focus, moves, with }`). `alwaysOnTop` needs the `overlay` capability; `front: "steps-aside"` leaves the screen while
+  MOSS's window is in front; `cards` does nothing any more (a waiting card shows in MOSS's own windows, `surface_cards_unused`).
+  A container that holds a sealed card (the surface's card shell, its stack, its panel) must not move, scale, fade or filter it, nor transition those, on hover, focus or press while the user can press: a sealed button is read afresh at the press, and one read while its container moves says "not visible", so the press is refused (give a hover cue that only paints, such as a rim or a shadow); `summon: ["tap"]` is the four-finger tap. `focus: "never"`: it never takes the keyboard. `moves: true`: the person moves it (the part asks with `useSurface()({ move: true })` on the press), and its place and size are kept for each display; it stays off another app's full screen (on Linux where `xprop` is there) and out of pictures of the screen (macOS and Windows) unless it asks for them, and isn't opened on Wayland. `with: "apps"`: it shows only while MOSS or MOSS Code runs. A surface's `when.anySetting: ["<key>"]` opens it only while one of these switches is on. `toggles` (an own surface's id) or `command` (an own command) on an
   `app.tray` entry add a line to the menu-bar menu, with the `tray` capability. The pill's send is `useUserSend` with `user.send`: text the part chooses goes to any bot, session or `pill.target` as the user on any real click or key press in its window, and the OK card says so. A send comes inside the press (within a second, in the frame's own activation) or, for hold-to-talk, once within 30 s after a press the app saw held and released in the frame it happened in (no activation needed then; one press covers one send; a new press anywhere in the window, a reload, focus a page moved, or a page's own events give none).
 - a part that does what MOSS's own Settings, Plugins page, bot editor does: `useCore().call(method, params)`
   reaches the app's door for parts, where each call needs a capability (no plugin's id passes it): `app.settings` (MOSS's
@@ -276,6 +288,7 @@ point): `"declares": { "<your-id>.<name>": { "shape": "single" | "list" | "keyed
 - `fields` (a JSON Schema): what each entry carries (a data point's entries are its fields);
 - `doc`: one sentence for the plugins that fill it; `needs`: capabilities a filler must hold; `context`: the keys it
   offers to `when`; `private: true`: only your own tree may fill it; `deprecated`: a note that it is going;
+- `label` (for example `{ "en": "Map", "ja": "地図" }`) names what each plugin filling this point brings on the Plugins page, falling back to `title` when omitted.
 - `oneAtATime: true` with a `title` (a list or keyed data point, not a UI spot): only one filler is used at a time. MOSS keeps which one is
   active: the user's pick in Settings (one picker per such point with two or more fillers, titled by your `title`),
   else the first bundled filler, else the first installed; when it stops, the next takes over and the user is told.

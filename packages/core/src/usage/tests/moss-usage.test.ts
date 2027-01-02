@@ -68,6 +68,51 @@ describe("MOSS's usage", () => {
     } finally { counter.stop(); ledger.close(); setAccountProvidersSource(undefined); }
   });
 
+  test("what comes with a plan says so and is no missing price; beside paid use the paid sum stands, beside an unknown price it is not priced", async () => {
+    const b = await twoBots(tempDir(), new FakeClock());
+    const ledger = new UsageLedger({ path: mossUsageDbPath(b.home), computer: "Studio" });
+    const counter = new MossUsageCounter({ ledger, host: b.host, inPlan: ({ provider }) => provider === "codex-oauth" });
+    try {
+      counter.start();
+      await b.host.sendUser("b_alpha", user("hello"));
+      await flush();
+      const alpha = b.drivers.for("b_alpha"), now = Date.now() + 1e12;
+      const said = async (model: string, costUsd?: number) => {
+        alpha.emit({ type: "turn_usage", model, inputTokens: 100, outputTokens: 10, ...(costUsd === undefined ? {} : { costUsd }) });
+        await flush();
+        const [all] = ledger.summary({ from: 0, to: now, groupBy: "source" }), [day] = ledger.summary({ from: 0, to: now, groupBy: "day" });
+        expect([day?.costUsd, day?.inPlan]).toEqual([all?.costUsd, all?.inPlan]);
+        return [all?.costUsd, all?.inPlan];
+      };
+      expect(await said("codex-oauth/gpt")).toEqual([undefined, true]);
+      // The provider's own word wins over the plan.
+      expect(await said("codex-oauth/gpt", 0.25)).toEqual([0.25, undefined]);
+      expect(ledger.rows({ since: 0 }).rows.map((r) => [r.costUsd, r.inPlan])).toEqual([[undefined, true], [0.25, undefined]]);
+      expect(await said("studio/unknown")).toEqual([0.25, undefined]);
+      expect(ledger.summary({ from: 0, to: now, groupBy: "model" }).map((g) => [g.key, g.inPlan])).toEqual([["codex-oauth/gpt", undefined], ["studio/unknown", undefined]]);
+    } finally { counter.stop(); ledger.close(); }
+  });
+
+  test("what the provider reported of a cost is kept apart in every sum; a row from before says nothing of it", () => {
+    const path = mossUsageDbPath(tempDir()), at = Date.UTC(2026, 11, 30, 9);
+    const old = new UsageLedger({ path, computer: "Studio", timeZone: "UTC" });
+    old.close();
+    const file = new Database(path);
+    file.exec("ALTER TABLE rows DROP COLUMN reported_usd");
+    file.close();
+    const ledger = new UsageLedger({ path, computer: "Studio", timeZone: "UTC" });
+    try {
+      const row = (dedupe: string, model: string, over: object) => ({ dedupe, source: "moss" as const, at, model, session: "b_alpha", inputTokens: 10, outputTokens: 1, ...over });
+      ledger.add([row("a", "openrouter/x", { costUsd: 0.5, reportedUsd: 0.5 }), row("b", "openai/y", { costUsd: 0.25 })]);
+      const sums = (groupBy: "model" | "day" | "session") => ledger.summary({ from: 0, to: at + 1, groupBy }).map((g) => [g.key, g.costUsd, g.reportedUsd]);
+      expect(sums("model")).toEqual([["openai/y", 0.25, undefined], ["openrouter/x", 0.5, 0.5]]);
+      expect(sums("day")).toEqual([["2026-12-30", 0.75, 0.5]]);
+      expect(sums("session")).toEqual([["b_alpha", 0.75, 0.5]]);
+      expect(ledger.rows({ since: 0 }).rows.map((r) => r.reportedUsd)).toEqual([0.5, undefined]);
+      expect(() => ledger.add([row("c", "openai/y", { costUsd: 0.1, reportedUsd: 0.2 })])).toThrow();
+    } finally { ledger.close(); }
+  });
+
   test("each turn counts per model, per bot and per session, side threads under their bot", async () => {
     const home = tempDir();
     const clock = new FakeClock();
@@ -322,4 +367,26 @@ test("a ledger from before the bots' own work is counted on: its rows stay, new 
   now.add([row(2, "own")]);
   expect(now.rows({ since: 0 }).rows.map((r) => r.kind)).toEqual([undefined, "own"]);
   now.close();
+});
+
+test("a day with free use at one hour and use of a model nobody has a price for at another isn't told as free", () => {
+  const ledger = new UsageLedger({ path: join(tempDir(), "moss.db"), computer: "Studio", timeZone: "UTC" });
+  try {
+    const at = (day: number, hour: number) => Date.UTC(2026, 10, day, hour);
+    const row = (n: number, when: number, model: string, costUsd?: number) => ({ dedupe: `r${n}`, source: "moss" as const, at: when, model, inputTokens: 100, outputTokens: 10, ...(costUsd === undefined ? {} : { costUsd }) });
+    ledger.add([row(1, at(4, 9), "local/small", 0), row(2, at(4, 15), "someone/text"), row(3, at(5, 9), "local/small", 0), row(4, at(5, 15), "local/small", 0), row(5, at(6, 9), "someone/text"), row(6, at(6, 15), "paid/text", 0.5)]);
+    const days = ledger.summary({ from: 0, to: at(9, 0), groupBy: "day" });
+    expect(days.map((d) => [d.key, d.inputTokens, d.costUsd])).toEqual([["2026-11-04", 200, undefined], ["2026-11-05", 200, 0], ["2026-11-06", 200, 0.5]]);
+  } finally { ledger.close(); }
+});
+
+test("a day's sums across midnight and the clock's change are the person's own, and add up to the whole", () => {
+  const ledger = new UsageLedger({ path: join(tempDir(), "moss.db"), computer: "Studio" });
+  try {
+    // Berlin's clocks go back at 03:00 on October 25: that day has 25 hours.
+    const times = ["2026-10-24T23:59:59+02:00", "2026-10-25T00:00:00+02:00", "2026-10-25T02:30:00+02:00", "2026-10-25T02:30:00+01:00", "2026-10-25T23:59:59+01:00", "2026-10-26T00:00:00+01:00"].map((t) => Date.parse(t));
+    ledger.add(times.map((at, n) => ({ dedupe: `r${n}`, source: "moss" as const, at, model: "a/b", inputTokens: 10 ** n, outputTokens: 0, cacheReadTokens: 5, cacheWriteTokens: 0, costUsd: 1 })));
+    const days = ledger.summary({ from: 0, to: times.at(-1)! + 1, groupBy: "day", timeZone: "Europe/Berlin" });
+    expect(days.map((d) => [d.key, d.inputTokens, d.costUsd])).toEqual([["2026-10-24", 1, 1], ["2026-10-25", 11_110, 4], ["2026-10-26", 100_000, 1]]);
+  } finally { ledger.close(); }
 });

@@ -26,18 +26,20 @@ struct FakeHostSettings {
         var starts: PhoneRoutine.Trigger?, form: RoutineTrigger?
         /// Of one a call of its web address starts: the address, empty while there is none.
         var address: String?
+        var made: PhoneRoutine.Made?
         private var triggers: [PhoneRoutine.Trigger] { [starts ?? .init(summary: schedule)] }
         private var once: Bool? { schedule.hasPrefix("at ") ? true : nil }
-        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: triggers, pausedWhy: why, lately: lately, once: once, thread: thread, zone: zone) }
+        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: triggers, pausedWhy: why, lately: lately, once: once, thread: thread, zone: zone, made: made) }
         var wire: [String: Any] {
             var o: [String: Any] = ["id": id, "bot": bot, "name": name, "state": state, "triggers": triggers.map { ["type": $0.type ?? "", "summary": $0.summary] }]
             o["pausedWhy"] = why; o["once"] = once; o["thread"] = thread.rawValue; o["zone"] = zone
+            if let made { var m: [String: Any] = ["by": made.by]; m["at"] = made.at; o["made"] = m }
             if let lately { o["lately"] = ["runs": lately.runs, "brought": lately.brought] }
             return o
         }
     }
     var routines = [
-        Routine(id: "morning", name: "Morning summary", state: "active", schedule: "0 9 * * 1-5", text: "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", lately: .init(runs: 9, brought: 2)),
+        Routine(id: "morning", name: "Morning summary", state: "active", schedule: "0 9 * * 1-5", text: "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", lately: .init(runs: 9, brought: 2), made: .init(by: "itself", at: SampleData.ago(8640))),
         Routine(id: "weekly", name: "Weekly review", state: "paused", schedule: "0 16 * * 5", text: "Look over the week's notes and list what is still open.", thread: .main),
     ]
     /// An older MOSS doesn't know the call that says what can start a routine, and takes a schedule alone.
@@ -78,6 +80,36 @@ struct FakeHostSettings {
     var instructions: [String: String] = ["alpha": "Plan our meals for the week and write the shopping list. We don't eat fish."]
     /// An older MOSS that shows them to a phone and keeps changing them to itself.
     var keepsInstructions = false
+
+    /// Who is signed in there, by name.
+    var account: String? = "Sam"
+    /// The plugins whose version is kept.
+    var held: Set<String> = []
+    var settingsText = """
+    {
+      "schemaVersion": 3,
+      "model": { "default": "fireworks/kimi-k3" },
+      "ui": { "appearance": "system", "language": "en" },
+      "mcpServers": {
+        "notes": {
+          "url": "https://example.com/notes",
+          "headers": { "Authorization": "••••••" }
+        }
+      }
+    }
+    """
+    var settingsAt: Int64 = 1_766_000_000_000
+    var notesApp = "moss/mac-notes"
+    /// What the person picked for a plugin: its token, its place and what the plugin may do with it.
+    var pickedFiles = [("g_1", "/Users/me/Documents/forecast.csv", "read")]
+    static let others = """
+    {"found":[{"agent":"claude-code","items":[
+      {"id":"o_rules","kind":"instructions","name":"CLAUDE.md","about":"Write short answers. Run the tests before you say it is done."},
+      {"id":"o_notes","kind":"connector","name":"notes","about":"https://example.com/notes","asksForKey":true},
+      {"id":"o_docs","kind":"skill","name":"write-docs","about":"How we write a page of the handbook"},
+      {"id":"o_review","kind":"command","name":"review","here":true}],
+      "not":[{"kind":"deny","what":"Bash(git push:*)","why":"MOSS has no such rule."}],"mode":{"was":"acceptEdits","near":"accept-edits"}}]}
+    """
 
     /// The connectors that aren't connected yet.
     var waiting: [(String, String)] = [("moss/slack", "Slack")]
@@ -160,7 +192,7 @@ struct FakeHostSettings {
             ],
             devices: [
                 Device(id: "studio0000000001", name: name, kind: "desktop", isThis: true, isMain: true, online: true),
-                Device(id: "laptop0000000002", name: "Laptop", kind: "desktop", lastSeenAt: now - 7_200_000),
+                Device(id: "laptop0000000002", name: "Laptop", kind: "desktop", online: FakeEngineClient.refusesOnce, lastSeenAt: now - 7_200_000),
                 Device(id: "phone00000000003", name: "My phone", kind: "phone", apps: ["moss", "code"], online: true, isCaller: true),
             ],
             rules: ["Read(~/Private/**)", "Read(~/Documents/taxes.pdf)"],
@@ -181,15 +213,50 @@ struct FakeHostSettings {
         let p = (try? JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any]) ?? [:]
         let id = p["id"] as? String ?? ""
         switch method {
+        case "account.status": return .json(json(account.map { ["signedIn": true, "provider": "discord", "user": ["id": "u_1", "name": $0]] as [String: Any] } ?? ["signedIn": false]))
+        // Its page opens there: the next look says who signed in.
+        case "account.signIn": account = "Sam"; return .json(json(["opened": true]))
+        case "account.signOut": account = nil; return .json(ok)
+        case "settings.file": return .json(json(["text": settingsText, "size": settingsText.utf8.count, "modified": settingsAt, "hidden": 1]))
+        case "settings.saveFile":
+            let text = p["text"] as? String ?? "", was = p["was"] as? [String: Any]
+            if let was, was["modified"] as? Int64 != settingsAt { return .json(json(["saved": false, "why": "changed"])) }
+            guard (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil else { return .json(json(["saved": false, "why": "invalid", "say": "Line 3: a comma is missing."])) }
+            settingsText = text; settingsAt += 1
+            return .json(json(["saved": true, "size": text.utf8.count, "modified": settingsAt]))
+        case "others.look": return .json(Self.others)
+        case "others.take":
+            let ids = p["ids"] as? [String] ?? []
+            return .json(json(["done": ids.map { id -> [String: Any] in id == "o_docs" ? ["id": id, "ok": false, "why": "It changed since you looked. Look again."] : ["id": id, "ok": true] }]))
+        case "point.active.list":
+            let fillers = [("moss/mac-notes", "notes", "Apple Notes"), ("mcp-notes", "notes", "Notes")]
+            return .json(json(["points": [["point": "notes.app", "title": ["en": "Where notes go"], "declaredBy": "core", "active": ["pluginId": notesApp, "entryId": "notes"],
+                                           "fillers": fillers.map { ["pluginId": $0.0, "entryId": $0.1, "name": $0.2] }]]]))
+        case "point.active.set": notesApp = (p["entry"] as? [String: Any])?["pluginId"] as? String ?? notesApp; return .json(ok)
+        case "plugin.grant.list": return .json(json(["grants": (p["pluginId"] as? String == "weather" ? pickedFiles : []).map { ["token": $0.0, "path": $0.1, "kind": "file", "access": $0.2, "addedAt": 1_766_000_000_000] as [String: Any] }]))
+        case "plugin.grant.remove":
+            let before = pickedFiles.count
+            pickedFiles.removeAll { $0.0 == p["token"] as? String }
+            return .json(json(["removed": pickedFiles.count < before]))
         case "plugin.connector.list":
             return .json(json(["connectors": [["id": "notes", "name": "Notes", "about": "Read notes", "address": "https://example.com/notes", "access": "sign-in"]]]))
         case "plugin.get":
             guard let plugin = plugins.first(where: { $0.id == id }) else { throw Refused(words: "Unknown plugin") }
-            return .json(json(["plugin": ["id": id, "name": plugin.name, "version": "1.0", "source": plugin.source, "scope": "both", "enabled": plugin.enabled, "pinned": false]]))
+            let lines = p["logTail"] as? Bool == true ? ["Started " + plugin.name, "Ready"] : []
+            return .json(json(["plugin": ["id": id, "name": plugin.name, "version": "1.0", "source": plugin.source, "scope": "both", "enabled": plugin.enabled, "pinned": held.contains(id), "logTail": lines]]))
+        case "plugin.pin":
+            if p["pinned"] as? Bool == true { held.insert(id) } else { held.remove(id) }
+            return .json(done)
+        case "session.connectorSignIn": return .json(done)
         case "plugin.index.list": return .json(json(["indexes": [["url": "https://example.com/index"]]]))
         case "plugin.index.add": return .card(["title": .text("Add this plugin index?"), "detail": .list([p["url"] as? String ?? ""])])
         case "plugin.index.search": return .json(json(["entries": [["id": "notes", "name": "Notes", "index": "https://example.com/index", "versions": [["version": "1.0.0"]]]]]))
-        case "plugin.update": return .json(json(["updated": [], "offered": []]))
+        case "plugin.update":
+            if ProcessInfo.processInfo.arguments.contains("-updateRefused") {
+                if p["list"] as? Bool == true { return .json(#"{"updated":[],"offered":[{"id":"weather","from":"1","to":"2"}]}"#) }
+                return .json(#"{"updated":[],"failed":[{"id":"weather","from":"1","to":"","why":"The new version is incomplete."}]}"#)
+            }
+            return .json(json(["updated": [], "offered": []]))
         case "plugin.list":
             let rows = plugins.map { x -> [String: Any] in
                 var o: [String: Any] = ["id": x.id, "name": ["en": x.name], "state": x.state, "enabled": x.enabled, "source": x.source, "labels": x.labels]

@@ -61,25 +61,45 @@ enum MessageMotion {
 /// field are. A bubble's way is the height that came or went beneath it.
 @MainActor @Observable
 final class ChatRoom {
-    static let thinking = "thinking"
+    /// The thinking bubble alone, and with the screen in it.
+    static let thinking = "thinking", thinkingScreen = "thinking/screen"
     static func piece(_ row: String, _ i: Int) -> String { "\(row)/\(i)" }
+    /// The line over a reply that says what it answers.
+    static func quote(_ row: String) -> String { "quote/" + row }
+    /// A question's card: the same one in its own row and at the end, open and answered.
+    static func question(_ call: String) -> String { "question/" + call }
 
-    /// The height of each measured bubble, with the gap over it.
-    private(set) var heights: [String: CGFloat] = [:]
+    /// The height of each measured bubble, with the gap over it. Whoever asks for some hears of those alone: the rows of an earlier page, far from the end,
+    /// don't have the whole conversation drawn again as they are measured.
+    struct Heights {
+        fileprivate let room: ChatRoom
+        @MainActor subscript(_ key: String) -> CGFloat? {
+            _ = room.remeasured
+            room.asked.insert(key)
+            return room.measures[key]
+        }
+    }
+    var heights: Heights { Heights(room: self) }
+    @ObservationIgnored private var measures: [String: CGFloat] = [:]
+    @ObservationIgnored private var asked: Set<String> = []
+    private var remeasured = 0
     /// Something came while the person was here: from now on the bubbles move.
     var awake = false
     /// The thinking bubble's own size as it stands on the screen, mid-change too, and whether it stands there.
     @ObservationIgnored var thinkingSize = CGSize.zero
     @ObservationIgnored var thinks = false
     /// The letters of its step that are there now.
-    @ObservationIgnored var thinkingWords: String { thinkingWriting?.there ?? "" }
-    @ObservationIgnored weak var thinkingWriting: Writing?
+    @ObservationIgnored var thinkingWords = ""
     /// The text field, on the screen.
     @ObservationIgnored var field = CGRect.zero
     /// How high the conversation's part of the screen is.
     @ObservationIgnored var sight: CGFloat = 1000
 
-    func measured(_ key: String, _ height: CGFloat) { if heights[key] != height { heights[key] = height } }
+    func measured(_ key: String, _ height: CGFloat) {
+        guard measures[key] != height else { return }
+        measures[key] = height
+        if asked.contains(key) { remeasured += 1 }
+    }
 
     /// The clock of the bubbles that make room (s): it runs only while one of them moves.
     private(set) var now = 0.0
@@ -166,6 +186,18 @@ struct MakesRoom: ViewModifier {
     }
 }
 
+/// A question's card among the bubbles: its height counts, and it makes room as they do.
+struct QuestionSeat: ViewModifier {
+    let call: String
+    let place: BubblePlace
+    let room: ChatRoom?
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.question(call), $0) }
+            .modifier(MakesRoom(place: place, room: room))
+    }
+}
+
 /// A bubble that comes by itself, with the same light push.
 struct Arrives: ViewModifier {
     let anchor: UnitPoint
@@ -175,6 +207,18 @@ struct Arrives: ViewModifier {
         content
             .animation(MessageMotion.spring) { $0.scaleEffect(here ? 1 : MessageMotion.smaller, anchor: anchor).offset(y: here ? 0 : MessageMotion.lower) }
             .animation(.easeOut(duration: MessageMotion.shows)) { $0.opacity(here ? 1 : 0) }
+            .onAppear { here = true }
+    }
+}
+
+/// The line over a reply comes up from behind the bubble that the thinking bubble becomes: it shows on its way, or its end would stand beside the bubble at once.
+struct ShowsAsItRises: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var here: Bool
+    init(_ comes: Bool) { _here = State(initialValue: !comes) }
+    func body(content: Content) -> some View {
+        content
+            .animation(reduceMotion ? nil : .easeOut(duration: MessageMotion.shows)) { $0.opacity(here ? 1 : 0) }
             .onAppear { here = true }
     }
 }
@@ -236,7 +280,7 @@ struct GivesWay: View {
     @State private var gone = false
     var body: some View {
         RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous).fill(Theme.botBubble)
-            .overlay(alignment: .leading) { Text(from.words).font(.body).foregroundStyle(Theme.subtle).lineLimit(1).padding(.horizontal, ChatRhythm.horizontal) }
+            .overlay(alignment: .leading) { Text(from.words).font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true).padding(.horizontal, ChatRhythm.horizontal) }
             .frame(width: from.size.width, height: from.size.height)
             .animation(.linear(duration: MessageMotion.oldWords)) { $0.opacity(gone ? 0 : 1) }
             .accessibilityHidden(true).allowsHitTesting(false)

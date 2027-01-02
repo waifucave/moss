@@ -1,3 +1,4 @@
+import type { Told } from "@waifucave/moss-plugin-sdk/ui";
 // The conversation view's props contract: everything it draws arrives as plain data (structured-clone
 // shapes, spec §5.4's limits), plus callbacks the host routes back. Nothing here is read from the
 // daemon directly; in M2 the shell maps the core's conversation stream onto these shapes.
@@ -54,6 +55,8 @@ export interface UserItem extends ItemBase {
 
 export interface BotItem extends ItemBase {
   kind: "bot";
+  /** The last words of a turn that has ended: the one reply a new session can go on from (the engine refuses every other). */
+  ends?: true;
   /** Markdown. Raw HTML never renders, and links go to `onOpenLink`. */
   text: string;
   /** The answer is still arriving. */
@@ -209,6 +212,8 @@ export interface ToolCall {
   sites?: { url: string; icon?: string }[];
   /** The safety reviewer is judging this call right now. */
   reviewing?: boolean;
+  /** What this call would cost is asked for now, before its card. */
+  pricing?: boolean;
   /** A plugin tool's own title for the call (plain text, one line): shown only with the plugin's name, or in its bot's own strip. */
   displayTitle?: string;
   /** A plugin tool's own short result (plain text; `swatch` is a validated #RRGGBB, used only as a colour). */
@@ -330,7 +335,7 @@ export interface AgentReportItem extends ItemBase {
   seq?: number;
   /** Who sent it: a background agent, another bot, another session, or a plugin. A plugin's message is
    *  lane B's `plugin_message` session event (`{ from: { kind: "plugin", pluginId }, text, app? }`): `id` is
-   *  its `pluginId`, `name` the plugin's name as the host resolves it. It is never drawn as the user's. */
+   *  its `pluginId`, `name` the plugin's name as the host resolves it, with who the plugin says wrote it (`from.sender`). It is never drawn as the user's. */
   from: { kind: "agent" | "bot" | "session" | "plugin"; id: string; name: string; backend?: string; computer?: string; /** A session this one started. */ nested?: true };
   /** A plugin's message that came from its MCP Apps page (`ui/message`): the tool call that drew the page. */
   app?: { callId: string };
@@ -372,6 +377,10 @@ export interface NoteItem extends ItemBase {
   shorten?: true;
   failureCode?: string;
   failureDetail?: string;
+  /** The engine's own notice (no internet, an allowance used up, a model that has ended), said in the window's language. */
+  notice?: string;
+  /** Its words by their key, where the engine sends one. */
+  told?: Told;
   delivery?: Delivery;
 }
 
@@ -412,8 +421,8 @@ export const MESSAGE_KINDS: readonly MessageKind[] = [
  *  here (spec §6.4). */
 export interface TurnState {
   running: boolean;
-  /** `waiting`: held on an approval or a question. */
-  phase?: "thinking" | "working" | "waiting" | "compacting" | "retrying";
+  /** `waiting`: held on an approval or a question; `loading`: the model MOSS runs itself is being loaded. */
+  phase?: "loading" | "thinking" | "working" | "waiting" | "compacting" | "retrying";
   /** A provider retry: "busy, retrying 3 of 10". */
   retry?: { attempt: number; maxRetries: number; coding?: true; /** Null: no answer at all. */ status?: number | null; /** It holds this long; no newer one by then means that the provider answers. */ forMs?: number };
   /** When this turn began, by the shared clock; none when the transcript read doesn't reach its start. */
@@ -470,7 +479,7 @@ export interface ConversationActions {
   onOpenDiff?: (diffId: string) => void;
   /** Open the session's changes at these files, or at one of them. */
   /** Pins an answer, or takes the pin off; refused with a sentence. */
-  onPin?: (seq: number, on: boolean) => Promise<unknown>;
+  onPin?: (seq: number | readonly number[], on: boolean) => Promise<unknown>;
   onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
   /** Brings a terminal that holds a command (the agent's, or one of a reply the person ran) to the front; `type`: with the cursor in it. */
   onOpenTerminal?: (tab: string, type?: true) => void;
@@ -482,7 +491,7 @@ export interface ConversationActions {
   onOpenThread?: (threadId: string) => void;
   /** Open a background agent's live tab (spec §9.3). */
   onOpenAgent?: (agentId: string) => void;
-  onCopy?: (text: string) => void;
+  onCopy?: (text: string) => void | Promise<boolean>;
   /** Runs a plugin's message action for one message from the log (its `seq`), by the user's click. */
   onMessageAction?: (action: MessageAction, item: { seq?: number }) => Promise<ActionOutcome | void>;
   /** Asks about a reply, by its words, beside the session (a side chat). */

@@ -1,5 +1,5 @@
 // MOSS protocol area: usage (spec §12 "Usage tracking", §5.8). Owner: lane D (`packages/core/src/usage/`); the
-// island's Usage tab and the usage views are lane G's. Pinned by lane B at M0.
+// usage views are lane G's. Pinned by lane B at M0.
 //
 // The core counts MOSS's own turns. Each computer reads its own apps' usage (Codex, Claude Code, OpenCode,
 // Antigravity) and syncs append-only rows to the main. The readers take only numbers, never content. Plugins with
@@ -26,14 +26,20 @@ export const UsageRow = z.object({
   model: utf16(200).optional(),
   bot: BotId.optional(),
   session: SessionId.optional(),
-  /** `own`: a bot's turn nobody asked for (its first words, a look for something to do and what came of it). */
+  /** `own`: a bot's turn nobody asked for (its first words, and until 2026-12-29 its looks for something to do). */
   kind: z.enum(["own"]).optional(),
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
   cacheReadTokens: z.number().int().nonnegative().optional(),
   cacheWriteTokens: z.number().int().nonnegative().optional(),
-  /** What the catalog prices it at; absent for a subscription or an unpriced model. */
+  /** Absent for a subscription or an unpriced model. */
   costUsd: z.number().nonnegative().optional(),
+  /** The sum is what a service was expected to cost before it was asked, and its answer hasn't come (or never will). */
+  estimate: z.literal(true).optional(),
+  /** The part of `costUsd` that the provider or the program itself reported. The rest, all of it without this, MOSS reckoned from a price list. */
+  reportedUsd: z.number().nonnegative().optional(),
+  /** Without a cost because it comes with a plan the person has: nobody bills it. */
+  inPlan: z.literal(true).optional(),
 });
 export type UsageRow = z.infer<typeof UsageRow>;
 
@@ -52,6 +58,18 @@ export const PlanReading = z.object({
 });
 export type PlanReading = z.infer<typeof PlanReading>;
 
+/** Why one of the person's apps has nothing new to show. */
+export const PlanWait = z.object({
+  /** Its `usage.sources` entry. */
+  source: utf16(64, 1),
+  computer: ComputerName,
+  /** `not-opened`: macOS still has to ask the person about it before its first start, so MOSS doesn't start it; read by itself once they have
+   *  opened it. `slow`: it ran out of time again and again, and is asked again at `nextAt`, or at once by `opened`. */
+  why: z.enum(["not-opened", "slow"]),
+  nextAt: Timestamp.optional(),
+});
+export type PlanWait = z.infer<typeof PlanWait>;
+
 const Read = { roles: ["app", "cli", "remote", "layer"] as const, capability: "usage.read" };
 
 export const USAGE_METHODS = {
@@ -68,13 +86,17 @@ export const USAGE_METHODS = {
   }),
   usagePlans: defineMethod({
     name: "usage.plans", owner: "D", ...Read,
-    params: z.object({ /** Another environment's own; without it, this one's. */ computer: ComputerName.optional() }), result: z.object({
+    params: z.object({ /** Another environment's own; without it, this one's. */ computer: ComputerName.optional(),
+      /** The person opened the page just now: an app that waits after time-outs is asked at once. Never by what asks again by itself. */
+      opened: z.literal(true).optional() }), result: z.object({
       /** The windows running now. */
       readings: z.array(PlanReading),
       /** The last known windows that are over: how full each was when it was read (`readAt`), never how full it is. */
       last: z.array(PlanReading).optional(),
       /** The apps that are here and whose plan was never read, by their `usage.sources` entry. */
       unread: z.array(utf16(64, 1)).optional(),
+      /** The apps that wait for something, those without a plan too. One never read is in `unread` as well, for a client from before this. */
+      waits: z.array(PlanWait).optional(),
     }),
     doc: "The latest plan reading of each of the user's apps on one environment, and apart from it what was last known of a window that is over.",
   }),
@@ -96,9 +118,20 @@ export const USAGE_METHODS = {
         inputTokens: z.number().int().nonnegative(),
         outputTokens: z.number().int().nonnegative(),
         costUsd: z.number().nonnegative().optional(),
+        /** The part of `costUsd` that was reported, not reckoned, as a row's is. */
+        reportedUsd: z.number().nonnegative().optional(),
+        /** All of it that has no cost comes with a plan the person has, and nothing in it was paid for: no price is missing. */
+        inPlan: z.literal(true).optional(),
+        /** By model, over all bots: how fast it usually answers them here. The medians of the last four weeks, whatever the period asked for, and how many answers they rest on. */
+        speed: z.object({
+          tokensPerSecond: z.number().positive().optional(),
+          /** From the request to the first word of its answer. */
+          firstWordMs: z.number().int().nonnegative().optional(),
+          answers: z.number().int().positive(),
+        }).optional(),
       })),
     }),
-    doc: "Totals over a period, grouped, for the island's Usage tab and the usage views.",
+    doc: "Totals over a period, grouped, for the usage views.",
   }),
 } as const;
 

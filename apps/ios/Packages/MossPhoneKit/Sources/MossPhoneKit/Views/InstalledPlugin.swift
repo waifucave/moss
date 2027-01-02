@@ -21,14 +21,18 @@ struct ConnectorAccess: View {
 struct InstalledPlugin: View {
     let client: EngineClient
     let initial: HostPlugin
+    var fromSettings = false
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scene
     @State private var plugin: PluginInfo?
     @State private var services: [ServiceSignIn] = []
     @State private var environments: [String] = []
+    @State private var files: [PickedFile] = []
     @State private var busy = false
     @State private var notice: String?
     @State private var failed = false
+    /// Its sign-ins or its files weren't read: what stands here may not be all.
+    @State private var unread = false
     var body: some View {
         List {
             if let notice { Text(notice).font(.subheadline) }
@@ -37,7 +41,7 @@ struct InstalledPlugin: View {
                     Toggle("Enabled", isOn: Binding(get: { plugin.enabled }, set: { change(.setPlugin(plugin.id, enabled: $0)) }))
                         .tint(Theme.switchTint)
                     if let words = plugin.description?.text { Text(Sealed.visible(words)) }
-                    LabeledContent("Version", value: Sealed.visible(plugin.version))
+                    LabeledContent("Version", value: Sealed.visible(plugin.version)).accessibilityIdentifier("plugin-version")
                     LabeledContent("Source", value: Sealed.visible(plugin.source))
                     if plugin.source == "index" || plugin.source == "npm" {
                         Toggle("Keep this version", isOn: Binding(get: { plugin.pinned }, set: { change(.pinPlugin(plugin.id, $0)) }))
@@ -51,8 +55,22 @@ struct InstalledPlugin: View {
                         }
                         Button("Use the plugin’s default") { change(.pluginScope(plugin.id, nil)) }
                     }
-                    NavigationLink("Settings and tools") {
-                        PluginSettingsLink(client: client, id: plugin.id)
+                    if let place = plugin.place {
+                        Picker("Runs on", selection: Binding(get: { place }, set: { change(.pluginPlace(plugin.id, $0)) })) {
+                            Text("The device in use").tag("attached")
+                            Text("The bot’s or session’s own device").tag("home")
+                        }.accessibilityIdentifier("plugin-place")
+                    }
+                    if !fromSettings {
+                        NavigationLink("Settings and tools") {
+                            PluginSettingsLink(client: client, id: plugin.id)
+                        }
+                    }
+                }
+                if unread {
+                    Section {
+                        Text("Couldn’t load from this environment").foregroundStyle(Theme.subtle)
+                        Button("Try again") { Task { await load() } }.frame(minHeight: 44).accessibilityIdentifier("plugin-read-again")
                     }
                 }
                 signIns(plugin)
@@ -61,6 +79,18 @@ struct InstalledPlugin: View {
                 if !permissions.isEmpty {
                     Section("Access") {
                         ForEach(permissions.indices, id: \.self) { i in Text(Sealed.visible(permissions[i])).textSelection(.enabled) }
+                    }
+                }
+                if !files.isEmpty {
+                    Section(phoneText("Files it may open")) {
+                        ForEach(files) { file in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: file.path).textSelection(.enabled)
+                                Text(file.writes ? phoneText("To read and change") : phoneText("To read")).font(.subheadline).foregroundStyle(Theme.subtle)
+                                Button(phoneText("Take back"), role: .destructive) { change(.takeBack(file, from: plugin.id)) }.frame(minHeight: 44)
+                                    .accessibilityLabel(phoneText("Take back {0}", file.path))
+                            }
+                        }
                     }
                 }
                 if initial.removable {
@@ -128,7 +158,7 @@ struct InstalledPlugin: View {
                 if let url = try await client.providerBrowser(plugin: initial.id, index: index) {
                     openURL(url) { opened in if !opened { notice = phoneText("Finish signing in on the linked environment.") } }
                 } else { notice = phoneText("Finish signing in on the linked environment.") }
-            } catch { notice = phoneText("Finish signing in on the linked environment.") }
+            } catch { notice = (error as? SettingsRefused).map { engineWords(Sealed.visible($0.words)) } ?? phoneText("The change wasn’t confirmed. Check the linked environment.") }
         }
     }
 
@@ -141,7 +171,8 @@ struct InstalledPlugin: View {
                 if case .card = try await client.host(request) { notice = phoneText("Check the approval card to continue.") }
                 else { notice = phoneText("Change applied.") }
                 await load()
-            } catch { notice = phoneText("The change wasn’t confirmed. Check the linked environment.") }
+            } catch let e as SettingsRefused { notice = engineWords(Sealed.visible(e.words)) }
+            catch { notice = phoneText("The change wasn’t confirmed. Check the linked environment.") }
         }
     }
 
@@ -150,8 +181,12 @@ struct InstalledPlugin: View {
             let item = try await client.host(HostRequest.pluginDetails(initial.id))
             try Task.checkCancellation()
             plugin = item
-            services = (try? await client.host(.serviceSignIns(initial.id))) ?? []
+            var missed = false
+            do { services = try await client.host(.serviceSignIns(initial.id)) } catch { missed = !(error is HostSettingsNotOffered) }
             environments = (try? await client.environmentStates())?.map(\.name) ?? []
+            do { files = try await client.host(.pickedFiles(initial.id)) } catch { missed = missed || !(error is HostSettingsNotOffered) }
+            try Task.checkCancellation()
+            unread = missed
             failed = false
         } catch { if !Task.isCancelled { failed = true; plugin = nil } }
     }

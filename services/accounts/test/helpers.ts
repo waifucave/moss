@@ -41,8 +41,8 @@ export interface Session {
 }
 
 /** A session at the fake Supabase project. */
-export async function signIn(account = uniqueAccount(), options: { anonymous?: boolean } = {}): Promise<Session> {
-  const { token } = (await fake("/__session", { id: account, anonymous: options.anonymous ?? false })) as { token: string };
+export async function signIn(account = uniqueAccount(), options: { anonymous?: boolean; session?: string } = {}): Promise<Session> {
+  const { token } = (await fake("/__session", { id: account, anonymous: options.anonymous ?? false, ...(options.session === undefined ? {} : { session: options.session }) })) as { token: string };
   return { account, token };
 }
 
@@ -92,15 +92,24 @@ export async function registration(
   return { device: record, t, sig };
 }
 
-export async function register(session: Session, device: TestDevice, options: Parameters<typeof registration>[2] & { via?: Via } = {}): Promise<Response> {
-  return call("POST", "/v1/devices", { session, body: await registration(session, device, options), ...(options.via ? { via: options.via } : {}) });
+const ownSessions = new Map<string, Session>();
+/** The sign-in `device` has of its own in `session`'s account: every device signs in for itself, and its sign-in ends with it (sessions.test.ts, `shared`). */
+async function sessionOfDevice(session: Session, device: TestDevice, shared = false): Promise<Session> {
+  if (shared) return session;
+  const key = `${session.token} ${device.id}`, own = ownSessions.get(key) ?? await signIn(session.account);
+  ownSessions.set(key, own);
+  return own;
 }
 
-export async function mintFor(session: Session, device: TestDevice, options: { aud?: string; t?: number; signer?: TestDevice; via?: Via; account?: string } = {}): Promise<Response> {
+export async function register(session: Session, device: TestDevice, options: Parameters<typeof registration>[2] & { via?: Via; shared?: boolean } = {}): Promise<Response> {
+  return call("POST", "/v1/devices", { session: await sessionOfDevice(session, device, options.shared), body: await registration(session, device, options), ...(options.via ? { via: options.via } : {}) });
+}
+
+export async function mintFor(session: Session, device: TestDevice, options: { aud?: string; t?: number; signer?: TestDevice; via?: Via; account?: string; shared?: boolean } = {}): Promise<Response> {
   const aud = options.aud ?? AUDIENCE;
   const t = options.t ?? Date.now();
   const sig = await (options.signer ?? device).sign(mintStatement(options.account ?? session.account, aud, device.id, t));
-  return call("POST", "/v1/tokens", { session, body: { aud, dev: device.id, t, sig }, ...(options.via ? { via: options.via } : {}) });
+  return call("POST", "/v1/tokens", { session: await sessionOfDevice(session, device, options.shared), body: { aud, dev: device.id, t, sig }, ...(options.via ? { via: options.via } : {}) });
 }
 
 /** A fetch for the shared JWKS check, answered by the Worker itself. */

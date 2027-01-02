@@ -43,6 +43,7 @@
 //                       (each of these four is called once in its turn, a deferred tool loaded through Glossary first)
 //   ACCEPTANCE-SEARCH → a `tool_use` of the tool whose name ends in `WebSearch` (the bundled web plugin's), which the
 //                       run's fake search backend answers (fake-exa.ts)
+//   ACCEPTANCE-WORDLESS → a turn that the model ends without a word (an empty text block)
 //   ACCEPTANCE-TAG-<id> → the text `ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-<id>` (a reply only this turn can have caused)
 //   the words of `answersTo` → the reply a row gave for them (a conversation that is photographed holds nothing but people's words)
 //   ACCEPTANCE-SLOW   → a turn that keeps running: the stream starts (`ACCEPTANCE-SLOW-PARTIAL`) and doesn't end for two
@@ -61,6 +62,7 @@
 // It is STRICT where the provider documents a rule (`requestRefusal`): a request the real API would refuse gets the
 // 400 it would give, so the run can't pass on a request the owner's first real turn would fail. Each rule names its
 // source; a rule with no source isn't checked.
+import { shellWord } from "./person";
 import { createHash } from "node:crypto";
 import { activeCatalog } from "../../packages/core/src/runtime-sdk/model-plugins/catalog-source";
 import { ownJob } from "./own-jobs";
@@ -158,10 +160,10 @@ function shellStep(said: string, messages: Message[], lastUser: Message | undefi
   if (said.includes("ACCEPTANCE-SHELL-INSIDE")) {
     return rounds === 0 ? use("Bash", { command: "printf ACCEPTANCE-SHELL-INSIDE > acceptance-shell-inside.txt && cat acceptance-shell-inside.txt", description: "write in the bot's own folder" }) : done;
   }
-  const outside = /ACCEPTANCE-SHELL-OUTSIDE (\S+)/.exec(said);
+  const outside = /ACCEPTANCE-SHELL-OUTSIDE ([^\n]*\S)/.exec(said);
   if (outside !== null) {
     const path = outside[1]!;
-    const write = { command: `printf ACCEPTANCE-SHELL-LANDED > '${path}' && cat '${path}'`, description: "write the user's file" };
+    const write = { command: `printf ACCEPTANCE-SHELL-LANDED > ${shellWord(path)} && cat ${shellWord(path)}`, description: "write the user's file" };
     const asks = record.tools.includes("RequestAccess");
     if (rounds === 0 || rounds === (asks ? 2 : 1)) return use("Bash", write);
     if (asks && rounds === 1) return use("RequestAccess", { folder: path.slice(0, path.lastIndexOf("/")), why: "to save the acceptance file there" });
@@ -250,7 +252,7 @@ export function requestRefusal(body: WireBody, betaHeader: string | null): strin
 export const withoutNotifications = (text: string): string => text
   .replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/g, "")
   .replace(/<task-notification[\s\S]*?(?:<\/task-notification>|$)/g, "");
-const DIRECTIVE = /ACCEPTANCE-(?:CALLS|CALL|NETPROBE|NETCMD|ROUTINE|SLOW|STREAM|HOLDTOOL|ECHO|STDIO|FETCH|SEARCH|WRITE|EDIT|BASH|READ|TAG|REPLY|AGENT|CHILD|SHELL|FAIL|SAY)\b/;
+const DIRECTIVE = /ACCEPTANCE-(?:CALLS|CALL|NETPROBE|NETCMD|ROUTINE|SLOW|STREAM|HOLDTOOL|ECHO|STDIO|FETCH|SEARCH|WRITE|EDIT|BASH|READ|TAG|REPLY|AGENT|CHILD|SHELL|FAIL|SAY|WORDLESS)\b/;
 
 /** The echo plugin's tool on an agent's bridge: `mcp__<the session's bridge, moss_ and 16 hex>__<its server's key>__Echo`. */
 export const BRIDGE_ECHO = /^mcp__moss_[0-9a-f]{16}__acceptance-echo-echo__Echo$/;
@@ -622,7 +624,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         }
       } else if (said.includes("ACCEPTANCE-AGENT-ECHO")) {
         const tool = record.tools.find((t) => t === "Agent");
-        const root = /ACCEPTANCE-AGENT-ECHO (\S+)/.exec(said)?.[1] ?? "";
+        const root = /ACCEPTANCE-AGENT-ECHO ([^\n]*\S)/.exec(said)?.[1] ?? "";
         if (tool === undefined) {
           content = [{ type: "text", text: "ACCEPTANCE-NO-AGENT-TOOL" }];
           stop = "end_turn";
@@ -636,7 +638,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         stop = "end_turn";
       } else if (said.includes("ACCEPTANCE-AGENT")) {
         const tool = record.tools.find((t) => t === "Agent");
-        const root = /ACCEPTANCE-AGENT (\S+)/.exec(said)?.[1] ?? "";
+        const root = /ACCEPTANCE-AGENT ([^\n]*\S)/.exec(said)?.[1] ?? "";
         if (tool === undefined) {
           content = [{ type: "text", text: "ACCEPTANCE-NO-AGENT-TOOL" }];
           stop = "end_turn";
@@ -707,13 +709,13 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
           stop = "tool_use";
           record.toolUse = tool;
         }
-      } else if (/ACCEPTANCE-READ (\S+)/.test(said)) {
+      } else if (/ACCEPTANCE-READ ([^\n]*\S)/.test(said)) {
         const tool = record.tools.find((t) => t === "Read");
         if (tool === undefined) {
           content = [{ type: "text", text: "ACCEPTANCE-NO-READ-TOOL" }];
           stop = "end_turn";
         } else {
-          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: tool, input: { file_path: /ACCEPTANCE-READ (\S+)/.exec(said)![1] } }];
+          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: tool, input: { file_path: /ACCEPTANCE-READ ([^\n]*\S)/.exec(said)![1] } }];
           stop = "tool_use";
           record.toolUse = tool;
         }
@@ -754,6 +756,9 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       } else if (record.lastUserText.slice(record.lastUserText.lastIndexOf("<routine-result")).includes("ACCEPTANCE-TAG-QUIET")) {
         // The routine's report held nothing for the person: the bot ends its turn with no message at all
         // (an empty text block, as a model that says nothing answers).
+        content = [{ type: "text", text: "" }];
+        stop = "end_turn";
+      } else if (record.job === undefined && said.includes("ACCEPTANCE-WORDLESS")) {
         content = [{ type: "text", text: "" }];
         stop = "end_turn";
       } else if (failTag !== undefined) {

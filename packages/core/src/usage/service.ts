@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isContractError } from "../contracts/common";
+import { pauseAfter, TIMEOUTS_BEFORE_PAUSE } from "../platform/background-pause";
 import { type AlarmProvider, type FiredUsageAlarm, type Subscription, type SyntheticRow, type UsageAlarm, type UsageDb, type UsageRecordInput, type UsageRow, type UsageSource } from "./db";
 import { planWindowKey, staleness, type PlanReading, type PlanStatusWindow } from "./plan";
 import type { UsagePricer } from "./pricing";
@@ -130,7 +131,7 @@ export interface MossTurnRow {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   costUsd?: number;
-  costBasis?: "list";
+  costBasis?: "list" | "reported";
 }
 
 export interface UsageTotals {
@@ -220,6 +221,13 @@ export function subscriptionCycle(s: Pick<Subscription, "cadence" | "renewalDay"
   return { nextRenewal: next, cycleStart: at(py, pm), monthlyCost: s.price };
 }
 
+/** Why a source has nothing new to show, said in its place: `not-opened`, macOS still has to ask the person about its program; `slow`, the program
+ *  ran out of time and is asked again at `nextAt`. */
+export interface SourceWait { source: string; why: "not-opened" | "slow"; nextAt?: number }
+
+/** A program macOS still has to ask about is looked at this often where somebody asks: only its mark is read, nothing is started. */
+export const NOT_OPENED_EVERY_MS = 5_000;
+
 interface PlanCache { at: number; reading?: PlanReading; failure?: string; everyMs?: number; notInstalled?: boolean }
 
 export class UsageService {
@@ -236,6 +244,11 @@ export class UsageService {
   /** Each source's last plan call (its throttle) and the call still running. */
   private readonly planCache = new Map<string, PlanCache>();
   private readonly planRuns = new Map<string, Promise<void>>();
+  /** How often in a row each source's program ran out of time: its plan calls, and its ingest. */
+  private readonly planTimeouts = new Map<string, number>();
+  private readonly ingestTimeouts = new Map<string, number>();
+  /** The sources whose ingest waits, and why. */
+  private readonly ingestWaits = new Map<string, { why: SourceWait["why"]; at: number; nextAt: number }>();
   /** Each plan's last good reading (`PLAN_READINGS_KEY`), loaded once. */
   private keptReadings: Map<string, PlanReading> | undefined;
   /** Each source's last stored state row (JSON), so an unchanged one is not written again. */
@@ -329,7 +342,7 @@ export class UsageService {
 
   // ── MOSS's own turns ─────────────────────────────────────────────────────────────────────────
 
-  /** A projected turn's per-model rows (`onTurnUsage`). A runtime-priced row keeps its price (`list`); an unpriced
+  /** A projected turn's per-model rows (`onTurnUsage`). A runtime-priced row keeps its price (`list`, or `reported` where the provider said it); an unpriced
    *  one (a subscription row) gets MOSS's list-price estimate at its API twin, or none. */
   recordMossTurn(sessionId: string, mode: string | undefined, sourceId: string, rows: readonly MossTurnRow[]): void {
     const at = this.now();
@@ -342,10 +355,10 @@ export class UsageService {
         ...(mode === undefined ? {} : { mode }), ...(provider === undefined ? {} : { provider }), model: r.model,
         input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite,
       };
-      if (r.costBasis === "list" && r.costUsd !== undefined) {
-        return { ...base, costUsd: r.costUsd, costBasis: "list" as const, cacheSavingsUsd: this.deps.pricer.savingsFor(provider, r.canonicalModel ?? r.model, usage.cacheRead) };
+      if (r.costBasis !== undefined && r.costUsd !== undefined) {
+        return { ...base, costUsd: r.costUsd, costBasis: r.costBasis, cacheSavingsUsd: this.deps.pricer.savingsFor(provider, r.canonicalModel ?? r.model, usage.cacheRead, new Date(at)) };
       }
-      const est = this.deps.pricer.price(provider, r.canonicalModel ?? r.model, usage);
+      const est = this.deps.pricer.price(provider, r.canonicalModel ?? r.model, usage, new Date(at));
       return est === undefined ? { ...base, costBasis: "unknown" as const } : { ...base, costUsd: est.costUsd, costBasis: "estimate" as const, cacheSavingsUsd: est.cacheSavingsUsd };
     });
     try { this.deps.db.insert(records); } catch (err) { this.deps.log?.warn?.("[usage] could not record a turn", { error: String(err) }); }
@@ -385,18 +398,31 @@ export class UsageService {
     return { running: this.ingestRun !== undefined, ...(this.lastIngestAt > 0 ? { lastAt: this.lastIngestAt } : {}) };
   }
 
-  private async ingestPass(): Promise<void> {
+  private async ingestPass(only?: ReadonlySet<string>): Promise<void> {
     let more = false;
     for (const entry of this.entries()) {
+      if (only !== undefined && !only.has(entry.id)) continue;
       if (!entry.provides.includes("usage") || !this.tracked(entry.id)) continue;
+      if ((this.ingestWaits.get(entry.id)?.nextAt ?? 0) > this.now()) continue;
       try {
         if (await this.ingestSource(entry)) more = this.moreAllowed(entry.id) || more;
         else this.morePasses.delete(entry.id);
       } catch (err) {
+        if (isContractError(err, "timeout")) this.ingestEnded(entry.id, "timeout");
         this.deps.log?.warn?.("[usage] ingest failed", { source: entry.id, ...failureFacts(err) });
       }
     }
-    this.ingestMore = more;
+    this.ingestMore = more || (only !== undefined && this.ingestMore);
+  }
+
+  /** How a source's ingest ended: a program that ran out of time several times in a row waits longer, one macOS still has to ask about until it was opened. */
+  private ingestEnded(id: string, failure: string | undefined): void {
+    const n = failure === "timeout" ? (this.ingestTimeouts.get(id) ?? 0) + 1 : 0;
+    this.ingestTimeouts.set(id, n);
+    const at = this.now(), pause = pauseAfter(n, DEFAULT_PLAN_EVERY_MS);
+    if (failure === "not-opened") this.ingestWaits.set(id, { why: "not-opened", at, nextAt: at + NOT_OPENED_EVERY_MS });
+    else if (pause !== undefined) this.ingestWaits.set(id, { why: "slow", at, nextAt: at + pause });
+    else this.ingestWaits.delete(id);
   }
 
   /** A source "more" is honoured for at most `MORE_PASSES_MAX` passes in a row; then it waits for the throttle like any other. */
@@ -433,6 +459,7 @@ export class UsageService {
     }, INGEST_CALL_TIMEOUT_MS);
     const a = cleanIngestReply(raw);
     for (const line of a.log) this.deps.log?.info?.(`[usage] ${id}: ${line}`);
+    this.ingestEnded(id, a.failure);
     if (a.notInstalled) this.missing.add(id); else this.missing.delete(id);
     const records = a.records.map((r) => priceRecord(this.deps.pricer, id, r));
     const estimates = a.estimates?.map((r) => priceRecord(this.deps.pricer, id, { ...r, synthetic: true }));
@@ -522,8 +549,9 @@ export class UsageService {
     const now = this.now();
     const cached = this.planCache.get(id);
     const own = minAgeMs ?? this.deps.planEveryMs ?? entry.planEveryMs ?? DEFAULT_PLAN_EVERY_MS;
-    // A source that asked for a pause (a program that outlived its own timeout) is not asked before it, whatever a beat's floor.
-    const every = cached?.everyMs !== undefined ? Math.max(own, cached.everyMs) : own;
+    // A source that asked for a pause, or whose program ran out of time again and again, is not asked before it, whatever a beat's floor. One whose
+    // program wasn't started is asked at once: nothing was, and the person may have opened it since.
+    const every = cached?.failure === "not-opened" ? Math.min(own, NOT_OPENED_EVERY_MS) : cached?.everyMs !== undefined ? Math.max(own, cached.everyMs) : own;
     const running = this.planRuns.get(id);
     if (running !== undefined) {
       await within(running, this.deps.planWaitMs ?? 2_000);
@@ -539,11 +567,60 @@ export class UsageService {
     return reading === undefined ? none("none") : this.judged(reading);
   }
 
+  /** Whether the program this source reads is signed in with a plan, by its latest reading: one with a window still good. Asks nothing. */
+  onPlan(id: string): boolean {
+    if (!this.tracked(id) || this.missing.has(id)) return false;
+    const reading = this.planCache.get(id)?.reading ?? this.kept(id);
+    return reading !== undefined && this.judged(reading).windows.some((w) => !w.stale);
+  }
+
   /** This computer woke, or its network changed (the links' watch says so): a source that asked for a pause is asked once
    *  before it ends, at the next plan read and never sooner than its own pace. */
   networkBack(): void {
     for (const [id, c] of this.planCache) if (c.everyMs !== undefined) { this.unpaused.add(id); delete c.everyMs; }
   }
+
+  /** The person opened the Usage page: a program left alone for its time-outs is asked now. */
+  opened(): void {
+    for (const id of this.planSources()) {
+      const c = this.planCache.get(id);
+      // (None yet: the source itself may still keep a pause from before a restart.)
+      if (c === undefined) this.unpaused.add(id);
+      else if (this.slow(c) && !this.planRuns.has(id)) { this.unpaused.add(id); delete c.everyMs; c.at = -Infinity; }
+    }
+    for (const [id, w] of [...this.ingestWaits]) if (w.why === "slow") this.ingestWaits.delete(id);
+  }
+
+  private slow(c: PlanCache): boolean {
+    return c.everyMs !== undefined && (c.failure === "timeout" || c.failure === "backoff");
+  }
+
+  /** The sources that wait, and for what: none that is off, not on this computer, or being asked right now. */
+  waits(): SourceWait[] {
+    const out: SourceWait[] = [];
+    for (const { id, provides, planEveryMs } of this.entries()) {
+      if (!this.tracked(id) || this.missing.has(id)) continue;
+      const c = provides.includes("plan") ? this.planCache.get(id) : undefined;
+      const w = this.ingestWaits.get(id);
+      if (c?.failure === "not-opened" || w?.why === "not-opened") out.push({ source: id, why: "not-opened" });
+      else if (c !== undefined && this.slow(c) && !this.planRuns.has(id)) out.push({ source: id, why: "slow", nextAt: c.at + Math.max(c.everyMs!, this.deps.planEveryMs ?? planEveryMs ?? DEFAULT_PLAN_EVERY_MS) });
+      else if (w !== undefined && w.nextAt > this.now()) out.push({ source: id, why: "slow", nextAt: w.nextAt });
+    }
+    return out;
+  }
+
+  /** A source that gives no plan is read by the catch-up alone, hours apart: where its program waited to be opened, or for a pause the person ended by
+   *  looking, it is read now, and no other source with it. */
+  readWaiting(looked = false): void {
+    if (this.ingestRun !== undefined) return;
+    const now = this.now();
+    const ids = new Set([...this.ingestWaits].filter(([, w]) => w.why === "not-opened" && w.nextAt <= now).map(([id]) => id));
+    if (looked) for (const [id, n] of this.ingestTimeouts) if (n >= TIMEOUTS_BEFORE_PAUSE) ids.add(id);
+    if (ids.size === 0) return;
+    this.ingestRun = this.ingestPass(ids).finally(() => { this.ingestRun = undefined; });
+    this.ingestRun.catch(() => undefined);
+  }
+
   /** The sources whose pause the network ended, until their next call. */
   private readonly unpaused = new Set<string>();
 
@@ -559,10 +636,11 @@ export class UsageService {
         ...(state !== undefined && "v" in state ? { state: state.v } : {}), ...(networkBack ? { networkBack } : {}),
       }, PLAN_CALL_TIMEOUT_MS);
       const a = cleanPlanReply(id, raw);
+      const pause = this.planPause(entry, a.failure, a.retryAfterMs);
       this.sayPlan(id, a.log.map((line) => [line] as const), a.failure !== undefined ? "failed" : a.reading !== undefined ? "read" : "none");
       cache = {
         at: this.now(), ...(a.reading === undefined ? {} : { reading: a.reading }), ...(a.failure === undefined ? {} : { failure: a.failure }),
-        ...(a.retryAfterMs === undefined ? {} : { everyMs: a.retryAfterMs }), ...(a.notInstalled ? { notInstalled: true } : {}),
+        ...(pause === undefined ? {} : { everyMs: pause }), ...(a.notInstalled ? { notInstalled: true } : {}),
       };
       if (a.notInstalled) this.missing.add(id); else this.missing.delete(id);
       if ("state" in a) { try { this.deps.db.setSourceState(stateKey, id, { v: a.state ?? null }, this.now()); } catch { /* the next call starts from what it has */ } }
@@ -571,9 +649,19 @@ export class UsageService {
       // Judged as it lands: a read that stopped waiting (`planWaitMs` — a background beat's) answered the cache before.
       this.judgeAlarms(a.reading === undefined ? undefined : this.judged(a.reading), entry);
     } catch (err) {
-      this.planCache.set(id, cache);
+      // (A call that never came back is a program that ran out of time, as far as anybody can tell.)
+      const late = isContractError(err, "timeout"), pause = this.planPause(entry, late ? "timeout" : undefined);
+      this.planCache.set(id, late ? { ...cache, at: this.now(), failure: "timeout", ...(pause === undefined ? {} : { everyMs: pause }) } : cache);
       this.sayPlan(id, [["plan call failed", failureFacts(err)]], "failed");
     }
+  }
+
+  /** How long a source is left alone after this call: what it asks for, or longer after several time-outs in a row. */
+  private planPause(entry: UsageSourceEntry, failure: string | undefined, asked?: number): number | undefined {
+    const n = failure === "timeout" ? (this.planTimeouts.get(entry.id) ?? 0) + 1 : 0;
+    this.planTimeouts.set(entry.id, n);
+    const own = pauseAfter(n, this.deps.planEveryMs ?? entry.planEveryMs ?? DEFAULT_PLAN_EVERY_MS);
+    return asked === undefined ? own : Math.max(asked, own ?? 0);
   }
 
   /** What a source's plan calls said last, and how many in a row gave no fresh reading. */
@@ -678,7 +766,7 @@ export class UsageService {
    */
   startBackground(): void {
     if (this.cancelSlowBeat !== undefined) return;
-    this.cancelSlowBeat = this.interval(() => { void this.checkPlans(this.planSources()); }, this.deps.backgroundEveryMs ?? USAGE_BACKGROUND_EVERY_MS);
+    this.cancelSlowBeat = this.interval(() => { void this.checkPlans(this.planSources()); this.readWaiting(); }, this.deps.backgroundEveryMs ?? USAGE_BACKGROUND_EVERY_MS);
     this.rescheduleBeats();
   }
 

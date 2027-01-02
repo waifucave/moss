@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_EVENT, BAGUETTE, NO_ANSWER, PLUTIL, SIPS, TYPE_MAX, XCRUN, type AgentEvent, type Device, type Done, type ToolState } from "../shared/protocol";
 import { Input, type Answer } from "./input";
+import { repeats, type KeyRepeat } from "./key-repeat";
 import { at, called, fieldShows, line, lines, named, notOne, readTree, sameKey, seenSize, toPanel, type Element, type Glass, type Point, type Reading } from "./screen";
 import type { SpawnOutside } from "./stream-source";
 
@@ -32,6 +33,7 @@ export interface SimulatorHost {
   boot(a: unknown, agent?: string): Promise<Done>;
   shutdown(a: unknown): Promise<Done>;
   screenshotFile(udid: string, file: string): Promise<Done>;
+  readonly keyRepeat: KeyRepeat;
 }
 export interface SimulatorApi {
   outside: { run(program: string, args?: readonly string[], opts?: { timeoutMs?: number }): Promise<{ code: number | null; stdout: string; stderr: string }> } & SpawnOutside;
@@ -45,6 +47,8 @@ export interface Pace {
   patience: number;
   /** When a screen that never stops moving is given up on, after a few readings at least: a busy Mac takes seconds for one. */
   limit: number;
+  /** How long an effect that is known to come (the focus, the text, a turn) is waited for where one reading takes so long that `limit` holds only a few. */
+  late: number;
   /** How long a screen without any element is taken for one on its way (a turn, an app that opens). */
   empty: number;
   poll: number;
@@ -56,12 +60,18 @@ export interface Pace {
   idle: number;
   /** An answer of baguette's that takes longer is given up on. The first reading of a new simulator was seen to take 36 s. */
   answer: number;
+  /** A helper that hasn't read its first line for this long is given up on. Right after a simulator started, on a busy Mac, it was seen to take 71 s. */
+  begin: number;
   /** One step of a finger's way. */
   step: number;
 }
-export const PACE: Pace = { quiet: 600, patience: 1500, limit: 8000, empty: 3000, poll: 150, find: 3000, free: 10 * 60_000, idle: 5 * 60_000, answer: 90_000, step: 16 };
+export const PACE: Pace = { quiet: 600, patience: 1500, limit: 8000, late: 30_000, empty: 3000, poll: 150, find: 3000, free: 10 * 60_000, idle: 5 * 60_000, answer: 90_000, begin: 5 * 60_000, step: 16 };
 
 const SHORT_MS = 30_000;
+/** As many readings as `limit` leaves room for on a Mac that isn't busy: there, a known effect gets no more time than `limit`. */
+const READINGS = 12;
+/** And as `patience` leaves room for, before it is said that nothing changed. */
+const LOOKS = 6;
 // In the hosted traces the incoming page normally appeared around 100 ms. On
 // two missed swipes it appeared at 776 and 780 ms. The latter still had contact
 // but only 45 of 330 points left to travel. Reserve most of the distance for
@@ -110,12 +120,21 @@ interface Lane { input: Input; device: Device; used: number; busy: number; shado
 /** `after`: the screen at rest, when the action itself had to wait for it. */
 interface Act { say: string; before?: Reading | undefined; after?: { reading: Reading; changed: boolean; still: boolean } }
 
+// On launch the iPad can give the whole form as groups, including a value with an id
+// but no label. Within the usual observation budget let the control roles arrive.
+function missingRoles(r: Reading): boolean {
+  return r.elements.some(e => e.kind === "group" && e.id && !e.name && e.value !== undefined) &&
+    r.elements.some(e => e.kind === "group" && e.name) &&
+    !r.elements.some(e => e.kind === "field" || e.kind === "password field" || e.kind === "text");
+}
+
 /** Follow the original control across a redraw. Never use another field's value to confirm a write. */
 function controlIn(r: Reading, original: Element, app: string): Element | undefined {
   // AX can omit the application label while presenting the keyboard. In a partial
   // tree require the same control identifier. Two different named apps never match.
   if (app !== r.app && ((app !== "" && r.app !== "") || !original.id)) return undefined;
-  const matches = r.elements.filter(e => e.kind === original.kind &&
+  const matches = r.elements.filter(e => (e.kind === original.kind ||
+    (original.kind === "group" && original.id && (e.kind === "field" || e.kind === "password field"))) &&
     (original.id !== undefined ? e.id === original.id : e.name === original.name));
   if (matches.length === 1) return matches[0];
   const sameSpot = matches.filter(e => e.at.x === original.at.x && e.at.y === original.at.y);
@@ -128,6 +147,8 @@ export class Simulators {
   readonly #lanes = new Map<string, Lane>();
   readonly #queues = new Map<string, Promise<unknown>>();
   readonly #turned = new Map<string, string>();
+  /** How late each simulator last showed what was done to it. */
+  readonly #lag = new Map<string, number>();
   #sweep?: ReturnType<typeof setInterval>;
   readonly #pace: Pace;
   constructor(private readonly api: SimulatorApi, private readonly host: SimulatorHost, pace: Partial<Pace> = {}) { this.#pace = { ...PACE, ...pace }; }
@@ -204,15 +225,30 @@ export class Simulators {
       this.#lanes.delete(d.udid);
       refuse(`The simulator's helper didn't start: ${oneLine(input.problem ?? "no reason given")}.`);
     }
-    lane.shadowed = await this.#shadowed(d.udid);
+    const [reads, shadowed] = await Promise.all([this.#reads(input), this.#shadowed(d.udid)]);
+    lane.shadowed = shadowed;
     lane.busy--;
+    if (!reads) {
+      const live = input.live;
+      if (this.#lanes.get(d.udid) === lane) await this.#drop(d.udid);
+      refuse(live ? `The simulator's helper didn't get ready within ${seconds(this.#pace.begin)}; this Mac may be busy. Nothing was done.` : "The simulator's helper ended while it started. Nothing was done.");
+    }
     if (this.#sweep === undefined) {
       this.#sweep = setInterval(() => {
-        for (const [udid, l] of this.#lanes) if (l.busy === 0 && Date.now() - l.used >= this.#pace.idle) void this.#drop(udid);
+        for (const [udid, l] of this.#lanes) if (l.busy === 0 && Date.now() - l.used >= this.#pace.idle) void this.#leave(udid);
       }, Math.min(30_000, this.#pace.idle));
       this.#sweep.unref?.();
     }
     return lane;
+  }
+
+  /** Whether the helper has come so far that it reads. Its start is not a question's time: a first question that waited for both was given up on, and the
+   *  next call began with a new helper from nothing. A line of no known kind is answered at once and does nothing to the simulator. */
+  async #reads(input: Input): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([input.ask({ type: "ready" })?.then(() => input.live) ?? false, new Promise<boolean>((r) => { timer = setTimeout(() => r(false), this.#pace.begin); })]);
+    } finally { clearTimeout(timer); }
   }
 
   /** A process no simulator has. */
@@ -224,7 +260,7 @@ export class Simulators {
   /** Ends the process that is longest unused; when agents are busy on every one, waits a moment. */
   async #makeRoom(until: number): Promise<void> {
     const idle = [...this.#lanes].filter(([, l]) => l.busy === 0).sort(([, x], [, y]) => x.used - y.used)[0];
-    if (idle !== undefined) await this.#drop(idle[0]);
+    if (idle !== undefined) await this.#leave(idle[0]);
     else if (Date.now() >= until) refuse(`Agents are using ${AGENT_SPAWNS.length} other simulators, the most at one time. Try again in a moment.`);
     else await sleep(this.#pace.poll);
   }
@@ -235,6 +271,20 @@ export class Simulators {
     this.#lanes.delete(udid);
     if (this.#lanes.size === 0) { clearInterval(this.#sweep); this.#sweep = undefined; }
     await lane.input.stop();
+  }
+
+  /** The agents are done with it. A process that is given up on isn't: a key of it may still be down. */
+  async #leave(udid: string): Promise<void> {
+    await this.#drop(udid);
+    await this.host.keyRepeat.back(udid);
+  }
+
+  /** What presses keys: one press is one press, however late the simulator sees its release. */
+  async #single(d: Device, keys: () => Promise<Act>): Promise<Act> {
+    try {
+      await this.host.keyRepeat.off(d.udid).catch((err: unknown) => refuse(`${nameOf(d)} didn't take the setting that keeps a key from repeating: ${oneLine(err instanceof Error ? err.message : String(err))}. No key was pressed. Try again in a moment.`));
+      return await keys();
+    } finally { this.host.keyRepeat.rest(d.udid); }
   }
 
   async #ask(d: Device, data: object, extraMs = 0): Promise<Answer> {
@@ -296,9 +346,14 @@ export class Simulators {
 
   /** Equal readings may both be the old screen. When an action has a known effect, look for that
    *  effect within the same observation budget. Only descriptions are requested, never another input. */
-  async #rest(d: Device, before?: Reading, ready?: (r: Reading) => boolean): Promise<{ reading: Reading; changed: boolean; still: boolean }> {
+  async #rest(d: Device, before?: Reading, ready?: (r: Reading) => boolean, opening = false): Promise<{ reading: Reading; changed: boolean; still: boolean }> {
     const from = Date.now();
     const was = before === undefined ? undefined : sameKey(before);
+    // One that was late a moment ago is given more time now: a text was seen to arrive 15 s after its keys, in a field that had taken 6 s for its focus.
+    const lag = this.#lag.get(d.udid) ?? 0;
+    const limit = Math.max(this.#pace.limit, Math.min(this.#pace.late, 3 * lag));
+    const patience = Math.max(this.#pace.patience, Math.min(this.#pace.limit, 2 * lag));
+    let came = before === undefined;
     let last: { reading: Reading; key: string; since: number } | undefined;
     for (let n = 1; ; n++) {
       const reading = await this.#look(d);
@@ -308,10 +363,13 @@ export class Simulators {
         const key = sameKey(reading);
         if (last?.key !== key) last = { reading, key, since: now };
         const changed = key !== was;
-        const observed = ready ? ready(reading) : changed || now - from >= this.#pace.patience;
-        if (observed && now - last.since >= this.#pace.quiet) return { reading, changed, still: true };
+        const shown = ready ? ready(reading) : changed;
+        if (shown && !came) { came = true; this.#lag.set(d.udid, now - from); }
+        const observed = shown || (ready === undefined && now - from >= patience && n >= LOOKS);
+        if (observed && now - last.since >= this.#pace.quiet && !(opening && missingRoles(reading))) return { reading, changed, still: true };
       }
-      if (now - from >= this.#pace.limit && n >= 4) {
+      // A turn was seen on a stalled Mac 11 s after its order, and eight seconds hold three readings there: what is known to come is given as many looks as elsewhere.
+      if (now - from >= limit && n >= (ready === undefined || now - from >= this.#pace.late ? 4 : READINGS)) {
         const final = reading ?? await this.#read(d);
         return { reading: final, changed: sameKey(final) !== was, still: last !== undefined && now - last.since >= this.#pace.quiet };
       }
@@ -427,7 +485,7 @@ export class Simulators {
     const how = a.hold !== undefined ? `Held for ${a.hold} s:` : (a.times ?? 1) > 1 ? `Tapped ${a.times} times:` : "Tapped";
     const say = `${how} ${element === undefined ? "" : `${called(element)} at `}${point.x},${point.y}`;
     if (element && (a.then !== undefined || a.do === "type")) {
-      if ((element.kind === "field" || element.kind === "password field") && !element.states.includes("focused")) {
+      if ((element.kind === "field" || element.kind === "password field" || (a.do === "type" && element.kind === "group" && element.id)) && !element.states.includes("focused")) {
         const focused = (r: Reading) => controlIn(r, element, reading.app)?.states.includes("focused") === true;
         const after = await this.#rest(d, reading, focused);
         if (!focused(after.reading) && a.do === "type") refuse("The field didn't take focus. No text was sent.");
@@ -608,12 +666,15 @@ export class Simulators {
       case "tap": return this.#tap(d, a);
       case "swipe": return this.#swipe(d, a);
       case "path": return this.#path(d, a);
-      case "type": return this.#type(d, a);
+      // Emptying a field needs it not: all is chosen, and deleting again deletes nothing.
+      case "type": return repeats(value) || value.length > TYPE_MAX ? this.#single(d, () => this.#type(d, a)) : this.#type(d, a);
       case "key": {
         const key = keyOf(value) ?? refuse('do: "key" takes a key in value: "Enter", "Backspace", "Tab", "Escape", "Space", "Up", "Down", "Left", "Right", or a letter or digit with cmd, shift, alt or ctrl, such as "cmd+a".');
         const seen = await looked();
-        for (let i = 0; i < (a.times ?? 1); i++) await this.#send(d, { type: "key", code: key.code, ...(key.modifiers.length > 0 ? { modifiers: key.modifiers } : {}) });
-        return { say: `Pressed ${value}${(a.times ?? 1) > 1 ? ` ${a.times} times` : ""}`, ...seen };
+        return this.#single(d, async () => {
+          for (let i = 0; i < (a.times ?? 1); i++) await this.#send(d, { type: "key", code: key.code, ...(key.modifiers.length > 0 ? { modifiers: key.modifiers } : {}) });
+          return { say: `Pressed ${value}${(a.times ?? 1) > 1 ? ` ${a.times} times` : ""}`, ...seen };
+        });
       }
       case "button": {
         const button = BUTTONS[value.toLowerCase()] ?? refuse(`do: "button" takes one of these in value: ${Object.keys(BUTTONS).join(", ")}.`);
@@ -630,7 +691,8 @@ export class Simulators {
         const to = TURN_VALUES[value.toLowerCase()] ?? refuse(`do: "rotate" takes one of these in value: ${Object.keys(TURN_VALUES).join(", ")}.`);
         const seen = await this.#look(d);
         await this.#run(BAGUETTE, ["orientation", "--udid", d.udid, to]);
-        const after = await this.#rest(d, seen);
+        // The helper's program ends once the order is sent. Two equal readings are the screen before the turn on a Mac that is slow: look for the turn itself.
+        const after = await this.#rest(d, seen, (r) => r.glass.turn === to);
         const stayed = after.reading.glass.turn !== to;
         return { say: `Turned ${nameOf(d)} to ${value.toLowerCase()}${stayed ? `; the app shows itself ${after.reading.glass.turn}` : ""}`, before: seen, after };
       }
@@ -644,7 +706,9 @@ export class Simulators {
         if (!/^[a-z][a-z0-9+.-]*:\S+$/i.test(value) || value.length > 4096) refuse('do: "link" takes a whole link in value, such as https://example.com or myapp://page.');
         const seen = await looked();
         await this.#run(XCRUN, ["simctl", "openurl", d.udid, value]);
-        return { say: "Opened the link (iOS may ask first whether to open the app)", ...seen };
+        // An app or the system's question comes: until then what is seen is the screen before it.
+        const after = seen.before && await this.#rest(d, seen.before, (r) => sameKey(r) !== sameKey(seen.before!));
+        return { say: "Opened the link (iOS may ask first whether to open the app)", ...seen, ...(after === undefined ? {} : { after }) };
       }
       case "open": {
         const seen = await looked();
@@ -741,7 +805,7 @@ export class Simulators {
         const act = await this.#act(d, a);
         const hub = this.#lanes.get(d.udid)?.shadowed === true ? "\nApple's Device Hub is open and may keep touches and keys from arriving. Stopping and starting this simulator here repairs that; it closes its apps." : "";
         if (a.then === undefined) return text(`${act.say}.${hub}`);
-        const { reading, changed, still } = act.after ?? await this.#rest(d, act.before);
+        const { reading, changed, still } = act.after ?? await this.#rest(d, act.before, undefined, a.do === "open");
         const note = `${act.say}.${act.before !== undefined && !changed ? " Nothing on the screen changed." : ""}${still ? "" : " The screen kept on changing; this is how it was last."}${hub}`;
         if (a.then === "picture") return [...text(note), ...await this.#picture(d, false)];
         return text(`${note}\n\n${this.#screen(d, reading, a)}`);
@@ -755,6 +819,7 @@ export class Simulators {
   gone(udid: string): void {
     this.#users.delete(udid);
     this.#turned.delete(udid);
+    this.#lag.delete(udid);
     void this.#drop(udid);
   }
 
@@ -763,7 +828,7 @@ export class Simulators {
     for (const [udid, u] of [...this.#users]) {
       if (u.session !== session) continue;
       this.#users.delete(udid);
-      await this.#drop(udid);
+      await this.#leave(udid);
     }
   }
 

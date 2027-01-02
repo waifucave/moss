@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 
 import { b64u, fromB64u } from "../../shared/encoding";
 import { mintRoomTicket } from "../src/auth";
+import relay from "../src/index";
 
 const ORIGIN = "https://relay.test";
 let address = 0;
@@ -81,6 +82,19 @@ describe("access", () => {
     expect((expired as Response).status).toBe(401);
     const badRoom = await join(url, "short", "a");
     expect((badRoom as Response).status).toBe(400);
+  });
+});
+
+describe("the relay's own address", () => {
+  test("typed with a slash at its end, a ticket's URL still opens a room", async () => {
+    const typed = { ...env, RELAY_ORIGIN: "https://relay.test/" };
+    const from = { "cf-connecting-ip": "203.0.113.7" };
+    const ticket = await relay.fetch(new Request("https://relay.test/v1/tickets", { method: "POST", headers: { authorization: `Bearer ${env.RELAY_KEY}`, ...from } }), typed);
+    expect(ticket.status).toBe(200);
+    const { url } = (await ticket.json()) as { url: string };
+    expect(new URL(url.replace(/^ws/, "http")).pathname).toBe("/v1/rooms");
+    const socket = await relay.fetch(new Request(`${url.replace(/^ws/, "http")}&room=${"r".repeat(22)}&peer=laptop`, { headers: { upgrade: "websocket", ...from } }), typed);
+    expect(socket.status).toBe(101);
   });
 });
 

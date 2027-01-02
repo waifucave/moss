@@ -19,7 +19,7 @@ targets:
   MOSS:
     type: application
     platform: iOS
-    sources: [Apps/MOSS, Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/Words]
+    sources: [Apps/MOSS, Apps/PrivacyInfo.xcprivacy, Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/Words]
     configFiles:
       Debug: MOSSBuild.xcconfig
       Release: MOSSBuild.xcconfig
@@ -31,6 +31,9 @@ targets:
         CFBundleDisplayName: MOSS
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # The link's encryption is the phone core's own (TLS 1.3, Ed25519, X25519, AES-GCM), standard and not the system's. Once Apple has looked at the
+        # papers for it, its code goes here as ITSEncryptionExportComplianceCode and no build is asked again (docs/release-by-hand.md).
+        ITSAppUsesNonExemptEncryption: true
         MossCommit: "$(MOSS_COMMIT)"
         MossBuiltAt: "$(MOSS_BUILT_AT)"
         MossPairingGroup: $(AppIdentifierPrefix)com.waifucave.moss.pairing
@@ -46,6 +49,8 @@ targets:
             LSItemContentTypes: [public.data]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # App Store Connect takes an iPad app only with all four; which ways it turns stays PhoneOrientation's.
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSLocalNetworkUsageDescription: MOSS finds your own environments on your local network.
         NSCameraUsageDescription: MOSS uses the camera to read the pairing code shown on your environment, and to take a picture you choose to send. Nothing is recorded otherwise.
         UIBackgroundModes: [audio]
@@ -63,7 +68,7 @@ targets:
   MOSSCode:
     type: application
     platform: iOS
-    sources: [Apps/MOSSCode, Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/Words]
+    sources: [Apps/MOSSCode, Apps/PrivacyInfo.xcprivacy, Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/Words]
     configFiles:
       Debug: MOSSBuild.xcconfig
       Release: MOSSBuild.xcconfig
@@ -74,9 +79,14 @@ targets:
       properties:
         CFBundleDisplayName: MOSS Code
         CFBundleURLTypes: [{CFBundleURLName: com.waifucave.moss.code.open, CFBundleURLSchemes: [mosscode]}]
+        # On an iPad a session can have a window of its own.
+        UIApplicationSceneManifest: {UIApplicationSupportsMultipleScenes: true}
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # The link's encryption is the phone core's own (TLS 1.3, Ed25519, X25519, AES-GCM), standard and not the system's. Once Apple has looked at the
+        # papers for it, its code goes here as ITSEncryptionExportComplianceCode and no build is asked again (docs/release-by-hand.md).
+        ITSAppUsesNonExemptEncryption: true
         MossCommit: "$(MOSS_COMMIT)"
         MossBuiltAt: "$(MOSS_BUILT_AT)"
         MossPairingGroup: $(AppIdentifierPrefix)com.waifucave.moss.pairing

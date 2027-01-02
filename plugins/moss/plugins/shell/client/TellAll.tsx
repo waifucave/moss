@@ -2,7 +2,7 @@
 // didn't get it for sure, and names it with its environment.
 import type { ProjectMissed, ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
 import { Answer, Answers } from "@waifucave/moss-plugin-sdk/answers";
-import { useCore } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, errorWords, useCore } from "@waifucave/moss-plugin-sdk/ui";
 import { OverGround, WindowOver } from "@waifucave/moss-plugin-sdk/window-over";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -32,18 +32,20 @@ export function TellAll({ project, name, from, aside, onClose, said }: { project
     setError("");
     void (core.call("projects.tell", { id: project, text: words, clientMessageId: id.current.id }) as Promise<Answer>).then((r) => {
       setBusy(false);
-      if (r === undefined || "refused" in r) return setError(r?.refused.why ?? S.projectNotDone);
+      if (r === undefined || "refused" in r) return setError(r === undefined ? S.projectNotDone : saidWords(r.refused.why));
       if (r.told > 0 || r.missed.length > 0) unsent.delete(project);
       if (r.told > 0 && r.missed.length === 0) return onClose();
       if (r.told === 0 && r.missed.length === 0) return setError(S.noSessionsToTell);
       setTold(r);
-    }, (e: unknown) => { setBusy(false); setError(e instanceof Error ? e.message : S.projectNotDone); });
+    }, (e: unknown) => { setBusy(false); setError(e instanceof Error ? errorWords(e) : S.projectNotDone); });
   };
   const close = () => { if (busy) return; unsent.delete(project); onClose(); };
+  // Words written and not sent: the window stays for them through Escape and a press beside it. Its cross and Cancel still close it.
+  const leave = () => { if (told !== undefined || text.trim() === "") close(); };
   if (aside) return null;
   return createPortal(
-    <OverGround before={from} onAside={close}>
-      <WindowOver title={S.tellAll} closeLabel={S.closeWindow} onClose={close} className="cl-tell"
+    <OverGround before={from} onAside={leave}>
+      <WindowOver title={S.tellAll} closeLabel={S.closeWindow} onClose={close} onEscape={leave} className="cl-tell"
         foot={<Answers>{told === undefined
           ? <><Answer disabled={busy} onPress={close}>{S.cancel}</Answer><Answer main keyed disabled={busy || text.trim() === ""} onPress={send}>{S.send}</Answer></>
           : <Answer main onPress={onClose}>{S.done}</Answer>}</Answers>}>

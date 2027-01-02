@@ -1,4 +1,5 @@
-import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { knownWords } from "./known-words";
+import { saidWords, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // The plugin index browser on the runtime: the `main` entry keyed `plugins`. It reads the indexes the user added
 // (`plugin.index.list`) and searches them (`plugin.index.search`) through the core, and installs from one
@@ -122,7 +123,7 @@ export function toInstalled(plugins: readonly PluginSummary[], lang = windowLang
   const named = new Map(plugins.map((p) => [p.id, plain(p.name, lang) || p.id]));
   return plugins.filter((p) => p.parent === undefined).map((p) => {
     const url = icons[p.id] !== undefined ? iconUrl(p.id, icons[p.id]!) : undefined;
-    const description = plain(p.description as never, lang);
+    const description = p.source === "bundled" ? knownWords(plain(p.description as never, lang)) : plain(p.description as never, lang);
     return {
     id: p.id,
     name: named.get(p.id)!,
@@ -177,9 +178,10 @@ export interface SettingRow {
 }
 
 /** A setting as the detail shows it: a key only as saved or not; a plain one's value in words, and its control when
- *  the page can change it (not a bot's: one value per bot, set in that bot's settings). */
-export function toDetailSetting(s: SettingRow, lang = windowLanguage()): DetailSetting {
-  const title = plain(s.title as never, lang) || s.key;
+ *  the page can change it (not a bot's: one value per bot, set in that bot's settings). `ours`: a bundled plugin's, whose English is known. */
+export function toDetailSetting(s: SettingRow, lang = windowLanguage(), ours = false): DetailSetting {
+  const word = (t: string): string => (ours ? knownWords(t) : t);
+  const title = word(plain(s.title as never, lang) || s.key);
   if (s.type === "secret") return { key: s.key, title, secret: true, set: s.set === true };
   const value = s.value === undefined || s.value === null ? "" : typeof s.value === "string" ? s.value : JSON.stringify(s.value);
   const control: SettingControl | undefined = s.scope === "bot" ? undefined
@@ -189,7 +191,7 @@ export function toDetailSetting(s: SettingRow, lang = windowLanguage()): DetailS
     : s.type === "boolean" ? { kind: "switch", value: s.value === true }
     : s.type === "enum" ? {
       kind: "select", value: typeof s.value === "string" ? s.value : "",
-      options: (s.options ?? []).map((o) => (typeof o === "string" ? { value: o, title: o } : { value: o.value, title: plain(o.title as never, lang) || o.value })),
+      options: (s.options ?? []).map((o) => (typeof o === "string" ? { value: o, title: word(o) } : { value: o.value, title: word(plain(o.title as never, lang) || o.value) })),
     }
     : undefined;
   // An enum's value in words is its choice's title.
@@ -246,7 +248,8 @@ export function toDetail(
   for (const h of d.networkHosts) oks.push(windowText("moss.ok.plugin-index.reaches", { host: h }));
   if (d.provenance.wrapped?.network === "any") oks.push(windowText("moss.ok.plugin-index.anyHost"));
   for (const r of d.provenance.wrapped?.reads ?? []) oks.push(windowText("moss.ok.plugin-index.reads", { path: r }));
-  const description = base!.description ?? (plain(m.description as never, lang) || undefined);
+  const said = plain(m.description as never, lang);
+  const description = base!.description ?? ((base!.bundled === true ? knownWords(said) : said) || undefined);
   return {
     ...base!,
     ...(description ? { description } : {}),
@@ -257,8 +260,8 @@ export function toDetail(
     ...(more.parts !== undefined && more.parts.length > 0 ? { parts: more.parts } : {}),
     tools: [...servers.flatMap(([, s]) => Object.keys(s.tools ?? {})), ...(more.childTools ?? [])],
     servers: servers.filter(([, s]) => Object.keys(s.tools ?? {}).length === 0).map(([name]) => name),
-    ...(m.guide === undefined ? {} : { guide: guideSteps(m.guide, (t) => plain(t as never, lang) ?? "") }),
-    settings: (more.settings ?? []).filter((s) => s.hidden !== true).map((s) => toDetailSetting(s, lang)),
+    ...(m.guide === undefined ? {} : { guide: guideSteps(m.guide, (t) => knownWords(plain(t as never, lang))) }),
+    settings: (more.settings ?? []).filter((s) => s.hidden !== true).map((s) => toDetailSetting(s, lang, base!.bundled === true)),
     signIns: (more.auth ?? []).filter((a) => a.method !== "core").map((a) => ({
       index: a.index,
       ...(a.name !== undefined ? { name: a.name } : {}),
@@ -270,6 +273,7 @@ export function toDetail(
     ...(more.local !== undefined ? { local: more.local } : {}),
     log: more.log ?? [],
     pinned: d.pinned,
+    ...(d.place === undefined ? {} : { place: d.place }),
     updates: d.provenance.index !== undefined || d.provenance.npm !== undefined,
     agents,
     notifies: d.capabilities.includes("notify") && d.id.split("/")[0] !== MOSS_TREE,
@@ -296,7 +300,7 @@ function mutedIn(mutes: { muted: string[] } | undefined, id: string): boolean {
 }
 
 /** A call's failure in the page's words. */
-const why = (err: unknown) => (err instanceof Error ? err.message.replace(/^[a-z_]+: /, "") : String(err));
+const why = (err: unknown) => saidWords(err instanceof Error ? err.message.replace(/^[a-z_]+: /, "") : String(err));
 
 /** How long an extra of the detail (its log, its mutes, its grants) may take before the detail shows without it. */
 const EXTRA_MS = 6_000;
@@ -327,6 +331,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   const [updates, setUpdates] = useState<UpdateRow[]>([]);
   const [checking, setChecking] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<DetailStatus | undefined>(undefined);
+  const [indexError, setIndexError] = useState<DetailStatus>();
   const [indexRows, setIndexRows] = useState<IndexRow[]>([]);
   const [indexStatus, setIndexStatus] = useState<DetailStatus | undefined>(undefined);
   // A folder the user chose (a token and a name, never the path) is kept like the tab: the window's document loads again when
@@ -562,7 +567,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
 
   const failedAt = (id: string) => (connectFailed[id] !== undefined ? { failed: connectFailed[id]! } : {});
   // The person's own apps on a Mac: calendar, mail and messages stand first, the rest after the makers' services.
-  const own = parts.map((p): PopularPlugin => ({ id: p.id, name: p.name, about: p.about, site: p.setUp === true ? S.popularSetUp : S.popularPart, limit: p.asks, plugin: p.plugin, ...pictureOf(p.picture), ...(connecting[p.id] !== undefined ? { step: "asking" } : p.on ? { step: "added" } : p.setUp === true ? { step: "set-up" } : {}), ...failedAt(p.id) }));
+  const own = parts.map((p): PopularPlugin => ({ id: p.id, name: p.name, about: knownWords(p.about), site: p.setUp === true ? S.popularSetUp : S.popularPart, limit: knownWords(p.asks), plugin: p.plugin, ...pictureOf(p.picture), ...(connecting[p.id] !== undefined ? { step: "asking" } : p.on ? { step: "added" } : p.setUp === true ? { step: "set-up" } : {}), ...failedAt(p.id) }));
   const services = known.map((c): PopularPlugin => {
     const plugin = c.plugin;
     const row = plugin === undefined ? undefined : installed?.find((p) => p.id === plugin);
@@ -571,8 +576,8 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     const step = connecting[c.id] !== undefined ? "asking" : plugin === undefined ? undefined : at === "found" ? "ok"
       : sign === undefined || sign === "signed-in" || at !== "running" ? "added" : sign === "refreshing" ? "signing-in" : "sign-in";
     return {
-      id: c.id, name: c.name, about: c.about, site: `${S.popularKind}\u2002·\u2002${new URL(c.address).host}`,
-      ...(c.limit !== undefined ? { limit: c.limit } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(typeof row?.icon === "object" ? { icon: row.icon.url } : pictureOf(c.picture)), ...(step !== undefined ? { step } : {}),
+      id: c.id, name: c.name, about: knownWords(c.about), site: `${S.popularKind}\u2002·\u2002${new URL(c.address).host}`,
+      ...(c.limit !== undefined ? { limit: knownWords(c.limit) } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(typeof row?.icon === "object" ? { icon: row.icon.url } : pictureOf(c.picture)), ...(step !== undefined ? { step } : {}),
       ...failedAt(c.id),
     };
   });
@@ -640,6 +645,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   };
   const pin = (id: string, pinned: boolean) => {
     if (!core) return;
+    setUpdateStatus(undefined);
     core.call("plugin.pin", { id, pinned }).then(() => setRevision((n) => n + 1), (err: unknown) => setUpdateStatus({ tone: "danger", text: S.failed(why(err)) }));
   };
 
@@ -647,10 +653,11 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   useEffect(() => {
     if (!core || tab !== "indexes") return;
     let live = true;
+    setIndexError(undefined);
     core.call("plugin.index.list", {}).then((r) => live && setIndexRows(r.indexes.map((i) => ({
       url: i.url,
       ...(i.name ? { name: i.name } : {}), ...(i.lastCheckedAt ? { lastCheckedAt: i.lastCheckedAt } : {}), ...(i.error ? { error: i.error } : {}),
-    }))), () => undefined);
+    }))), (e: unknown) => { if (live) setIndexError({ tone: "danger", text: S.failed(why(e)) }); });
     return () => {
       live = false;
     };
@@ -817,6 +824,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
           onSignIn={(index) => act(() => signIn(id, index))}
           onSignOut={(index) => act(() => core.call("plugin.auth.signOut", { id, index }), S.signOutAsked)}
           onPin={(pinned) => act(() => core.call("plugin.pin", { id, pinned }))}
+          onPlace={(place) => act(() => core.call("plugin.setPlace", { id, place }))}
           onMute={(muted) => act(() => core.call("notify.setMuted", { pluginId: id, muted }))}
           onSetting={(key, value, asks) => act(() => core.call("plugin.settings.set", { id, key, value }), asks ? S.settingAsked : undefined)}
           {...(adultConfirmed !== undefined ? { adultConfirmed } : {})}
@@ -845,9 +853,9 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
               {...(status ? { status } : {})}
             />
           ) : tab === "updates" ? (
-            <Updates updates={updates} checking={checking} onCheck={check} onApply={apply} onPin={pin} {...(updateStatus ? { status: updateStatus } : {})} />
+            <Updates updates={updates} checking={checking} onCheck={() => { setUpdateStatus(undefined); check(); }} onApply={apply} onPin={pin} {...(updateStatus ? { status: updateStatus } : {})} />
           ) : tab === "indexes" ? (
-            <Indexes indexes={indexRows} health={health} onAdd={(url) => indexChange(() => core!.call("plugin.index.add", { url }))} onRemove={(url) => indexChange(() => core!.call("plugin.index.remove", { url }))} {...(indexStatus ? { status: indexStatus } : {})} />
+            <Indexes indexes={indexRows} health={health} onAdd={(url) => indexChange(() => core!.call("plugin.index.add", { url }))} onRemove={(url) => indexChange(() => core!.call("plugin.index.remove", { url }))} {...(indexError || indexStatus ? { status: (indexError ?? indexStatus)! } : {})} />
           ) : tab === "add" ? (
             <Add way={addWay} signIns={addedSignIns.map((s) => ({ ...s, name: installed?.find((i) => i.id === s.id)?.name ?? s.name }))} onSignIn={(s) => void signIn(s.id, s.index).then(() => setRevision((n) => n + 1), (err: unknown) => setAddStatus({ tone: "danger", text: S.failed(why(err)) }))} {...(picked ? { picked } : {})} onPick={pick} onInstall={add} busy={adding} {...(addStatus ? { status: addStatus } : {})} {...(devFolders ? { devFolders } : {})} {...(devPicked ? { devPicked } : {})} onDevPick={devPick} onDevAdd={devAdd} onDevRemove={(path) => devChange(() => core!.call("plugin.dev.remove", { path }), "", "")} onDevRenew={(path) => devChange(() => core!.call("plugin.dev.renew", { path }), S.devRenewAsked)} now={props.now ?? Date.now()} />
           ) : (

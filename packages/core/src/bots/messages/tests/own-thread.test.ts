@@ -222,18 +222,19 @@ describe("a bot's own thread", () => {
   test("its paragraphs and line breaks arrive as written: past a plugin's hook, with a files block taken out, and in a correction", async () => {
     const heard: string[] = [];
     const t = await talk({ deps: { hooks: { ...NO_HOOKS, rewritesReplies: () => true, messageOut: async (_s, text) => { heard.push(text); return text.replace("Porto", "Lisbon"); } } } });
-    await t.tell("the trip?");
-    await until("the bot to have it", () => t.model.seen.length === 1);
-    const plan = '```moss-bot\n{"type":"files","items":["/nowhere/plan.pdf"]}\n```';
-    const id = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { body: `The train to Porto is full.\n\nThere are two others:\nat 9:14\nat 11:40\n\n${plan}\n\nWhich one do you want?` })).text)![1]!;
-    const text = "The train to Lisbon is full.\n\nThere are two others:\nat 9:14\nat 11:40\n\nWhich one do you want?";
-    expect(heard).toEqual([text.replace("Lisbon", "Porto")]);
-    expect(said(t)).toEqual(["person: the trip?", `bot: ${text}`]);
-    await t.model.call("EditMessage", { message: id, body: "The train to Porto is full.\n\nOne is left:\nat 11:40\n\nShall I take it?" });
-    expect(said(t)).toEqual(["person: the trip?", "bot: The train to Lisbon is full.\n\nOne is left:\nat 11:40\n\nShall I take it?"]);
-    t.model.ends();
-    await t.turnOver(1);
-    await t.close();
+    try {
+      await t.tell("the trip?");
+      await until("the bot to have it", () => t.model.seen.length === 1);
+      const plan = '```moss-bot\n{"type":"files","items":["file_0123456789abcdef0123456789abcdef"]}\n```';
+      const id = /message (m\d+-\w{5})/.exec((await t.model.call("MessagePerson", { body: `The train to Porto is full.\n\nThere are two others:\nat 9:14\nat 11:40\n\n${plan}\n\nWhich one do you want?` })).text)![1]!;
+      const text = "The train to Lisbon is full.\n\nThere are two others:\nat 9:14\nat 11:40\n\nWhich one do you want?";
+      expect(heard).toEqual([text.replace("Lisbon", "Porto")]);
+      expect(said(t)).toEqual(["person: the trip?", `bot: ${text}`]);
+      await t.model.call("EditMessage", { message: id, body: "The train to Porto is full.\n\nOne is left:\nat 11:40\n\nShall I take it?" });
+      expect(said(t)).toEqual(["person: the trip?", "bot: The train to Lisbon is full.\n\nOne is left:\nat 11:40\n\nShall I take it?"]);
+      t.model.ends();
+      await t.turnOver(1);
+    } finally { await t.close(); }
   });
 
   test("a message that comes in one piece still comes at a person's pace for whoever follows", async () => {
@@ -269,6 +270,43 @@ describe("a bot's own thread", () => {
     expect(said(t)).toEqual(["person: what should I cook?", `bot: ${input.body}`]);
     t.model.ends();
     await t.turnOver(1);
+    await t.close();
+  });
+
+  test("a long paragraph arriving in one piece comes in sentences and reads the same on reload", async () => {
+    const t = await talk({ follow: true });
+    await t.tell("how did the trip go?");
+    await until("the bot to have it", () => t.model.seen.length === 1);
+    const sentence = "夕方の電車に乗って、海辺の小さな駅まで行きました。";
+    const text = sentence.repeat(110);
+    let done = false;
+    const sending = t.side.host.say(LUNA, { text }).then(() => { done = true; });
+    for (let i = 0; i < 10 && !done; i++) { t.clock.advance(2_000); await new Promise((r) => setImmediate(r)); }
+    await sending;
+    t.model.ends();
+    await t.turnOver(1);
+    const parts = t.live.filter((e) => e.type === "reply_bubble").map((e) => String(e["text"]));
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.every((p) => p.trimEnd().endsWith("。") && p.length < 1_000)).toBe(true);
+    const saved = String(t.page().find((e) => e.type === "assistant_message")!["text"]);
+    expect(saved.startsWith(parts.join(""))).toBe(true);
+    expect(saved.replaceAll("\n\n", "")).toBe(text);
+    await t.close();
+  });
+
+  test("a stop between two paced bubbles keeps only what the person already saw", async () => {
+    const t = await talk({ follow: true });
+    await t.tell("how was the trip?");
+    await until("the bot to have it", () => t.model.seen.length === 1);
+    const sending = t.side.host.say(LUNA, { text: "First.\n\nSecond.\n\nThird." });
+    await until("the first bubble", () => t.live.some((e) => e.type === "reply_bubble"));
+    const seen = t.live.filter((e) => e.type === "reply_bubble").map((e) => String(e["text"])).join("");
+    expect(seen.trim()).toBe("First.");
+    const onReconnect = t.side.host.replySoFar(LUNA);
+    await t.side.host.interrupt(LUNA);
+    await sending;
+    await t.turnOver(1);
+    expect([onReconnect.trim(), said(t).at(-1)?.trim()]).toEqual(["First.", "bot: First."]);
     await t.close();
   });
 
@@ -346,12 +384,12 @@ describe("a bot's own thread", () => {
 
   test("what it does by itself comes in the engine's own words, not as a routine's report", async () => {
     const t = await talk();
-    t.side.host.deliver(LUNA, { from: "routine", routine: "own:look", name: "Something to do", sideThread: "s_1", text: "You found this: tidy the notes.", notify: true, own: "look" });
+    t.side.host.deliver(LUNA, { from: "routine", routine: "own:begin", name: "Its first words", sideThread: "s_1", text: "You found this: tidy the notes.", notify: true, own: "begin" });
     await until("the bot to have it", () => t.model.seen.length === 1);
     expect(t.model.seen[0]).toContain("You found this: tidy the notes.");
     expect(t.model.seen[0]).toContain("MessagePerson");
     expect(t.model.seen[0]).not.toContain("This came into your own thread");
-    expect(t.model.seen[0]).not.toContain("Something to do");
+    expect(t.model.seen[0]).not.toContain("Its first words");
     t.model.ends("");
     await t.turnOver(1);
     expect(said(t)).toEqual([]);
@@ -486,6 +524,31 @@ describe("replies", () => {
     await t.close();
   });
 
+  test("many messages at one instant keep their order and an old reply target over compaction and restart", async () => {
+    const t = await talk();
+    const lines = Array.from({ length: 30 }, (_, i) => `駅 ${i} 🚉`);
+    await exchange(t, "Which stations?", ...lines);
+    const ids = lines.map((text) => idOf(t, text));
+    expect(new Set(ids).size).toBe(lines.length);
+    t.side.host.recordCore(LUNA, { type: "compaction", phase: "ended", reason: "cache", outcome: "compacted" });
+    await t.close();
+    const next = await talk({ home: t.home, clock: t.clock });
+    expect(said(next)).toEqual(["person: Which stations?", ...lines.map((s) => `bot: ${s}`)]);
+    expect(lines.map((text) => idOf(next, text))).toEqual(ids);
+    await next.tell("Which line?");
+    await until("the bot to have the question", () => next.model.seen.length === 1);
+    const replyTo = ids[0]!;
+    await next.model.call("MessagePerson", { body: "North.", replyTo });
+    expect(next.page().find((e) => e["text"] === "North.")?.["replyTo"]).toMatchObject({ message: replyTo, thread: replyTo });
+    await next.model.call("EditMessage", { message: replyTo, takeBack: true });
+    const answer = await next.model.call("MessagePerson", { body: "South.", replyTo });
+    expect(answer.text).toContain("a message of its own");
+    expect(next.page().find((e) => e["text"] === "South.")?.["replyTo"]).toBeUndefined();
+    next.model.ends();
+    await next.turnOver(2);
+    await next.close();
+  });
+
   test("a reply to a message that isn't there still goes, as one of its own", async () => {
     const t = await talk();
     await t.tell("hello", "m999-abcde");
@@ -521,10 +584,28 @@ describe("reactions, corrections and taking back", () => {
     t.model.ends();
     await t.turnOver(2);
     expect(t.page().find((e) => e["message"] === ask)!["reactions"]).toEqual({ person: like, pieces: { "0": like } });
-    // The turn it began shows no input of its own: the reaction was there already.
+    // The turn it began shows no input of its own: the reaction was there already. (Its request went out: `message_delivery`.)
     const at = t.page().findIndex((e) => e.type === "message_reaction");
-    expect(t.page().slice(at).map((e) => e.type)).toEqual(["message_reaction", "turn_started", "assistant_message", "turn_completed"]);
+    expect(t.page().slice(at).map((e) => e.type)).toEqual(["message_reaction", "turn_started", "message_delivery", "assistant_message", "turn_completed"]);
     await t.close();
+  });
+
+  test("taking back the newest messages makes the last visible one the one a reaction wakes, also after restart", async () => {
+    const t = await talk();
+    await exchange(t, "the plan?", "Shall I send it?", "Draft one.", "Draft two.");
+    const ask = idOf(t, "Shall I send it?");
+    for (const draft of ["Draft one.", "Draft two."]) await t.side.host.changeSaid(LUNA, idOf(t, draft), null);
+    expect(t.side.host.latestMessage(LUNA)?.id).toBe(ask);
+    await t.close();
+    const next = await talk({ home: t.home, clock: t.clock });
+    expect(next.side.host.latestMessage(LUNA)?.id).toBe(ask);
+    await react(next, ask, like);
+    await settle(next);
+    await until("the reaction to the remaining message", () => next.model.seen.length === 1);
+    expect(next.model.seen[0]).toContain(`They reacted ${like} to message ${ask}`);
+    next.model.ends();
+    await next.turnOver(2);
+    await next.close();
   });
 
   test("one taken back at once isn't acted on, and one changed is told as it ended", async () => {
@@ -645,7 +726,7 @@ describe("reactions, corrections and taking back", () => {
     expect(stamp["edited"]).toBeNumber();
     expect(t.page().find((e) => e["message"] === theirs)!["reactions"]).toEqual({ bot: like });
     // The apps there are take a message out by its place, as one the person takes back.
-    expect(t.page().find((e) => e.type === "message_delivery")).toMatchObject({ state: "not_delivered", takenBack: true, message: two, messages: [t.side.host.message(LUNA, two)!.seq] });
+    expect(t.page().find((e) => e.type === "message_delivery" && e["state"] !== "taken")).toMatchObject({ state: "not_delivered", takenBack: true, message: two, messages: [t.side.host.message(LUNA, two)!.seq] });
     // Where it stood, a page says that there was one, and nothing of it.
     expect(t.page().filter((e) => e["message"] === two).map((e) => [e.type, e["by"], e["text"]])).toEqual([["message_gone", "bot", undefined], ["message_delivery", undefined, undefined]]);
     expect(JSON.stringify(t.page())).not.toContain("platform 3");

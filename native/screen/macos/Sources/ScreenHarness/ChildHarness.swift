@@ -44,6 +44,9 @@ final class Viewer: @unchecked Sendable {
     var samples = 0
     /// The last picture decoded.
     var lastPicture: CVPixelBuffer?
+    /// Hears each picture decoded, and each packet of sound with its number.
+    var onPicture: ((CVPixelBuffer) -> Void)?
+    var onSound: ((Int, [UInt8]) -> Void)?
 
     /// `arguments` and `environment` are for a helper started through a launcher (the spawn trampoline on a Bun): `helper` is then
     /// the launcher. Left out, the helper is started as it is, with this process's environment.
@@ -140,6 +143,7 @@ final class Viewer: @unchecked Sendable {
     private func onVideo(_ payload: [UInt8]) {
         let recv = Clock.nowNs()
         guard let f = StreamFrame.parse(payload) else { return }
+        if f.kind == StreamFrame.kindSound { onSound?(Int(payload[2]), f.payload); return }
         lock.lock()
         if f.kind == StreamFrame.kindConfig { configs += 1; lock.unlock(); return }
         if stillsMode {
@@ -177,6 +181,7 @@ final class Viewer: @unchecked Sendable {
                               bufferHeight: CVPixelBufferGetHeight(pb), scale: scale,
                               originX: Double(origin.x), originY: Double(origin.y))
         CVPixelBufferUnlockBaseAddress(pb, .readOnly)
+        onPicture?(pb)
         let now = card.currentCounter
         lock.lock()
         let info = frameInfo.removeValue(forKey: n)

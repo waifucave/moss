@@ -71,6 +71,7 @@ internal fun readQuestions(log: List<ChatMessage>): QuestionsRead {
     if (all.none { it.question != null }) return QuestionsRead(all, emptyMap(), links, links + threads)
     val asked = all.mapNotNull { m -> m.question?.takeIf { !it.closing && it.parts.isNotEmpty() }?.let { q -> q.callId to (q to m.id) } }.toMap()
     val given = HashMap<String, List<QuestionAnswer>>()
+    for ((call, at) in asked) at.first.given?.let { given[call] = it }
     val out = ArrayList<ChatMessage>()
     var pick: String? = null
     for (m in all) {
@@ -128,9 +129,9 @@ internal fun AnsweredQuestion(question: AskedQuestion, answers: List<QuestionAns
     }
 }
 
-private val OPTION = RoundedCornerShape(13.dp)
+internal val OPTION = RoundedCornerShape(13.dp)
 /** How much of the words' colour lies on the bubble, and how much more under a finger. */
-private fun optionFill(dark: Boolean) = if (dark) 0.15f else 0.08f
+internal fun optionFill(dark: Boolean) = if (dark) 0.15f else 0.08f
 private const val OPTION_PRESSED = 0.1f
 
 /**

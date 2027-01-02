@@ -13,8 +13,9 @@ const osascript = (script: string): Ran => {
 
 const LISTED = `tell application "System Events" to count windows of (every process whose name is "Electron")`;
 
-/** Puts the window at a place and a size, once macOS lists it. Returns what the system says of it after. */
-export async function placeWindow(to: Place, o: { ms?: number; run?: (script: string) => Ran; wait?: (ms: number) => Promise<unknown>; now?: () => number } = {}): Promise<string> {
+/** Puts the window at a place and a size, once macOS lists it. Returns what the system says of it after. `largest`: the app's small windows (the message
+ *  pill) may be listed before it. */
+export async function placeWindow(to: Place, o: { largest?: boolean; ms?: number; run?: (script: string) => Ran; wait?: (ms: number) => Promise<unknown>; now?: () => number } = {}): Promise<string> {
   const run = o.run ?? osascript, now = o.now ?? Date.now, wait = o.wait ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))), ms = o.ms ?? 60_000;
   for (const end = now() + ms; ;) {
     const listed = run(LISTED);
@@ -22,11 +23,16 @@ export async function placeWindow(to: Place, o: { ms?: number; run?: (script: st
     if (now() > end) throw new Error(`macOS lists no window of MOSS Code after ${ms / 1000} s (${listed.out.slice(0, 200)})`);
     await wait(300);
   }
+  const n = o.largest === true ? "best" : "1";
   const placed = run(`tell application "System Events" to tell (first process whose name is "Electron")
     set frontmost to true
-    set position of window 1 to {${to.x}, ${to.y}}
-    set size of window 1 to {${to.w}, ${to.h}}
-    return (name of every window) & (position of window 1) & (size of window 1)
+${o.largest === true ? `    set best to 1
+    repeat with i from 1 to (number of windows)
+      if (item 1 of (get size of window i)) > (item 1 of (get size of window best)) then set best to i
+    end repeat
+` : ""}    set position of window ${n} to {${to.x}, ${to.y}}
+    set size of window ${n} to {${to.w}, ${to.h}}
+    return (name of every window) & (position of window ${n}) & (size of window ${n})
   end tell`);
   if (placed.status !== 0) throw new Error(`the window couldn't be placed: ${placed.out.slice(0, 300)}`);
   return placed.out;

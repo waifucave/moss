@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { MOSS_ERR, MOSS_PROTOCOL_VERSION, ReleaseRefusal, SurfaceRefusal, type MossHelloParams, type MossHelloResult } from "@waifucave/moss-protocol";
 import { dial as dialSocket, RpcCallError, type DaemonClient, type RequestHandler } from "./client";
 import { START_COMMAND_TIMEOUT_MS, startOutcome } from "@waifucave/moss-app-release/engine-launch";
+import { windowText } from "../shared/window-words";
 
 export type ConnectionState =
   | { kind: "connecting" }
@@ -36,6 +37,7 @@ export type ConnectionState =
   | { kind: "behind"; needs: string }
   /** The engine refused the `moss` surface (`SurfaceRefusal`): an older second copy, or a signature that isn't MOSS's. */
   | { kind: "refused"; reason: string }
+  /** `why`: the engine that answers isn't one MOSS can use yet, which the start page says too. */
   | { kind: "unavailable"; reason: string }
   | { kind: "stopped" };
 
@@ -52,6 +54,8 @@ export interface ConnectionOptions {
   /** Prove the endpoint before the token goes out (every real run); the tests' fake engine proves too. */
   pid: number;
   launcher?: EngineLauncher;
+  /** How much the home's disk is short of what the engine needs to start, as a person reads it; undefined when it has that. */
+  noRoom?: () => string | undefined;
   dial?: (endpoint: string) => Promise<DaemonClient | undefined>;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -101,9 +105,9 @@ export function helloRefusal(err: unknown): ConnectionState {
   if (err instanceof RpcCallError && err.code === MOSS_ERR.SURFACE_REFUSED) {
     const r = SurfaceRefusal.safeParse(err.data);
     const why = r.success ? r.data.reason : "refused";
-    return { kind: "refused", reason: why === "older-copy" ? "A newer copy of MOSS is open." : why === "program-mismatch" ? "MOSS couldn't confirm this copy of itself. Install MOSS again." : `MOSS couldn't connect (${why}). Quit it and open it again.` };
+    return { kind: "refused", reason: windowText(why === "older-copy" ? "moss.bots.connection.why.olderCopy" : why === "program-mismatch" ? "moss.bots.connection.why.thisCopy" : "moss.bots.connection.why.failed") };
   }
-  return { kind: "unavailable", reason: `MOSS couldn't connect (${err instanceof RpcCallError ? `${err.code}: ${err.message}` : String(err)}).` };
+  return { kind: "unavailable", reason: windowText("moss.bots.connection.why.failed") };
 }
 
 export class EngineConnection {
@@ -201,7 +205,7 @@ export class EngineConnection {
     const token = this.opts.token();
     if (token === undefined) {
       client.close();
-      this.setState({ kind: "unavailable", reason: "The engine has no token for MOSS yet." });
+      this.setState({ kind: "unavailable", reason: windowText("moss.bots.connection.why.starting") });
       return false;
     }
     began = this.now();
@@ -210,7 +214,7 @@ export class EngineConnection {
     if (why !== undefined) {
       client.close();
       this.log(`connection: the endpoint isn't this user's engine (${why}); MOSS sent it nothing`);
-      this.setState({ kind: "unavailable", reason: "MOSS can't verify the engine." });
+      this.setState({ kind: "unavailable", reason: windowText("moss.bots.connection.why.unverified") });
       return false;
     }
     client.onListenerError = (what, err) => this.log(`connection: a listener for ${what} failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -224,7 +228,7 @@ export class EngineConnection {
     } catch (err) {
       client.close();
       const state = helloRefusal(err);
-      this.log(`connection: the engine refused the hello (${state.kind === "behind" ? `behind, needs ${state.needs}` : state.kind === "refused" || state.kind === "unavailable" ? state.reason : state.kind})`);
+      this.log(`connection: the engine refused the hello (${state.kind === "behind" ? `behind, needs ${state.needs}` : `${state.kind}, ${err instanceof RpcCallError ? `${err.code}: ${err.message}` : String(err)}`})`);
       this.setState(state);
       // A release behind the engine's, or a refused surface, isn't fixed by dialling again.
       if (state.kind === "behind" || state.kind === "refused") this.stopped = true;
@@ -296,8 +300,13 @@ export class EngineConnection {
       if (await this.connectOnce()) return;
       if (this.stopped) return;
       const now = this.now();
-      if (!this.answered && now - since >= 60_000 && this.state.kind !== "unavailable") {
-        this.setState({ kind: "unavailable", reason: "MOSS hasn’t started. Quit it and open it again." });
+      // A disk too full is why nothing answers: said after a short wait, with what is missing, and the engine is still asked for.
+      const full = !this.answered && now - since >= 10_000 ? this.opts.noRoom?.() : undefined;
+      if (full !== undefined) {
+        const reason = windowText("moss.bots.connection.noRoom", { missing: full });
+        if (this.state.kind !== "unavailable" || this.state.reason !== reason) this.setState({ kind: "unavailable", reason });
+      } else if (!this.answered && now - since >= 60_000 && this.state.kind !== "unavailable") {
+        this.setState({ kind: "unavailable", reason: windowText("moss.bots.connection.notStarted") });
       }
       if (this.answered) quietSince = undefined;
       else quietSince ??= now;

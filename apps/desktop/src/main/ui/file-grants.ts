@@ -38,6 +38,8 @@ export const TOKEN_PREFIX = "grant:";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** The most grants main holds for one plugin (the oldest goes first); the core keeps its own records. */
 export const GRANTS_PER_PLUGIN = 256;
+const FILES_PER_PICK = 64;
+const TOO_MANY = `Choose up to ${FILES_PER_PICK} files at a time.`;
 
 export class FileGrants {
   readonly #held = new Map<string, Grant>();
@@ -151,11 +153,12 @@ export async function routePick(r: PickRoute): Promise<{ grants: GrantView[] } |
   };
   const paths = await r.dialog(r.windowId, request);
   if (paths.length === 0) return { cancelled: true };
+  if (request.multiple && paths.length > FILES_PER_PICK) throw r.refuse(TOO_MANY);
   const views: GrantView[] = [];
   const issued: Grant[] = [];
   let unserved = false;
   try {
-    for (const raw of paths.slice(0, request.multiple ? 64 : 1)) {
+    for (const raw of request.multiple ? paths : paths.slice(0, 1)) {
       const found = resolvePicked(raw, request);
       const grant = r.grants.issue(r.plugin.id, found);
       issued.push(grant);
@@ -306,9 +309,10 @@ export interface DropRoute {
 export async function routeDrop(r: DropRoute): Promise<{ grants: GrantView[]; refused?: string } | undefined> {
   if (r.plugin === undefined || !apiCallAllowed("files.onDrop", "ui", [...r.plugin.capabilities])) return undefined;
   if (!Array.isArray(r.paths)) return undefined;
+  if (r.paths.length > FILES_PER_PICK) return { grants: [], refused: TOO_MANY };
   const views: GrantView[] = [];
   let refused: string | undefined;
-  for (const raw of r.paths.slice(0, 64)) {
+  for (const raw of r.paths) {
     if (typeof raw !== "string" || raw === "" || raw.length > 4096) continue;
     let grant: Grant | undefined;
     try {

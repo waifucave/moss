@@ -5,7 +5,7 @@
 // it took 200 ms or more, and the late tick lists the steps that overlap the gap, with the process's CPU time in it (a gap
 // with little CPU waited on a child process or on the machine; one with a lot was work in this process).
 // A step with an `await` in it is a `during` span: other work ran in its awaits, so a gap lists it apart ("under way in
-// it"), with the wall time and the CPU it used. Every start also prints one summary line of the start's named steps.
+// it"), with the wall time and the CPU it used. One that goes on is said while it does (`STILL_AFTER_MS`). Every start also prints one summary line of the start's named steps.
 // Every step also adds to a tally by name, whatever its length (how many times, the wall time, the CPU, the longest), and `count`
 // adds plain events; one line of the totals is said when the engine's watch stops, and again every 30 s from the watch's own
 // 250 ms tick while something was tallied (a Windows engine is ended without its stop running, so its log had no totals line).
@@ -32,6 +32,9 @@ import { startLoopWitness, type LoopWitness, type Seen } from "./loop-witness";
 const TICK_MS = 250;
 const SAY_MS = 1_000;
 const NOTE_MS = 200;
+/** A `during` step still under way is said after these times, and not again: its own line comes only when it ends, so one that waits on a
+ *  slow disk (or never ends) would leave nothing in the log. */
+const STILL_AFTER_MS = [10_000, 60_000, 600_000];
 const KEEP = 64;
 const SUMMARY_AFTER_MS = 60_000;
 /** The names the tallies keep and the entries the totals line says: the names are fixed strings, never paths. */
@@ -60,10 +63,11 @@ const MODULE_PACKAGES_SAID = 3;
 interface Point { name: string; at: number }
 interface Span { name: string; from: number; to: number; cpu: number; async: boolean; /** The main thread's own CPU in a step with no await. */ main?: number }
 /** What the system says of this process since it started: the pages it had to read from the disk, and the times it was taken off a
- *  processor while it still had work. */
-export interface Waits { diskPages: number; takenOff: number }
+ *  processor while it still had work. Windows counts neither: with `memory` (what the process holds, in bytes), `diskPages` is every page
+ *  fault, those met from memory too. */
+export interface Waits { diskPages: number; takenOff: number; memory?: number }
 interface Tally { n: number; wall: number; cpu: number; max: number }
-interface OpenSpan { name: string; from: number; cpu0: number }
+interface OpenSpan { name: string; from: number; cpu0: number; /** How many of `STILL_AFTER_MS` were said. */ said: number }
 
 /** The process CPU a step used, as the line shows it. */
 const used = (ms: number): string => `${seconds(Math.max(0, ms))} CPU`;
@@ -162,8 +166,8 @@ export function pathKind(arg: unknown): "live folder" | "home" | "MOSS home" | "
 
 /** The names MOSS itself gives folders and files in its home. */
 const OWN_NAMES: ReadonlySet<string> = new Set(`agents app-icons.json approved audit.jsonl background backups bin bots browser builtin-skills.json bundled-plugins cache catalog.json
-  children cleaner.jsonl cloud.json computer-use computer-use.sock computer.json computers connector-icons connector-tasks.json core.lock core.sock cowork daemon deleted.json
-  devices diffs downloads earlier embedded-process-groups.json engine.json engine-records exclusions.json files grants.json history.jsonl home home.marker host host.json index.db
+  children cleaner.jsonl cloud.json computer-use computer-use.sock computer.json computers connector-icons connector-tasks.json core.lock core.sock cowork daemon deleted.json desk-notices.json
+  devices diffs downloads earlier embedded-process-groups.json engine.json engine-records exclusions.json far-commands.json files grants.json history.jsonl home home.marker host host.json index.db
   install.json instructions.md keys keys-left.json last-opened.json lease leases levels library link-port local-model login logs made-in-home.jsonl main.json mcp-servers.json
   memory memory-keys.json memory-peers.json meta.json migration models moss-core moss.db moss.json moss.md notices.json notifications.json official-agent-spool opened-last.json
   outbox outputs package.json panels peer-files peer-roots.json permissions plugin-builds plugin-data plugin-downloads plugin-host plugin-install plugin-secrets
@@ -408,7 +412,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       o.started?.(name);
       const from = now();
       const cpu0 = cpu();
-      const mine: OpenSpan = { name, from, cpu0 };
+      const mine: OpenSpan = { name, from, cpu0, said: 0 };
       open.add(mine);
       try {
         return await fn();
@@ -496,7 +500,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         const call = syncIn(lastAt, at);
         const mods = modulesIn(lastAt, at);
         say(`[loop] the event loop was blocked ${seconds(late)} from ${wall(lastAt + TICK_MS)}; this process used ${seconds(Math.max(0, total - lastCpu))} of CPU in the time; ${named}${call === undefined ? "" : `; ${call}`}${mods === undefined ? "" : `; ${mods}`}${sync.length === 0 ? "" : `; unnamed in it: ${seconds(Math.max(0, late - namedMs))}`}`);
-        if (worked !== undefined) say(`[loop] in it the main thread worked ${seconds(worked)} and waited ${seconds(at - lastAt - worked)}${waitsNow === undefined || lastWaits === undefined ? "" : `; this process read ${waitsNow.diskPages - lastWaits.diskPages} pages from the disk and was taken off a processor ${waitsNow.takenOff - lastWaits.takenOff} times`}`);
+        if (worked !== undefined) say(`[loop] in it the main thread worked ${seconds(worked)} and waited ${seconds(at - lastAt - worked)}${waitsNow === undefined || lastWaits === undefined ? "" : waitsNow.memory !== undefined && lastWaits.memory !== undefined ? `; this process took ${waitsNow.diskPages - lastWaits.diskPages} page faults and its memory went from ${Math.round(lastWaits.memory / 1e6)} to ${Math.round(waitsNow.memory / 1e6)} MB` : `; this process read ${waitsNow.diskPages - lastWaits.diskPages} pages from the disk and was taken off a processor ${waitsNow.takenOff - lastWaits.takenOff} times`}`);
         // A second or more the named steps don't account for: where the code was, by the points passed.
         if (late - namedMs >= SAY_MS) {
           const seen = o.witness?.(lastAt + TICK_MS, at);
@@ -506,6 +510,11 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         }
       }
       if (recordGrew || stepGrew) { recordsChanged = false; stepGrew = false; say(recordsLine("so far")); }
+      for (const s of open) {
+        if (at - s.from < (STILL_AFTER_MS[s.said] ?? Infinity)) continue;
+        while (at - s.from >= (STILL_AFTER_MS[s.said] ?? Infinity)) s.said++;
+        say(`[loop] ${s.name} is still under way after ${seconds(at - s.from)}`);
+      }
       short.clear();
       lastAt = at;
       lastCpu = total;
@@ -546,12 +555,12 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   };
 }
 
-/** This process's own readings, those this system has: a reading that fails here is left out for the run, and Windows doesn't count the waits. */
+/** This process's own readings, those this system has: a reading that fails here is left out for the run. Windows counts other things (`Waits`). */
 function mainReadings(): Pick<LoopWatchOptions, "main" | "waits"> {
   const main = (): number => { const t = process.threadCpuUsage(); return (t.user + t.system) / 1000; };
-  const waits = (): Waits => { const r = process.resourceUsage(); return { diskPages: r.majorPageFault, takenOff: r.involuntaryContextSwitches }; };
+  const waits = (): Waits => { const r = process.resourceUsage(); return { diskPages: r.majorPageFault, takenOff: r.involuntaryContextSwitches, ...(process.platform === "win32" ? { memory: process.memoryUsage.rss() } : {}) }; };
   const works = (f: () => unknown): boolean => { try { f(); return true; } catch { return false; } };
-  return { ...(works(main) ? { main } : {}), ...(process.platform !== "win32" && works(waits) ? { waits } : {}) };
+  return { ...(works(main) ? { main } : {}), ...(works(waits) ? { waits } : {}) };
 }
 const listeners = new Set<(name: string) => void>();
 const countListeners = new Set<(name: string) => void>();

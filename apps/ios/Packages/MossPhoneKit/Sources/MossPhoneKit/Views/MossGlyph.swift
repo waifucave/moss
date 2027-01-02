@@ -98,6 +98,19 @@ struct CodeMark {
     static let more = CodeMark(zoom: 1.1, weight: 1.9)
 }
 
+/// What opens a menu of the system's from a bar. The picture alone, named for the screen reader: while a menu stands open over a `Label` with
+/// a title, iOS keeps working on the button under it and the app never comes to rest.
+struct BarMenuSign: View {
+    let words: String
+    let sign: MossIcon
+    let mark: CodeMark
+    var body: some View {
+        Image(uiImage: sign.template(side: CodeMark.barSide, zoom: mark.zoom, weight: mark.weight)).renderingMode(.template)
+            .frame(width: 32) // As wide as the other buttons of the bar.
+            .accessibilityLabel(words)
+    }
+}
+
 extension Button where Label == SwiftUI.Label<Text, Image> {
     @MainActor init(_ title: String, moss icon: MossIcon, role: ButtonRole? = nil, action: @escaping () -> Void) {
         self.init(role: role, action: action) { SwiftUI.Label(title, moss: icon) }

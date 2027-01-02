@@ -12,7 +12,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import com.waifucave.moss.phone.vm.*
 import androidx.compose.ui.Alignment
-import java.util.UUID
 
 @Composable
 internal fun WorkspacePage(page: CodePage, sessions: SessionsListModel, row: SessionRow?, open: (String) -> Unit,
@@ -88,18 +87,18 @@ internal fun WorkspacePage(page: CodePage, sessions: SessionsListModel, row: Ses
                             content.members.filter { it.title.contains(query, true) && (status == "All" || status == it.status || (status == "Needs you" && it.attention)) }.forEach { m ->
                                 SheetRow(m.title, m.computer + " · " + if (m.attention) phoneText("Needs you") else phoneText(m.status), false, "open-member") { member(m.id) }
                             }
-                            var words by remember { mutableStateOf("") }
-                            val message = remember(words) { UUID.randomUUID().toString() }
+                            val message = sessions.projectMessage(id)
+                            val scope = rememberCoroutineScope()
                             if (!project.finished) {
-                                CodeField(phoneText("Message all active conversations"), words, "tell-all", false) { words = it }
-                                TextButton(enabled = words.isNotBlank() && !op.busy, onClick = {
-                                    val sent = words
-                                    op.run {
-                                        val (told, missed) = code.tellProject(id, sent, message)
-                                        op.notice = phoneText("Sent to {0}.", told) + if (missed.isEmpty()) "" else phoneText(" Not confirmed for ") + missed.joinToString()
-                                        if (words == sent) words = ""
-                                    }
+                                CodeField(phoneText("Message all active conversations"), message.words, "tell-all", false) { if (!message.sending) message.words = it }
+                                TextButton(enabled = message.canSend && !op.busy, modifier = Modifier.testTag("tell-all-send"), onClick = {
+                                    // (Not the page's own: leaving it doesn't end the sending.)
+                                    sessions.beyond(scope) { message.send { words, id2 -> code.tellProject(id, words, id2).let { (told, missed) -> ProjectMessage.Delivery(told, missed) } } }
                                 }) { Text(phoneText("Send to all")) }
+                                if (message.sending) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                message.refusal?.let { CodeNote(it) }
+                                message.report?.let { CodeNote(phoneText("Sent to {0}.", it.told) + if (it.missed.isEmpty()) "" else phoneText(" Not confirmed for ") + it.missed.joinToString()) }
+                                if (message.unconfirmed && message.report == null) CodeNote(phoneText("The environment didn’t confirm the request. Check the project before trying again."))
                             }
                         }
                     }
@@ -114,6 +113,12 @@ internal fun WorkspacePage(page: CodePage, sessions: SessionsListModel, row: Ses
 private fun ProjectEditor(original: ProjectInfo, op: SheetOperation, save: suspend (ProjectInfo) -> Unit) {
     var draft by remember(original) { mutableStateOf(original) }
     var folders by remember(original) { mutableStateOf(original.folders.joinToString("\n")) }
+    // What is changed and not saved is there again when the page was left.
+    val kept = "project/${original.id}"
+    KeptField("$kept/name", draft.name, { draft = draft.copy(name = it) }, closes = false, of = original, base = original.name, label = phoneText("Name"))
+    KeptField("$kept/goal", draft.goal, { draft = draft.copy(goal = it) }, closes = false, of = original, base = original.goal, label = phoneText("Goal"))
+    KeptField("$kept/folders", folders, { folders = it }, closes = false, of = original, base = original.folders.joinToString("\n"), label = phoneText("Folders"))
+    KeptField("$kept/instructions", draft.instructions, { draft = draft.copy(instructions = it) }, closes = false, of = original, base = original.instructions, label = phoneText("Instructions"))
     CodeField(phoneText("Name"), draft.name, "edit-project-name") { draft = draft.copy(name = it) }
     CodeField(phoneText("Goal"), draft.goal, "edit-goal", false) { draft = draft.copy(goal = it) }
     CodeField(phoneText("Repository and folder paths, one per line"), folders, "project-folders", false) { folders = it }
@@ -126,6 +131,20 @@ private fun ProjectEditor(original: ProjectInfo, op: SheetOperation, save: suspe
     val next = draft.copy(folders = folders.lines().filter { it.isNotBlank() })
     Button(enabled = next != original && next.name.isNotBlank() && next.name.length <= 120 && next.goal.length <= 2000 &&
         next.instructions.length <= 16000 && next.folders.size <= 20 && !op.busy, onClick = { op.run { save(next) } }) { Text(phoneText("Save project")) }
+}
+
+/** Words of the instructions and notes not saved yet, by environment and file: the page may be left. */
+internal object UnsavedNotes {
+    private val kept = mutableMapOf<String, Pair<String, String>>()
+    fun place(host: String?, project: String?, note: String?) = listOf(host.orEmpty(), project.orEmpty(), note.orEmpty()).joinToString("\n")
+    /** What the box holds as the file is opened: the person's own words while some wait, and whether the file changed under them. */
+    fun open(place: String, file: String): Pair<String, Boolean> {
+        val waiting = kept[place]
+        if (waiting == null || waiting.second == file) { kept.remove(place); return file to false }
+        return waiting.second to (waiting.first != file)
+    }
+    fun wrote(place: String, file: String, words: String) { if (words == file) kept.remove(place) else kept[place] = (kept[place]?.first ?: file) to words }
+    fun forget(place: String) { kept.remove(place) }
 }
 
 @Composable
@@ -145,17 +164,44 @@ private fun Notes(code: CodeTools, op: SheetOperation) {
         }
     } else {
         TextButton({ selected = null }) { Text(phoneText("All instructions and notes")) }
+        val kept = LocalKeptForms.current
         CodeRead(current, { code.note(current.first, current.second) }) { text ->
-            var words by remember(text) { mutableStateOf(text) }
-            CodeField(current.second ?: phoneText("Instructions"), words, "note-editor", false) { words = it }
-            Button(enabled = !op.busy && words != text && words.length <= 65536, onClick = {
-                op.run { code.saveNote(current.first, current.second, words); selected = null }
+            val place = remember(kept, current) { UnsavedNotes.place(kept?.hostID, current.first, current.second) }
+            var saved by remember(text, place) { mutableStateOf(text) }
+            var words by remember(text, place) { mutableStateOf(UnsavedNotes.open(place, text).first) }
+            var changed by remember(text, place) { mutableStateOf(UnsavedNotes.open(place, text).second) }
+            fun write(next: String) { words = next; UnsavedNotes.wrote(place, saved, next) }
+            CodeField(current.second ?: phoneText("Instructions"), words, "note-editor", false) { write(it) }
+            if (changed) {
+                CodeNote(phoneText("This file changed since you wrote this. Saving replaces it with your words."))
+                TextButton({ write(saved); changed = false }) { Text(phoneText("Discard my changes")) }
+            }
+            Button(enabled = !op.busy && words != saved && words.length <= 65536, onClick = {
+                val sent = words
+                op.run {
+                    code.saveNote(current.first, current.second, sent)
+                    saved = sent
+                    changed = false
+                    UnsavedNotes.forget(place)
+                    UnsavedNotes.wrote(place, sent, words)
+                    if (words == sent && selected == current) selected = null
+                }
             }) { Text(phoneText("Save")) }
             if (current.second != null) {
                 var removing by remember { mutableStateOf(false) }
-                TextButton({ removing = true }) { Text(phoneText("Delete note")) }
+                TextButton({ removing = true }, enabled = !op.busy) { Text(phoneText("Delete note")) }
                 if (removing) AlertDialog(onDismissRequest = { removing = false }, title = { Text(phoneText("Delete {0}?", current.second)) },
-                    confirmButton = { TextButton({ op.run { code.saveNote(current.first, current.second, null); selected = null } }) { Text(phoneText("Delete")) } },
+                    confirmButton = { TextButton({
+                        removing = false
+                        val before = words
+                        op.run {
+                            code.saveNote(current.first, current.second, null)
+                            if (words == before) {
+                                UnsavedNotes.forget(place)
+                                if (selected == current) selected = null
+                            }
+                        }
+                    }) { Text(phoneText("Delete")) } },
                     dismissButton = { TextButton({ removing = false }) { Text(phoneText("Cancel")) } })
             }
         }
@@ -170,10 +216,8 @@ private fun CodingSchedules(sessions: SessionsListModel, session: SessionRow?, o
     fun reload() { selected = null; revision++ }
     val chosen = selected
     if (chosen == null) {
-        val places = sessions.rows.filter { !it.chat && it.kind == "coding" && it.root != null && it.backend != null }.distinctBy { it.computer to it.root }
-        var place by remember { mutableStateOf(session?.takeIf { it in places } ?: places.firstOrNull()) }
-        if (places.isNotEmpty()) AdvancedChoice(phoneText("Start in"), places.map { it.computer + " · " + it.project }, places.indexOf(place)) { place = places[it] }
-        place?.let { row -> TextButton({ selected = CodingRoutine(null, row.computer, "", "0 9 * * 1-5", row.root.orEmpty(), row.backend.orEmpty(), row.model) }) { Text(phoneText("New routine")) } }
+        // A new one begins where the person is: in this session's folder with its agent, else as the last session was started.
+        TextButton({ op.run(phoneText("Couldn’t load from this environment")) { selected = newRoutine(sessions, session) } }, enabled = !op.busy) { Text(phoneText("New routine")) }
         CodeRead(revision, { code.routines() }) { list ->
             if (list.away.isNotEmpty()) CodeNote(phoneText("Offline · ") + list.away.joinToString())
             if (list.rows.isEmpty()) CodeNote(phoneText("No coding routines."))
@@ -187,33 +231,27 @@ private fun CodingSchedules(sessions: SessionsListModel, session: SessionRow?, o
     TextButton({ reload() }) { Text(phoneText("All routines")) }
     CodeRead(chosen, { if (chosen.id == null) CodingRuns(chosen, emptyList()) else code.routine(chosen) }) { details ->
         val r = details.routine
-        var draft by remember(r) { mutableStateOf(r) }
+        val form = remember(r) { CodingRoutineModel(sessions.client, r) }
         fun update(task: suspend () -> Unit) = op.run { task(); reload() }
-        CodeNote(r.computer)
-        // A line that is longer than its field fades, everywhere in the form.
-        @Composable fun line(title: String, value: String, tag: String, keepsEnd: Boolean = false, change: (String) -> Unit) =
-            NameField(value, change, title, OutlinedTextFieldDefaults.colors(), Modifier.fillMaxWidth().padding(8.dp).testTag(tag), most = 4096, keepsEnd = keepsEnd)
-        line(phoneText("Name"), draft.name, "routine-name") { draft = draft.copy(name = it) }
-        line(phoneText("Schedule"), draft.schedule, "routine-schedule") { draft = draft.copy(schedule = it) }
-        CodeNote(RoutineSchedule.of(draft.schedule).words())
-        CodeField(phoneText("Instructions"), draft.instructions, "routine-instructions", false) { draft = draft.copy(instructions = it) }
-        line(phoneText("Working folder"), draft.root, "routine-root", keepsEnd = true) { draft = draft.copy(root = it) }
-        CodeRead(r.computer, { sessions.client.backends(r.computer) }) { agents ->
-            AdvancedChoice(phoneText("Agent"), agents.map { it.name }, agents.indexOfFirst { it.id == draft.backend }) { draft = draft.copy(backend = agents[it].id, model = null, effort = null) }
+        var others by remember { mutableStateOf(emptyList<String>()) }
+        var used by remember { mutableStateOf(emptyList<String>()) }
+        LaunchedEffect(r) {
+            others = workReply { sessions.client.codeDirectory().environments.map { it.name } }.orEmpty()
+            used = workReply { sessions.client.recentStart().roots }.orEmpty()
         }
-        line(phoneText("Model"), draft.model.orEmpty(), "routine-model") { draft = draft.copy(model = it.ifBlank { null }) }
-        line(phoneText("Effort"), draft.effort.orEmpty(), "routine-effort") { draft = draft.copy(effort = it.ifBlank { null }) }
-        Button(enabled = !op.busy && draft.name.isNotBlank() && draft.instructions.isNotBlank() && draft.schedule.isNotBlank() && draft != r,
-            onClick = { update { code.saveRoutine(draft) } }) { Text(phoneText("Save routine")) }
+        CodingRoutineForm(form, code, (listOf(r.computer) + others + sessions.sessions.map { it.computer }).distinct().let { listOf(it.first()) + it.drop(1).sorted() },
+            used + sessions.sessions.mapNotNull { it.root.takeIf { _ -> !it.chat } })
+        Button(enabled = !op.busy && form.canSave, onClick = { update { code.saveRoutine(form.draft.let { it.copy(name = it.name.trim(), instructions = it.instructions.trim(), root = it.root.trim()) }) } }) {
+            Text(if (r.id == null) phoneText("Create routine") else phoneText("Save routine")) }
         if (r.id != null) {
             r.next?.let { CodeNote(phoneText("Next run · ") + java.util.Date(it)) }
             TextButton(enabled = !op.busy, onClick = { update { code.pauseRoutine(r, !r.paused) } }) { Text(if (r.paused) phoneText("Resume") else phoneText("Pause")) }
             if (r.running == null) TextButton(enabled = !op.busy, onClick = { op.run { open(code.runRoutine(r)) } }) { Text(phoneText("Run now")) }
             else TextButton(enabled = !op.busy, onClick = { update { code.stopRoutine(r) } }) { Text(phoneText("Stop run")) }
             var deleting by remember { mutableStateOf(false) }
-            TextButton({ deleting = true }) { Text(phoneText("Delete routine")) }
+            TextButton({ deleting = true }, enabled = !op.busy) { Text(phoneText("Delete routine")) }
             if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text(phoneText("Delete {0}?", r.name)) },
-                confirmButton = { TextButton({ update { code.deleteRoutine(r) } }) { Text(phoneText("Delete")) } },
+                confirmButton = { TextButton({ deleting = false; update { code.deleteRoutine(r) } }) { Text(phoneText("Delete")) } },
                 dismissButton = { TextButton({ deleting = false }) { Text(phoneText("Cancel")) } })
             details.runs.forEach { run ->
                 SheetRow("${run.outcome} · ${java.util.Date(run.at)}", run.summary, false, "routine-run") {
@@ -222,4 +260,12 @@ private fun CodingSchedules(sessions: SessionsListModel, session: SessionRow?, o
             }
         }
     }
+}
+
+private suspend fun newRoutine(sessions: SessionsListModel, session: SessionRow?): CodingRoutine {
+    fun of(computer: String, root: String?, backend: String?) = CodingRoutine(null, computer, "", "0 9 * * 1-5", root.orEmpty(), backend.orEmpty())
+    if (session != null && !session.chat && session.root != null) return of(session.computer, session.root, session.backend)
+    val last = sessions.client.recentStart()
+    val here = sessions.client.pairedComputer()?.name ?: last.roots.firstOrNull()?.split('/')?.getOrNull(1).orEmpty()
+    return of(here, last.roots.firstOrNull { it.startsWith("home/$here/") }, last.last?.backend)
 }

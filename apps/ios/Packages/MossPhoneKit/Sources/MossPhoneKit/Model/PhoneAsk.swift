@@ -2,21 +2,25 @@ import Foundation
 
 /// Why something asked for from outside was not done, in words Siri says.
 public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResourceConvertible {
-    case noWords, notPaired, unreachable(String), forgotten(String), hostGone, botGone, noBots, notSent
+    case noWords, notPaired, unreachable(String), forgotten(String), hostGone, botGone, noBots, notSent, notAgreed
+    /// The bot's environment is paired, and this phone couldn't open it: why.
+    case notOpened(String)
 
     public var words: String {
         switch self {
         case .noWords: "There was nothing to send."
         case .notPaired: "This phone isn't paired yet. Open MOSS to pair it."
-        case .unreachable(let name): "Can't reach \(name). Is it on?"
-        case .forgotten(let name): "\(name) isn't paired with this phone any more. Open MOSS to pair it again."
+        case .unreachable(let name): phoneText("Can't reach {0}. Is it on?", name)
+        case .forgotten(let name): phoneText("{0} isn't paired with this phone any more. Open MOSS to pair it again.", name)
         case .hostGone: "That bot's environment isn't paired with this phone any more."
+        case .notOpened(let why): why
         case .botGone: "That bot isn't there any more."
         case .noBots: "There are no bots yet. Open MOSS to make one."
         case .notSent: "Your message wasn't sent. Try it in MOSS."
+        case .notAgreed: phoneText("Open the app once and agree where your messages go.")
         }
     }
-    public var localizedStringResource: LocalizedStringResource { "\(words)" }
+    public var localizedStringResource: LocalizedStringResource { "\(phoneText(words))" }
 }
 
 /// Asks a bot from outside the app. The message goes the message box's own way (`ConversationModel.send`), over the app's own link. A
@@ -36,10 +40,10 @@ public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResour
         public func words(_ bot: String) -> String {
             switch self {
             case .answered(let text): text
-            case .working: "\(bot) is on it."
-            case .asks: "\(bot) needs you. Open MOSS."
-            case .silent: "\(bot) finished without an answer."
-            case .notDelivered: "\(bot) didn't get your message. Try it in MOSS."
+            case .working: phoneText("{0} is on it.", bot)
+            case .asks: phoneText("{0} needs you. Open MOSS.", bot)
+            case .silent: phoneText("{0} finished without an answer.", bot)
+            case .notDelivered: phoneText("{0} didn't get your message. Try it in MOSS.", bot)
             }
         }
     }
@@ -50,16 +54,22 @@ public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResour
     public nonisolated static let reach: Duration = .seconds(8)
     static let spoken = 600
 
+    /// The person has agreed to where messages go (`WhereMessagesGo`): the app asks as it is first opened with an environment.
+    public static var agreed: Bool { WhereMessagesGo.agreed() }
+
     /// `bot`: none means MOSS, the bot that comes with the app. Says the bot's name with how it went.
-    public static func ask(_ bot: DoorItem?, _ words: String, client: (any EngineClient)?, wake: Bool = false,
+    public static func ask(_ bot: DoorItem?, _ words: String, client: (any EngineClient)?, wake: Bool = false, agreed: Bool = true,
                            within time: Duration = PhoneAsk.time, reach: Duration = PhoneAsk.reach) async throws -> (bot: String, outcome: Outcome) {
         let end = ContinuousClock.now + time
         let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { throw DoorRefusal.noWords }
+        guard agreed else { throw DoorRefusal.notAgreed }
         guard let client, var host = await paired(client) else { throw DoorRefusal.notPaired }
         if let bot, bot.host != host.id {
-            guard let other = try? await client.selectHost(id: bot.host) else { throw DoorRefusal.hostGone }
-            host = other
+            do { host = try await client.selectHost(id: bot.host) } catch {
+                guard await client.hosts().contains(where: { $0.id == bot.host }) else { throw DoorRefusal.hostGone }
+                throw DoorRefusal.notOpened(await HostSwitch.words(for: error, to: bot.host, client, app: .moss))
+            }
         }
         // The app slept: its link may be gone without having said so.
         if wake { await client.networkChanged() }
@@ -97,7 +107,7 @@ public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResour
             switch await client.linkReach() {
             case .up: return
             case .notPaired: throw DoorRefusal.forgotten(name)
-            case .trying, .cantReach: if ContinuousClock.now >= end { throw DoorRefusal.unreachable(name) }
+            case .trying, .cantReach, .cantOpen: if ContinuousClock.now >= end { throw DoorRefusal.unreachable(name) }
             }
             try await Task.sleep(for: .milliseconds(200))
         }
@@ -152,9 +162,10 @@ public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResour
             }
         case .delivered(let subject, let id, let mark) where subject == bot.mainSession && id == mine:
             switch mark {
-            case .taken: taken = true
+            // (It waits no longer: its turn is the one that runs now, whether its request went out yet or not.)
+            case .taken, nil: taken = true
             case .notDelivered, .takenBack: ended = .notDelivered
-            case .queued, nil: break
+            case .queued: break
             }
         case .cardRequested(let card) where taken && (card.bot == bot.id || card.session == bot.mainSession): ended = .asks
         case .statusLine(let subject, let line) where subject == bot.mainSession:

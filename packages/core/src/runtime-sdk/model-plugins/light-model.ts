@@ -1,7 +1,7 @@
 // The light model a provider serves for a model family (`FAMILY_LIGHT_MODELS`): pure, over the catalog the caller hands in.
 // Nothing here reads a key, a setting or the credential store; `settings.ts` decides WHICH provider, this answers WHAT the
 // provider offers.
-import { modelEnded, type WinterCatalog, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
+import { modelEnded, pricingAt, type WinterCatalog, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
 import { choicesOf, choicesOn, FAMILY_DEFAULTS, FAMILY_LIGHT_MODELS, recommendsFamily } from "./family-defaults";
 
 type CatalogView = Pick<WinterCatalog, "families" | "models">;
@@ -58,8 +58,8 @@ export function lightModelsServedOn(catalog: CatalogView, providerId: string): L
   for (const familyId of Object.keys(FAMILY_LIGHT_MODELS).sort()) {
     const choice = lightModelOn(catalog, providerId, familyId);
     if (choice === undefined) continue;
-    const row = catalog.models.find((m) => m.key === choice.tag) as { pricing?: { value?: { inputPerMTokUsd?: number } } } | undefined;
-    out.push({ choice, price: row?.pricing?.value?.inputPerMTokUsd ?? Number.POSITIVE_INFINITY });
+    const stated = (catalog.models.find((m) => m.key === choice.tag) as WinterModelDescriptor | undefined)?.pricing?.value;
+    out.push({ choice, price: (stated && pricingAt(stated).inputPerMTokUsd) ?? Number.POSITIVE_INFINITY });
   }
   out.sort((a, b) => a.price - b.price || (a.choice.family < b.choice.family ? -1 : a.choice.family > b.choice.family ? 1 : 0));
   return out.map((o) => o.choice);

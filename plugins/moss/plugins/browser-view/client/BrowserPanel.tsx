@@ -21,7 +21,7 @@
 // The header. Lane F's panel host hands each panel its header row (`header`); the tab row is drawn there, inside
 // `.cl-panel__head-own`, and the host's title steps aside. Without a host row (the gallery, another host) the panel
 // draws the row itself, above the toolbar.
-import { useCore, useMenu, useOpenLink, usePluginApi, useViewFrame } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, useCore, useMenu, useOpenLink, usePluginApi, useViewFrame } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BrowserChrome } from "./BrowserChrome";
@@ -57,7 +57,16 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
 /** One sentence for a failure: what it was doing, then the browser's own reason when it gave one. */
 function describe(lead: string, error: unknown): string {
   const reason = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
-  return reason === "" ? lead : `${lead} ${reason}`;
+  return reason === "" ? lead : `${lead} ${saidWords(reason)}`;
+}
+
+/** A page can already have gone, or its environment can have stopped answering. */
+function pageGone(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return /^(not_found|no_tab|tab_closed|no_app|no_computer|offline|closed|computer_offline|timeout|not_yet)$/i.test(String(code))
+    || /\b(no (?:such )?(?:tab|page)|unknown (?:tab|page)|(?:tab|page) (?:is )?(?:gone|closed|not found|already closed))\b/i.test(String(e))
+    || /\b(shows no UI now|not connected|disconnected|offline|unreachable|out of reach|can['’]t be reached|connection (?:is )?closed|timed out|took longer than)\b/i.test(String(e))
+    || /\b(?:MOSS Code|engine|environment|browser) (?:is away|went away|isn['’]t running|is not running|didn['’]t come up)\b/i.test(String(e));
 }
 
 /** How the id of a tab begins that runs in another environment's browser (the protocol's `AWAY_TAB_PREFIX`). */
@@ -109,6 +118,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
 
   // Tabs this panel closed: a late report about one never brings it back.
   const closed = useRef(new Set<string>());
+  const refused = useRef(new Set<string>());
   // The list request in flight, so a late answer is dropped, and what the watch reported while it was out.
   const load = useRef({ n: 0, open: false, buffered: [] as (TabView | string)[] });
 
@@ -144,6 +154,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     setDevices({});
     setPicked(undefined);
     closed.current.clear();
+    refused.current.clear();
     const unwatch = api.watch((change) => {
       if (change.type === "closed") {
         if (load.current.open) load.current.buffered.push(change.id);
@@ -295,23 +306,31 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     }
   };
 
-  const close = async (id: string) => {
-    if (!api) return;
-    setError(null);
-    // The neighbour takes over at once; the browser catches up.
-    if (active?.id === id) {
-      const at = tabs.findIndex((t) => t.id === id);
-      setPicked((tabs[at + 1] ?? tabs[at - 1])?.id);
+  // Keep the page in its list until close succeeds. A second press dismisses
+  // this page even if the browser still refuses to close it.
+  const end = useCallback(async (id: string) => {
+    const again = refused.current.delete(id);
+    try { await api?.close(id); }
+    catch (e) {
+      if (!again && !pageGone(e)) {
+        refused.current.add(id);
+        throw e;
+      }
     }
     closed.current.add(id);
-    setDevices((cur) => withoutKey(cur, id));
-    setTabs((cur) => cur.filter((t) => t.id !== id));
+    setDevices(cur => withoutKey(cur, id));
+    setTabs(cur => cur.filter(t => t.id !== id));
+  }, [api]);
+
+  const close = async (id: string) => {
+    setError(null);
     try {
-      await api.close(id);
-    } catch (e) {
-      closed.current.delete(id);
-      fail(S.failed.close, e);
-    }
+      await end(id);
+      if (active?.id === id) {
+        const at = tabs.findIndex(t => t.id === id);
+        setPicked((tabs[at + 1] ?? tabs[at - 1])?.id);
+      }
+    } catch (e) { fail(S.failed.close, e); }
   };
 
   // As the host's page tab (see `PageHost`): a tab with no page takes an unclaimed page of the owner; with none free it shows an empty
@@ -351,9 +370,9 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   const control = host?.control;
   useEffect(() => {
     if (control === undefined || !api) return;
-    control.current = { close: async (page) => { closed.current.add(page); setTabs((cur) => cur.filter((t) => t.id !== page)); await api.close(page); } };
+    control.current = { close: end };
     return () => { control.current = null; };
-  }, [control, api]);
+  }, [control, api, end]);
 
   /** Opens one of the session's servers: here, or, of another environment, its page in the session's browser there. */
   const openServer = async (server: FoundServer): Promise<void> => {

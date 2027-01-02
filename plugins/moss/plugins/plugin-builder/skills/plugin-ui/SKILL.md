@@ -176,6 +176,9 @@ useHoldAwake(dirty); // true while the document has unsaved changes; false (or u
 
 It holds only the frame it is called in, and only while it is true: closing the part still removes it, and a frame whose
 layer stopped is still shown as stopped. Save the document (or tell your host half) when the user leaves it, not only on sleep.
+When your host half keeps a recent copy of the unsaved work, and the part brings it back or offers it the next time it opens, say
+so with `useHoldAwake(dirty, { kept: true })`: MOSS still asks before the part closes, and doesn't say that the work is lost.
+While the copy is well behind the work, say `{ kept: "older" }`: MOSS then says that the changes are lost.
 
 While it holds, MOSS asks before the panel closes, its tab is left, or the app quits or restarts. When the work is on disk and comes back by itself the next time the panel opens, without the person doing anything,
 say so and nothing is asked (the frame is still kept awake):
@@ -230,40 +233,6 @@ An effect plugin's manifest then holds `"ex-editor.effects": [{ "id": "sepia", "
 and its host module `export async function sepia(args, ctx) { … }`. The editor calls it with
 `await api.points.call("ex-editor.effects", { pluginId: e.pluginId, entryId: e.entryId }, "apply", { frame })`.
 
-## Putting a line on the island
-
-The island takes small items from any plugin and draws them itself. Fill its point `island.line` with an entry and give
-it a handler; the island calls the handler when MOSS isn't in front and draws what it returns: the first line on its closed strip,
-the lines on its open Needs you tab.
-
-```json
-"contributes": { "island.line": [{ "id": "render", "handler": "islandLine" }] }
-```
-
-```ts
-// host/index.ts: no arguments; return a line, or nothing when there is nothing to show
-export async function islandLine() {
-  return job ? { text: `Rendering frame ${job.done} of ${job.total}`, icon: "sync", progress: job.done / job.total } : undefined;
-}
-```
-
-- A line is `{ text, icon?, progress?, bot? }`. `text` is plain text, one line: no markup (it is drawn as text), control
-  characters become spaces, at most 80 characters. `icon` is one of `bolt`, `check`, `clock`, `info`, `sync`, `link`; any
-  other name draws no icon. `progress` is a number from 0 to 1 (a bar; anything else draws none). `bot` is the id of the
-  bot the line is about. The island writes your plugin's id, and the bot's name, beside the words: you never set those.
-- The island decides everything else: its style and size, how many lines show (at most four, two from one plugin, in
-  the order plugins were installed; the rest are counted), how often it asks (every two seconds on the open tab, about every six on the closed strip, never while MOSS is in
-  front or when no plugin fills the point; a handler that returns nothing a few times is left alone until plugins change or a bot starts work), and how long a line lasts: exactly as long as your handler returns it. Return nothing to remove
-  it; a plugin that is turned off, stopped or removed has no line. A handler that takes more than 1.5 seconds or throws
-  shows nothing that time, and one that fails three times running is left alone for 30 seconds.
-- A line never opens the island or raises it over the user's work: it is drawn on the closed strip (small, below it, only when
-  no card is waiting and MOSS isn't in front) or on the open Needs you tab, below the cards. The bot's name is written only
-  when your plugin is that bot's own (your id is the bot's id). Your handler runs as your plugin with your own capabilities and needs no `call:` and no capability of
-  its own; keep it quick and read your state, don't start work in it. A plugin whose handler needs a host half has one.
-- Your OK card says the plugin puts a line of text on the island, so the user has seen that before it shows.
-- Not here: a picture of your own (only the named icons), colours, sizes, links or buttons, and anything about another
-  plugin's lines.
-
 ## Asking the user
 
 `api.confirm("Delete the whole project?")` (a component or the host half; no capability) shows a sealed card that
@@ -313,7 +282,7 @@ screen, not the parts around you.
   stylesheet). CSS variables don't cross into another plugin's frame, so a host reads them and passes the values. The
   avatar plugin does so for its renderers: a renderer's frame fills the figure's place, and its props hold `{ mount,
   src, file, format, name, portrait? }` and `framing: { mode?, crop?, headroom? }`, the theme's
-  `--moss-avatar-framing` (`full`, `bust`, `waist`), `--moss-avatar-crop` and `--moss-avatar-headroom`, read again as
+  `--moss-avatar-framing` (`full`, `bust`, `waist`, or `face`: the face and a little more, for a circle), `--moss-avatar-crop` and `--moss-avatar-headroom`, read again as
   the place resizes. A renderer frames the figure by its own box and that `framing`.
 - **A renderer's mouth**: it fills MOSS Voice's point `moss.voice.speech` (an entry, `{ "id": "mouth" }`) and hears
   `{ bot, frames: [{ t, rms, centroid? }], cut? }` with `api.points.onMessage("moss.voice.speech", …)`: levels stamped in
@@ -403,7 +372,7 @@ for `got` of `size` to draw progress, and ask the person before you fetch from a
 MOSS has no avatar of its own; the bundled avatar plugin (`moss/character`) shows one figure at a time and declares its
 own points. A renderer fills its UI spot `moss.character.renderer` keyed by a format of its own, and declares the format
 in `moss.character.formats` (`{ id, format, name, capabilities: ["lipsync", "expressions", …] }`); a pack fills
-`moss.character.packs` (`{ id, name, file, format, portrait?, license? }`, the model's files beside `file` coming along by
+`moss.character.packs` (`{ id, name, file, format, portrait?, license?, states? }`, `states` saying by the model's own names what it wears and does in each state, `{ "done": { "expression": "smile", "motions": ["nod"] } }`, of `idle`, `listening`, `thinking`, `working`, `asking`, `stuck`, `done`, `asleep`; at `idle` one of the motions plays now and then; the model's files beside `file` coming along by
 the kinds the point declares). The avatar plugin sends `{ mount, cue }` on the renderer spot for the drawing whose `mount`
 prop it is, and the renderer sends back `{ mount, names }` (what its model answers to) and `{ mount, box }` (where the
 figure stands) with `api.points.send`. The helpers MOSS's own renderers use are in `@waifucave/moss-plugin-sdk/ui`, the one

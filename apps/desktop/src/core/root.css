@@ -1,6 +1,6 @@
 /* The core root: transparent, so the window's material shows through wherever the shell lets it. The layer's frame says the
    same colour scheme its document does (layer.css): an iframe whose scheme differs from its document's gets an OPAQUE canvas
-   (#121212 in dark mode), which is what drew a dark box behind the island and the pill. */
+   (#121212 in dark mode), which is what drew a dark box behind the pill. */
 :root { color-scheme: light dark; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
 body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--moss-color-text, CanvasText); display: flex; flex-direction: column; }
@@ -18,6 +18,10 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 #moss-banner button, #moss-banner a, #moss-release button, .moss-page button, .moss-page input, .moss-page a, .moss-page select, .moss-page textarea, .moss-core-note button, .moss-core-note a { -webkit-app-region: no-drag; }
 #moss-banner[hidden], #moss-release[hidden] { display: none; }
 #moss-banner button, #moss-release button, .moss-core-note button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid currentColor; background: transparent; color: inherit; cursor: default; }
+/* Beside a sentence of two lines the button keeps its own words on one. */
+#moss-banner button, #moss-release button { flex: none; white-space: nowrap; }
+/* The start page with something to say stays under the core's own pages (the plugin manager of a window nothing fills), its banners and the drag strip. */
+.start[data-phase="told"] { z-index: 5; }
 .moss-core-note { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; padding: 24px; background: var(--moss-color-canvas, Canvas); color: var(--moss-color-text, CanvasText); }
 .moss-core-note p { margin: 0; max-width: 46ch; }
 
@@ -62,6 +66,10 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 .moss-page, .moss-notices__panel { accent-color: var(--moss-color-accent, CanvasText); }
 .moss-page :focus-visible, .moss-notices__panel :focus-visible, .moss-notices__pill:focus-visible { outline: var(--moss-focus-ring-width, 1.5px) solid var(--moss-focus-ring-color, var(--moss-color-focus, CanvasText)); outline-offset: var(--moss-focus-ring-offset, -2px); }
 .moss-page :where(textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="color"], [type="image"])):focus-visible, .moss-notices__panel :where(textarea, input:not([type="checkbox"], [type="radio"], [type="button"])):focus-visible { outline: none; }
+
+/* The person's own card stands over the window, in a window of its own: this one is dimmed under it, as under Settings. */
+#moss-dim { position: fixed; inset: 0; z-index: 25; background: var(--moss-color-scrim, light-dark(#00000033, #00000080)); }
+#moss-dim[hidden] { display: none; }
 
 /* Start in normal flow. Main opts into floating only while no sealed card
    waits. Even a corner overlay can otherwise invalidate the whole shell frame. MOSS's own shell draws the bell itself then. */

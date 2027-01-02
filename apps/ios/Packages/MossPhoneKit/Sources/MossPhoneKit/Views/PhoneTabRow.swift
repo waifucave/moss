@@ -12,14 +12,32 @@ final class PhoneTabScrub {
     var hover: Hover?
 }
 
+/// The rounded MOSS Code app tile, using the same master as the launch screen.
+@MainActor
+func codeAppIcon(side: CGFloat, scale: CGFloat) -> UIImage {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = scale
+    let size = CGSize(width: side, height: side)
+    return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+        let context = renderer.cgContext
+        let rect = CGRect(origin: .zero, size: size)
+        let radius = side * 0.225
+        context.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        context.setFillColor(UIColor(Theme.color(hex: "#221D1C")).cgColor)
+        context.fillPath()
+        context.translateBy(x: side * 0.14, y: side * 0.14)
+        context.scaleBy(x: side * 0.0072, y: side * 0.0072)
+        StartMark.drawGold(.code, in: context)
+    }.withRenderingMode(.alwaysOriginal)
+}
+
 struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
     @Binding var selection: Choice
     let items: [(Choice, String, MossIcon)]
-    var shardChoice: Choice? = nil
+    var codeHome: Choice? = nil
     let scrub: PhoneTabScrub
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var scale
-    @Environment(\.personalShard) private var design
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeUIView(context: Context) -> PhoneTabStrip {
@@ -29,13 +47,10 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
     func updateUIView(_ strip: PhoneTabStrip, context: Context) {
         strip.choose = { selection = items[$0].0 }
         strip.reduceMotion = reduceMotion || Motion.stillForTests
-        if strip.renderedScheme != scheme || strip.renderedScale != scale || strip.renderedDesign != design {
+        if strip.renderedScheme != scheme || strip.renderedScale != scale {
             for (index, item) in items.enumerated() {
-                if item.0 == shardChoice {
-                    let renderer = ImageRenderer(content: ShardFrame(size: 23, time: nil)
-                        .environment(\.personalShard, design).environment(\.colorScheme, scheme))
-                    renderer.scale = scale
-                    let image = renderer.uiImage?.withRenderingMode(.alwaysOriginal) ?? item.2.template(side: 22, scale: scale)
+                if item.0 == codeHome {
+                    let image = codeAppIcon(side: 23, scale: scale)
                     strip.setIcon(index, outline: image, filled: image)
                 } else {
                     let icon = item.2.template(side: 22, scale: scale)
@@ -45,7 +60,6 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
             }
             strip.renderedScheme = scheme
             strip.renderedScale = scale
-            strip.renderedDesign = design
         }
         if let index = items.firstIndex(where: { $0.0 == selection }) {
             strip.select(index)
@@ -102,7 +116,6 @@ final class PhoneTabStrip: UIView {
     var reduceMotion = false
     var renderedScheme: ColorScheme?
     var renderedScale: CGFloat?
-    var renderedDesign: ShardDesign?
 
     private let restingSize: CGSize
     private let buttons: [UIButton]
@@ -306,8 +319,9 @@ private struct PhoneTabPreview<Choice: Hashable>: View {
     let scrub: PhoneTabScrub
     let items: [(Choice, String, MossIcon)]
     let selected: Choice
-    let shardChoice: Choice?
+    let codeHome: Choice?
     let bottom: CGFloat
+    @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -321,8 +335,8 @@ private struct PhoneTabPreview<Choice: Hashable>: View {
                     .opacity(item.0 == selected ? 0.6 : 1)
                 if item.0 != selected {
                     Group {
-                        if item.0 == shardChoice {
-                            ShardFrame(size: 100, time: nil).saturation(0)
+                        if item.0 == codeHome {
+                            Image(uiImage: codeAppIcon(side: 100, scale: scale)).saturation(0)
                         } else {
                             Image(uiImage: item.2.template(side: 96, selectedTab: true)).renderingMode(.template)
                         }
@@ -379,6 +393,17 @@ extension EnvironmentValues {
 /// The tab row and the most that stands under it.
 enum PhoneTabMetrics { static let row: CGFloat = 44, under: CGFloat = 24, room = row + under }
 
+extension CGFloat {
+    /// A place on the screen that a view's own room is set by, measured again: taken only when it moved. Set anew for a rounding's difference, the view is
+    /// laid out again, measured again and so on without an end: at some text sizes the message box's foot went between 874 and 873.9999999999999 some 400
+    /// times a second, and the app never came to rest.
+    mutating func moves(to place: CGFloat) { if abs(place - self) >= 0.1 { self = place } }
+    /// A height that something under or over it goes by, and so moves it: taken only when it is another by a whole point. Everything stands on whole pixels, so the same box measures up to half a
+    /// point more or less from another place. MOSS Code's message box over the photos differed by 0.218 that way, and by just as much the page changed its height some seventy times a second,
+    /// without coming to rest (the smallest iPhone, the largest letters, pictures in the message).
+    mutating func grows(to height: CGFloat) { if abs(height - self) >= 1 { self = height } }
+}
+
 /// A full-bleed transcript can extend through the outer safe area. Reserve only
 /// the part of its composer that would otherwise overlap the tab row.
 struct PhoneBar<Accessory: View>: View {
@@ -397,7 +422,7 @@ struct PhoneBar<Accessory: View>: View {
                 if let fadesInto, tabTop != nil { FadeInto(page: fadesInto).frame(height: FadeInto.height).accessibilityHidden(true).allowsHitTesting(false) }
             }
             .padding(.bottom, tabTop.map { min(PhoneTabMetrics.room, max(0, foot - $0)) } ?? 0)
-            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { foot = $0 }
+            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { foot.moves(to: $0) }
     }
 }
 
@@ -438,7 +463,7 @@ private struct EndsAtTabs: ViewModifier {
             // Its bar draws the fade (`fadesInto`). With the system's own over it a text half behind the bar was too pale to read.
             .scrollEdgeEffectHidden(tabTop != nil, for: .bottom)
             .padding(.bottom, tabTop.map { min(PhoneTabMetrics.room, max(0, end - $0)) } ?? 0)
-            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { end = $0 }
+            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { end.moves(to: $0) }
             .ignoresSafeArea(.container, edges: tabTop == nil ? [] : .bottom)
     }
 }
@@ -447,8 +472,8 @@ extension View {
     func endsAtTabs() -> some View { modifier(EndsAtTabs()) }
     /// `under`: whether a tab row stands there; in the iPad's right sidebar none does. `page`: the ground it fades into.
     @ViewBuilder func fadesUnderTabs(_ under: Bool = true, page: Color = Color(uiColor: .systemBackground)) -> some View { if under { modifier(FadesUnderTabs(page: page)) } else { self } }
-    func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, MossIcon)], shardChoice: T? = nil) -> some View {
-        modifier(PhoneTabInset(selection: selection, items: items, shardChoice: shardChoice))
+    func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, MossIcon)], codeHome: T? = nil) -> some View {
+        modifier(PhoneTabInset(selection: selection, items: items, codeHome: codeHome))
     }
 }
 
@@ -458,13 +483,17 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
     @Environment(\.threadPresented) private var threadPresented
     @Binding var selection: Choice
     let items: [(Choice, String, MossIcon)]
-    let shardChoice: Choice?
+    let codeHome: Choice?
     @Environment(\.pageBounds) private var bounds
-    @State private var keyboard = false
+    @State private var keys = false
+    /// The photos opened or closed: counted, so that this is asked again once they have.
+    @State private var photosTurned = 0
     @State private var scrub = PhoneTabScrub()
 
     func body(content: Content) -> some View {
-        GeometryReader { page in
+        // The keyboard stands at the foot, or the photos in its place. Asked here, once, for everything below.
+        let photos = photosTurned >= 0 && PhotoKeys.shared.open, keyboard = keys || photos
+        return GeometryReader { page in
             let bottom = page.frame(in: .global).maxY
             let clearance = bounds.isEmpty ? 0 : min(PhoneTabMetrics.under, max(0, bottom - bounds.maxY))
             // The bar must participate in the page proposal. Giving the destination
@@ -474,7 +503,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 .overlay {
                     if !keyboard && !threadPresented {
                         PhoneTabPreview(scrub: scrub, items: items, selected: selection,
-                                        shardChoice: shardChoice, bottom: clearance + 44)
+                                        codeHome: codeHome, bottom: clearance + 44)
                     }
                 }
                 .environment(\.phoneTabTop, keyboard ? nil : bottom - clearance - PhoneTabMetrics.row)
@@ -482,11 +511,13 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 // Message field. Each destination owns its own scroll effects.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if !keyboard && !threadPresented {
-                        PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice, scrub: scrub)
+                        PhoneTabRow(selection: $selection, items: items, codeHome: codeHome, scrub: scrub)
                             // Other tabs, another strip.
                             .id(items.map(\.1))
                             .overlay(alignment: .top) { PhoneTabName(scrub: scrub, items: items) }
                             .padding(.bottom, clearance)
+                            // Gone at once, as under the keyboard: fading, it could be left standing under the photos that come up over it.
+                            .transition(.identity)
                     } else if !keyboard {
                         // Keep the composer in place. The UIKit buttons themselves must leave the tree.
                         Color.clear.frame(height: PhoneTabMetrics.row + clearance).accessibilityHidden(true)
@@ -494,12 +525,13 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 }
                 .frame(width: page.size.width, height: page.size.height, alignment: .bottom)
         }
-        .ignoresSafeArea(.container, edges: .bottom)
+        .ignoresSafeArea(photos ? .all : .container, edges: .bottom)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
             guard AttachedKeyboard.bringsKeys(note) else { return }
             scrub.hover = nil
-            keyboard = true
+            keys = true
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keys = false }
+        .onReceive(NotificationCenter.default.publisher(for: PhotoKeys.changed).receive(on: RunLoop.main)) { _ in photosTurned += 1 }
     }
 }

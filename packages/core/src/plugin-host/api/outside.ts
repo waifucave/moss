@@ -16,6 +16,8 @@
 // * The folders (`host.outside.read`): `outsideReadFolders` turns them into real paths for the plugin's host process's
 //   fence, read only, never inside the MOSS home (the fence's last denies, the Keychain's files and the tools'
 //   credential files, still hold).
+// * A program of the person's that macOS still has to ask them about (platform/first-open.ts) isn't started by what runs by itself: a call made for
+//   the engine or for the plugin itself (a usage reader). One made for the person or a session goes ahead.
 // * A program in one of the plugin's own downloads (`download:<name>/<path>`): the file that download placed, only while
 //   its hash matched and the file is still the one checked (its size and modification time, `plugin-downloads/
 //   program.ts`), reached through no link. It is the plugin's own file, so "of yours" doesn't apply; the list is the grant.
@@ -32,11 +34,13 @@
 //   covers a server or a spawn: a name is unique across both.
 // * Everything else the plugin does stays fenced as before.
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { outputOf } from "../../platform/program-answer";
 import { parseStagedProgram, STAGED_PROGRAM_PREFIX } from "@waifucave/moss-plugin-sdk";
+import { realPathSync } from "../../real-path";
+import { foldersHere, outsideWritesOf } from "../../registry/outside-homes";
 import { inPlaced } from "../../registry/placed";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { OUTSIDE_OUTPUT_MAX, OUTSIDE_TIMEOUT_MAX_MS, OUTSIDE_TIMEOUT_MS } from "@waifucave/moss-plugin-sdk/api-calls";
@@ -44,7 +48,10 @@ import type { HostProcess } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import type { PluginRecord } from "../../contracts/plugin-registry";
 import { parseDownloadProgram, type PluginDownloads } from "../../plugin-downloads";
-import { spawnPlan } from "../../agents/process/spawn-plan";
+import { cmdReadsPath, spawnPlan } from "../../agents/process/spawn-plan";
+import { programStart } from "../../agents/program-path";
+import { findOnPath, realPathOf } from "../../platform/find-program";
+import { firstOpen, notOpenedYet, type FirstOpen } from "../../platform/first-open";
 import type { PluginServers } from "./outside-servers";
 import type { PluginSpawns } from "./outside-spawns";
 import type { ApiHandlers } from "./router";
@@ -83,8 +90,8 @@ function stagedSite(program: string, path: string, pluginId: string, staged: Sta
   const placed = staged.inPlace?.get(topPluginIdOf(pluginId));
   const inPlace = placed !== undefined && inPlaced(placed.folders, path);
   try {
-    copy = realpathSync(inPlace ? dirname(placed.tree) : staged.dir);
-    tree = realpathSync(inPlace ? placed.tree : join(staged.dir, topPluginIdOf(pluginId)));
+    copy = realPathSync(inPlace ? dirname(placed.tree) : staged.dir);
+    tree = realPathSync(inPlace ? placed.tree : join(staged.dir, topPluginIdOf(pluginId)));
   } catch {
     throw new ContractError("refused", `${program} isn't staged on this environment, so it doesn't run`);
   }
@@ -216,11 +223,11 @@ export async function resolveOutsideProgramAsync(
  *  own downloads (checked, `downloadDir` its download's folder), a file the build staged for its tree (checked,
  *  `resolveStagedProgram`), or a program of the user's (found on the PATH or by its absolute path, never in MOSS's
  *  folder, the plugin's own or one it can write). Throws a `ContractError` saying why not. */
-export function resolveOutsideProgram(
+export async function resolveOutsideProgram(
   program: string,
   ctx: { pluginId: string; record: Pick<PluginRecord, "manifest" | "folder"> | undefined },
   o: { mossHome: string; path: string | undefined; writable: readonly string[]; downloads?: Pick<PluginDownloads, "program">; staged?: StagedPrograms },
-): { at: string; downloadDir?: string } {
+): Promise<{ at: string; downloadDir?: string }> {
   const s = parseStagedProgram(program);
   if (s !== undefined) return { at: resolveStagedProgram(program, s.path, ctx.pluginId, o.staged) };
   if (program.startsWith(STAGED_PROGRAM_PREFIX)) throw new ContractError("invalid", `${program} isn't a file the build staged: "staged:" and a plain path from the tree's top folder`);
@@ -234,11 +241,12 @@ export function resolveOutsideProgram(
     return { at: placed.path, downloadDir: placed.folder };
   }
   if (program.startsWith("download:")) throw new ContractError("invalid", `${program} isn't a file of one of its downloads: "download:", the download's name, "/" and a plain path in it`);
-  const roots = notTheUsers({ mossHome: o.mossHome, ...(ctx.record?.folder !== undefined ? { folder: ctx.record.folder } : {}), writable: o.writable });
-  const at = findProgram(program, o.path, roots);
+  const roots = await notTheUsers({ mossHome: o.mossHome, ...(ctx.record?.folder !== undefined ? { folder: ctx.record.folder } : {}), writable: o.writable });
+  const at = await findProgram(program, o.path, roots);
   if (at === undefined) throw new ContractError("failed", `${program} isn't on your PATH`);
   // "Of yours": never a program in MOSS's folder, the plugin's own or one it can write, however it is reached.
-  if (roots.some((r) => inside(real(at), r))) {
+  const really = await realPathOf(at);
+  if (roots.some((r) => inside(really, r))) {
     throw new ContractError("refused", `${program} is in MOSS's folder, ${ctx.pluginId}'s own or one it can write, so it isn't a program of yours; it doesn't run`);
   }
   return { at };
@@ -266,18 +274,12 @@ const inside = (p: string, root: string, windows: boolean = process.platform ===
 /** The folders a plugin's host process reads outside its sandbox: its manifest's `host.outside.read`, in the user's home,
  *  as real paths; never the MOSS home or anything in it, and never the whole home. */
 export function outsideReadFolders(record: Pick<PluginRecord, "manifest"> | undefined, o: { userHome: string; mossHome: string }): string[] {
-  const home = real(o.userHome);
-  const moss = real(o.mossHome);
-  const out: string[] = [];
-  for (const p of outsideOf(record).read) {
-    const at = expandUserPath(p, o.userHome);
-    const r = real(at);
-    // Never the whole home or a folder that holds it (`/Users`), never MOSS's home, in it or holding it.
-    if (r === "/" || inside(home, r) || inside(r, moss) || inside(moss, r)) continue;
-    out.push(r);
-    if (r !== at) out.push(at);
-  }
-  return [...new Set(out)];
+  return foldersHere(outsideOf(record).read, o);
+}
+
+/** The folders of the user's it reads and writes there: its manifest's `host.outside.write`, held to the same. */
+export function outsideWriteFolders(record: Pick<PluginRecord, "manifest"> | undefined, o: { userHome: string; mossHome: string }): string[] {
+  return foldersHere(outsideWritesOf(record?.manifest).host, o);
 }
 
 /** What Windows runs by name: `PATHEXT`'s programs MOSS can start (`.exe`, `.com`, and `.cmd`/`.bat` through `cmd.exe`), in its order. */
@@ -298,26 +300,14 @@ export function envValue(env: Readonly<Record<string, string | undefined>>, name
  *  skipping any PATH folder inside one of `skip` (the MOSS home, the plugin's own folder and what it can write).
  *  On Windows the folders are split on `;`, the name is tried with each of `PATHEXT`'s program extensions (`.exe`,
  *  `.com`, `.cmd`, `.bat`; one that already has one is tried as it is), and there is no execute bit to look for. */
-export function findProgram(name: string, path: string | undefined, skip: readonly string[] = [], o: { platform?: NodeJS.Platform; pathext?: string } = {}): string | undefined {
+export async function findProgram(name: string, path: string | undefined, skip: readonly string[] = [], o: { platform?: NodeJS.Platform; pathext?: string } = {}): Promise<string | undefined> {
   const windows = (o.platform ?? process.platform) === "win32";
   if ((windows ? win32 : { isAbsolute }).isAbsolute(name)) return name;
-  const roots = skip.map(real);
-  const extensions = windows ? windowsExtensions(o.pathext ?? envValue(process.env, "PATHEXT", true)) : [""];
-  const names = windows ? [...(extensions.some((e) => name.toLowerCase().endsWith(e)) ? [name] : []), ...extensions.map((e) => name + e)] : [name];
-  for (const raw of (path ?? "").split(windows ? ";" : ":")) {
-    const dir = windows ? raw.trim().replace(/^"(.*)"$/, "$1") : raw;
-    if (dir === "" || !(windows ? win32 : { isAbsolute }).isAbsolute(dir)) continue;
-    const d = real(dir);
-    if (roots.some((r) => inside(d, r, windows))) continue;
-    for (const n of names) {
-      const at = join(dir, n);
-      try {
-        const st = statSync(at);
-        if (st.isFile() && (windows || (st.mode & 0o111) !== 0)) return at;
-      } catch { /* not here */ }
-    }
-  }
-  return undefined;
+  const roots = await Promise.all(skip.map(realPathOf));
+  return findOnPath(name, path, {
+    windows, extensions: windows ? windowsExtensions(o.pathext ?? envValue(process.env, "PATHEXT", true)) : [],
+    counts: async (dir) => { const d = await realPathOf(dir); return !roots.some((r) => inside(d, r, windows)); },
+  });
 }
 
 /** Reads a stream to text, keeping at most `max` bytes. `onText`, when given, sees every chunk as text (all of it, also
@@ -348,8 +338,8 @@ export function userEnv(): Record<string, string> {
 
 /** The folders a plugin's program may never be in, for "of yours" to hold: the MOSS home, the plugin's own folder,
  *  and the folders it can write (its picks with write access), as real paths. */
-export function notTheUsers(o: { mossHome: string; folder?: string; writable?: readonly string[] }): string[] {
-  return [...new Set([o.mossHome, ...(o.folder !== undefined ? [o.folder] : []), ...(o.writable ?? [])].map(real))];
+export async function notTheUsers(o: { mossHome: string; folder?: string; writable?: readonly string[] }): Promise<string[]> {
+  return [...new Set(await Promise.all([o.mossHome, ...(o.folder !== undefined ? [o.folder] : []), ...(o.writable ?? [])].map(realPathOf)))];
 }
 
 /** Where a program runs, and what a plugin's folders are judged against, when the daemon names no user home (a test's,
@@ -373,7 +363,12 @@ export function outsideApi(o: {
   downloads?: Pick<PluginDownloads, "program">;
   /** The build's verified copy: a file the build staged for a plugin's tree (`staged:<path>`) runs only with it. */
   staged?: StagedPrograms;
+  /** Whether macOS still has to ask about a program; the engine's own by default. */
+  firstOpen?: Pick<FirstOpen, "asks" | "answered">;
 }): ApiHandlers {
+  const first = o.firstOpen ?? firstOpen;
+  /** The programs left alone, by plugin and name: each is said once in the log, until it is started. */
+  const left = new Set<string>();
   const userHome = o.userHome ?? noUserHome();
   const moss = real(o.mossHome);
   return {
@@ -392,7 +387,17 @@ export function outsideApi(o: {
       if (inside(real(cwd), moss)) throw new ContractError("refused", `outside.run doesn't run a program in MOSS's own folder (${opts.cwd as string})`);
       const timeoutMs = typeof opts.timeoutMs === "number" && Number.isFinite(opts.timeoutMs) ? Math.min(OUTSIDE_TIMEOUT_MAX_MS, Math.max(1_000, Math.floor(opts.timeoutMs))) : OUTSIDE_TIMEOUT_MS;
       const env = userEnv();
-      const { at } = resolveOutsideProgram(program, ctx, { mossHome: o.mossHome, path: o.path?.() ?? envValue(env, "PATH"), writable: o.writable?.(ctx.pluginId) ?? [], ...(o.downloads !== undefined ? { downloads: o.downloads } : {}), ...(o.staged !== undefined ? { staged: o.staged } : {}) });
+      const { at } = await resolveOutsideProgram(program, ctx, { mossHome: o.mossHome, path: o.path?.() ?? envValue(env, "PATH"), writable: o.writable?.(ctx.pluginId) ?? [], ...(o.downloads !== undefined ? { downloads: o.downloads } : {}), ...(o.staged !== undefined ? { staged: o.staged } : {}) });
+      // MOSS's own files (a download it checked, a staged one) have no mark and nobody to ask.
+      const theirs = parseStagedProgram(program) === undefined && parseDownloadProgram(program) === undefined;
+      const byItself = ctx.caller?.kind !== "user" && ctx.caller?.kind !== "session" && ctx.caller?.kind !== "peer";
+      const key = `${ctx.pluginId}\0${program}`;
+      if (theirs && byItself && await first.asks(at)) {
+        if (!left.has(key)) o.log?.(`[plugins] ${ctx.pluginId}: ${notOpenedYet(program)}`);
+        left.add(key);
+        throw new ContractError("refused", notOpenedYet(program));
+      }
+      left.delete(key);
       // `closeInputAfter`: the program's input stays open after `input` is written, until its output holds this text.
       const closeAfter = opts.closeInputAfter;
       if (closeAfter !== undefined) {
@@ -402,11 +407,13 @@ export function outsideApi(o: {
       let timedOut = false;
       const held = typeof closeAfter === "string";
       // A `.cmd` or `.bat` (an npm bin's shim) runs through `cmd.exe` with each part quoted, as every other program MOSS starts does.
+      const [start, ...before] = await programStart(at, env);
       let plan: ReturnType<typeof spawnPlan>;
       try {
-        plan = spawnPlan(at, argv as string[]);
+        plan = spawnPlan(start, [...before, ...(argv as string[])]);
       } catch (err) {
-        throw new ContractError("invalid", `outside.run can't pass ${program} those arguments: ${err instanceof Error ? err.message : String(err)}`);
+        const why = err instanceof Error ? err.message : String(err);
+        throw new ContractError("invalid", cmdReadsPath(start) ? `outside.run can't start ${program} from where it is: ${why}` : `outside.run can't pass ${program} those arguments: ${why}`);
       }
       const child = Bun.spawn([plan.file, ...plan.args], {
         windowsVerbatimArguments: plan.verbatim,
@@ -446,6 +453,7 @@ export function outsideApi(o: {
         }
         const ended = timedOut ? "its time ran out" : child.signalCode !== null && child.signalCode !== undefined ? `signal ${child.signalCode}` : `exit ${code}`;
         o.log?.(`[plugins] ${ctx.pluginId} ran ${program} outside its sandbox: ${ended}`);
+        if (theirs && !byItself && !timedOut && code === 0) await first.answered(at);
         return {
           code: child.signalCode !== null && child.signalCode !== undefined ? null : code,
           stdout: out.text, stderr: err.text,

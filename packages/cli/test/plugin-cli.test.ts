@@ -9,6 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync as realpathJs, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { installPlugin } from "@waifucave/moss-core";
 import {
   ensurePluginScope,
   pluginManagerOptionsFor,
@@ -84,7 +85,7 @@ describe("no-daemon path (the adapter directly)", () => {
     return { cwd: process.cwd(), mossHome, door: undefined };
   }
 
-  test("install <name>@<marketplace> after marketplace add; list reflects it enabled", async () => {
+  test("a marketplace install waits for an engine that can show the OK card", async () => {
     const mossHome = mkdtempSync(join(tmpdir(), "moss-plugin-cli-"));
     const mktDir = mkdtempSync(join(tmpdir(), "moss-plugin-cli-mkt-"));
     writeMarketplace(mktDir, [{ name: "p", source: ".", version: "1.0.0" }]);
@@ -93,28 +94,26 @@ describe("no-daemon path (the adapter directly)", () => {
     expect(mktOutcome.ok).toBe(true);
 
     const installOutcome = await runPluginInstallRoute(deps(mossHome), "p@m", "user");
-    expect(installOutcome.ok).toBe(true);
-    expect(renderPluginInstallOutcome(installOutcome)).toContain("installed p v1.0.0");
+    expect(installOutcome.ok).toBe(false);
+    expect(renderPluginInstallOutcome(installOutcome)).toContain("MOSS");
 
     const listOutcome = await runPluginListRoute(deps(mossHome));
     expect(listOutcome.ok).toBe(true);
     if (listOutcome.ok) {
-      expect(listOutcome.plugins).toEqual([{ id: "p", version: "1.0.0", installPath: mktDir, scope: "user", enabled: true, marketplace: "m" }]);
-      expect(renderPluginListOutcome(listOutcome)).toContain("p@m v1.0.0");
+      expect(listOutcome.plugins).toEqual([]);
     }
   });
 
-  test("install from a bare folder (no @marketplace): registers the folder as a marketplace and installs its one plugin", async () => {
+  test("a folder install also needs an engine to show its OK card", async () => {
     const mossHome = mkdtempSync(join(tmpdir(), "moss-plugin-cli-"));
     const dir = mkdtempSync(join(tmpdir(), "moss-plugin-cli-folder-"));
     writeMarketplace(dir, [{ name: "solo", source: "." }]);
 
     const outcome = await runPluginInstallRoute(deps(mossHome), dir, undefined);
-    expect(outcome.ok).toBe(true);
-    if (outcome.ok) expect(outcome.plugin).toEqual({ id: "solo", installPath: dir, scope: "user" });
+    expect(outcome.ok).toBe(false);
 
     const listOutcome = await runPluginListRoute(deps(mossHome));
-    expect(listOutcome.ok && listOutcome.plugins[0]?.enabled).toBe(true);
+    expect(listOutcome.ok && listOutcome.plugins).toEqual([]);
   });
 
   test("install from a multi-plugin folder is refused, naming the marketplace add fallback", async () => {
@@ -132,7 +131,8 @@ describe("no-daemon path (the adapter directly)", () => {
     const mktDir = mkdtempSync(join(tmpdir(), "moss-plugin-cli-mkt2-"));
     writeMarketplace(mktDir, [{ name: "p", source: "." }]);
     await runPluginMarketplaceAddRoute(deps(mossHome), mktDir);
-    await runPluginInstallRoute(deps(mossHome), "p@m", "user");
+    await installPlugin(pluginManagerOptionsFor(mossHome, undefined), "p@m", "user");
+    expect(renderPluginListOutcome(await runPluginListRoute(deps(mossHome)))).toContain("p@m");
 
     const disableOutcome = await runPluginSetEnabledRoute(deps(mossHome), "p@m", "user", false);
     expect(disableOutcome).toEqual({ ok: true, spec: "p@m", scope: "user", enabled: false });
@@ -152,9 +152,21 @@ describe("no-daemon path (the adapter directly)", () => {
     writeMarketplace(mktDir, [{ name: "p", source: "." }]);
     await runPluginMarketplaceAddRoute(deps(mossHome), mktDir);
     expect((await runPluginMarketplaceListRoute(deps(mossHome))).ok).toBe(true);
+    expect(await runPluginMarketplaceUpdateRoute(deps(mossHome))).toEqual({ ok: true });
     const removeOutcome = await runPluginMarketplaceRemoveRoute(deps(mossHome), "m");
     expect(removeOutcome).toEqual({ ok: true, name: "m" });
   });
+});
+
+test("remove and update with no marketplace added say so, with and without an engine", async () => {
+  const mossHome = mkdtempSync(join(tmpdir(), "moss-plugin-cli-none-"));
+  const raw = async () => { throw new Error("ENOENT: no such file or directory, mkdir '/x/plugins/known_marketplaces.json.lock' (code -32603)"); };
+  const door = { pluginMarketplaceRemove: raw, pluginMarketplaceUpdate: raw, pluginMarketplaceList: async () => ({ ok: true, marketplaces: [] }) } as unknown as PluginDoor;
+  const current = { ...door, pluginMarketplaceUpdate: async () => ({ ok: true as const }) };
+  for (const d of [{ cwd: mossHome, mossHome }, { cwd: mossHome, mossHome, door }, { cwd: mossHome, mossHome, door: current }]) {
+    expect(await runPluginMarketplaceRemoveRoute(d, "m")).toEqual({ ok: false, message: 'no marketplace is named "m": none is added yet (moss plugin claude marketplace add <source>)' });
+    expect(await runPluginMarketplaceUpdateRoute(d)).toEqual({ ok: false, message: "no marketplace is added yet (moss plugin claude marketplace add <source>)" });
+  }
 });
 
 describe("daemon path (a fake door)", () => {
@@ -169,7 +181,7 @@ describe("daemon path (a fake door)", () => {
       async pluginUpdate(spec) { calls.push(`update:${spec}`); return { ok: true, plugin: { id: spec.split("@")[0]!, installPath: "/tmp/x", scope: "user" } }; },
       async pluginMarketplaceAdd(source) { calls.push(`marketplaceAdd:${source}`); return { ok: true, marketplace: { name: "m", source, kind: "directory", path: source } }; },
       async pluginMarketplaceRemove(name) { calls.push(`marketplaceRemove:${name}`); return { ok: true, name }; },
-      async pluginMarketplaceList() { calls.push("marketplaceList"); return { ok: true, marketplaces: [] }; },
+      async pluginMarketplaceList() { calls.push("marketplaceList"); return { ok: true, marketplaces: [{ name: "another", source: "/sample", kind: "directory", path: "/sample" }] }; },
       async pluginMarketplaceUpdate(name) { calls.push(`marketplaceUpdate:${name ?? ""}`); return { ok: true }; },
     };
   }
@@ -204,6 +216,7 @@ describe("daemon path (a fake door)", () => {
       "setEnabled:p@m:user:false",
       "uninstall:p@m:user",
       "marketplaceRemove:m",
+      "marketplaceList",
       "marketplaceList",
       "marketplaceUpdate:",
     ]);

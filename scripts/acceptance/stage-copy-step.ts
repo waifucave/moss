@@ -40,11 +40,13 @@ export function copyOkLines(): string[] {
 /** The copy's manifest: the bundled avatar plugin's, with an id and a name of its own, its points renamed to its id, and its
  *  client built to one module. Its capabilities are the bundled plugin's own, so what it may do is what its OK card says. */
 export function copyManifest(): Record<string, unknown> {
-  const src = JSON.parse(renamed(readFileSync(join(PLUGINS, "character", "moss.json"), "utf8"))) as Record<string, unknown> & { contributes: Record<string, unknown>; client: Record<string, unknown> };
+  const src = JSON.parse(renamed(readFileSync(join(PLUGINS, "character", "moss.json"), "utf8"))) as Record<string, unknown> & { contributes: Record<string, unknown>; client: Record<string, unknown>; settings: Record<string, { choices?: string }> };
   // Its client only: the bundled plugin's host half (its tools, its own models' import) is not what this clause copies.
-  const { locales: _locales, mcpServers: _servers, ...contributes } = src.contributes;
+  const { locales: _locales, mcpServers: _servers, hooks: _hooks, ...contributes } = src.contributes;
   const { host: _host, ...rest } = src;
-  return { ...rest, id: COPY_ID, name: COPY_NAME, client: { ...src.client, entry: "client/index.js" }, contributes };
+  // (With the host half goes what it answers: a setting's list of choices.)
+  const settings = Object.fromEntries(Object.entries(src.settings).map(([k, { choices: _choices, ...s }]) => [k, s]));
+  return { ...rest, settings, id: COPY_ID, name: COPY_NAME, client: { ...src.client, entry: "client/index.js" }, contributes };
 }
 
 /** One client entry built to a module (everything bundled in but the layers' bare imports), with the copy's names. */

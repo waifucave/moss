@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { EngineNotice, NOTICES_MAX } from "@waifucave/moss-protocol";
+import { toldOf } from "@waifucave/moss-plugin-sdk/told";
 
 /** `<MOSS home>/notices.json`. */
 export function noticesPath(home: string): string {
@@ -65,7 +66,17 @@ function clean(s: unknown, max: number): string {
   if (typeof s !== "string") return "";
   const words = s.replace(UNSHOWN, " ").replace(/\s+/g, " ").trim();
   const chars = [...words];
-  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : words;
+  return chars.length > max ? chars.slice(0, max).join("").trimEnd() : words;
+}
+
+/** A notice's words by their keys, for the app that shows it. Read from the whole sentence: the English one that goes with them can be cut. */
+function told(input: NoticeInput): Pick<EngineNotice, "told"> {
+  const of = (words: string | undefined) => {
+    const t = toldOf(clean(words, 4_000), input.warning);
+    return t?.names === undefined ? t : { ...t, names: Object.fromEntries(Object.entries(t.names).map(([k, v]) => [k, clean(v, 400)])) };
+  };
+  const text = of(input.text), said = of(input.said);
+  return text === undefined && said === undefined ? {} : { told: { ...(text === undefined ? {} : { text }), ...(said === undefined ? {} : { said }) } };
 }
 
 /** A folder as a notice shows it. The confirmation card uses the full path from the unchecked list. */
@@ -123,7 +134,7 @@ export class EngineNoticeStore {
       return;
     }
     try {
-      const raw = JSON.parse(text) as { notices?: unknown; standing?: unknown };
+      const raw = JSON.parse(text) as { notices?: unknown; standing?: unknown; told?: Record<string, unknown> };
       for (const [kind, s] of Object.entries((raw?.standing ?? {}) as Record<string, Partial<Standing> | null>)) {
         if (KIND.test(kind) && typeof s?.of === "string") this.#standing.set(kind, { of: s.of, ...(typeof s.until === "number" ? { until: s.until } : {}) });
       }
@@ -136,7 +147,9 @@ export class EngineNoticeStore {
         const key = keyOf(p.data.kind, p.data.where);
         if (keys.has(key)) continue;
         keys.add(key);
-        kept.push(p.data);
+        // An older engine kept no keys: they are read from the sentence.
+        const known = EngineNotice.shape.told.safeParse(raw.told?.[p.data.id]).data;
+        kept.push({ ...p.data, ...(known === undefined ? told(p.data) : { told: known }) });
       }
       this.#list = kept.sort((a, b) => b.at - a.at);
       this.#trim();
@@ -150,19 +163,13 @@ export class EngineNoticeStore {
     try {
       mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
       const tmp = `${this.#path}.${process.pid}.tmp`;
-      writeFileSync(tmp, `${JSON.stringify({ v: 1, notices: this.#list, ...(this.#standing.size === 0 ? {} : { standing: Object.fromEntries(this.#standing) }) })}\n`, { mode: 0o600 });
+      // Beside the notices, which an older engine reads by the shape it knows.
+      const keys = this.#list.flatMap((n) => (n.told === undefined ? [] : [[n.id, n.told]]));
+      writeFileSync(tmp, `${JSON.stringify({ v: 1, notices: this.#list.map(({ told: _keys, ...n }) => n), ...(keys.length === 0 ? {} : { told: Object.fromEntries(keys) }), ...(this.#standing.size === 0 ? {} : { standing: Object.fromEntries(this.#standing) }) })}\n`, { mode: 0o600 });
       renameSync(tmp, this.#path);
     } catch (e) {
       this.#log(`[notices] the notices couldn't be saved: ${(e as Error).message}`);
     }
-  }
-
-  readonly #watchers = new Set<() => void>();
-
-  /** Hears every change (an add, a seen, a dismiss): the island's line wakes on it. Returns the way to stop. */
-  watch(listener: () => void): () => void {
-    this.#watchers.add(listener);
-    return () => { this.#watchers.delete(listener); };
   }
 
   /** What changed since the last flush: notices now as they are, and ones removed as they were. */
@@ -177,7 +184,6 @@ export class EngineNoticeStore {
   /** Queues a change: the file and the apps hear it now, or, under a burst, once a short interval has passed. */
   #changed(changed: readonly EngineNotice[], gone: readonly EngineNotice[]): void {
     if (changed.length === 0 && gone.length === 0) return;
-    for (const w of this.#watchers) { try { w(); } catch { /* a listener never fails a source */ } }
     for (const n of changed) { this.#pendingChanged.set(n.id, n); this.#pendingGone.delete(n.id); }
     for (const n of gone) { this.#pendingChanged.delete(n.id); this.#pendingGone.set(n.id, this.#pendingGone.get(n.id) ?? n); }
     this.#dirty = true;
@@ -218,13 +224,13 @@ export class EngineNoticeStore {
     if (!KIND.test(kind) || kind.length > 64 || text === "") return undefined;
     const where = whereOf(input.where);
     const said = clean(input.said, 500);
-    const more = { ...(input.warning === undefined ? {} : { warning: input.warning }), ...(said === "" ? {} : { said }) };
+    const more = { ...(input.warning === undefined ? {} : { warning: input.warning }), ...(said === "" ? {} : { said }), ...told(input) };
     const now = this.#now();
     const key = keyOf(kind, where);
     const at = this.#list.findIndex((n) => keyOf(n.kind, n.where) === key);
     let notice: EngineNotice;
     if (at >= 0) {
-      const old = this.#list[at]!;
+      const { told: _keys, ...old } = this.#list[at]!;
       notice = { ...old, ...more, text, at: Math.max(now, old.at), count: old.count + 1, seen: false };
       this.#list.splice(at, 1);
     } else {
@@ -247,10 +253,17 @@ export class EngineNoticeStore {
     }
     const text = clean(input.text, 400), said = clean(input.said, 500), old = this.#list.find((n) => n.kind === input.kind);
     if (old !== undefined && text !== "" && (old.text !== text || (old.said ?? "") !== said)) {
-      const { said: _said, ...rest } = old, now: EngineNotice = { ...rest, text, ...(said === "" ? {} : { said }) };
+      const { said: _said, told: _keys, ...rest } = old, now: EngineNotice = { ...rest, text, ...(said === "" ? {} : { said }), ...told(input) };
       this.#list = this.#list.map((n) => (n === old ? now : n));
       this.#changed([now], []);
     } else if (before?.until !== s.until) this.#save();
+  }
+
+  /** Includes dismissed conditions, which stay quiet until their source settles them. */
+  countStanding(prefix: string): number {
+    let count = 0;
+    for (const kind of this.#standing.keys()) if (kind.startsWith(prefix)) count++;
+    return count;
   }
 
   stands(kind: string): Standing | undefined { return this.#standing.get(kind); }

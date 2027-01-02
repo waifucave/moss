@@ -68,6 +68,7 @@ const LAYER_TARGETS: Record<string, string> = {
   // The user's changes: from a layer, each ends in the user's sealed card (layer-change-methods.test.ts).
   "plugin.setEnabled": "card",
   "plugin.setScope": "card",
+  "plugin.setPlace": "card",
   "plugin.setComputers": "card",
   "plugin.setOptedOut": "card",
   "plugin.settings.set": "card",
@@ -278,12 +279,13 @@ describe("plugin.layer.call, as a class", () => {
     expect([...calls, ...watches].sort()).toEqual([...COMPONENT_CALLS].sort());
     // The table's own-plugin calls are among them; host-only, own-process and moss-process members never are.
     for (const call of Object.keys(OWN_CALLS)) expect([call, layerCallRefusal(call)]).toEqual([call, undefined]);
-    for (const call of ["secrets.get", "keys.open", "desktop.show", "ui.send", "storage.synced.set", "routines.fire", "computers.takeHold", "files.path"]) expect(layerCallRefusal(call)).toMatch(/host code/);
+    for (const call of ["secrets.get", "keys.open", "desktop.show", "ui.send", "storage.synced.set", "routines.fire", "computers.takeHold", "files.path", "files.folderSave"]) expect(layerCallRefusal(call)).toMatch(/host code/);
     expect(layerCallRefusal("browser.onCdpEvent", true)).toBeUndefined();
     expect(layerCallRefusal("nope.nothing")).toMatch(/isn't a call of the plugin API/);
     for (const method of ["plugin.layer.call", "plugin.layer.watch"]) {
       const shape = (MOSS_METHODS.get(method)!.params as unknown as { shape: Record<string, unknown> }).shape;
-      expect(Object.keys(shape).sort()).toEqual(["args", "call"]);
+      // (`byHand` names nobody: the app's word that the person's press in that page made the call.)
+      expect(Object.keys(shape).filter((k) => !(k === "byHand" && method === "plugin.layer.call")).sort()).toEqual(["args", "call"]);
       expect(pluginIdKeys(method)).toEqual([]);
       expect(MOSS_METHODS.get(method)!.capability).toBeUndefined();
       expect(MOSS_METHODS.get(method)!.roles).toEqual(["layer"]);

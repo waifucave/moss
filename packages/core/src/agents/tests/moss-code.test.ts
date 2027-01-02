@@ -144,6 +144,8 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const w = make(spawn, {
       execTool: (bot) => bot === undefined && script,
       query: (args) => {
+        if (!args.options) throw new Error("Missing session options");
+        expect(args.options.permissionMode).toBe("default");
         expect(Array.isArray(args.options.tools) && args.options.tools.includes("exec")).toBe(script);
         opened.push(args.options.execTool === true);
         return sdkQuery(args);
@@ -174,7 +176,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   /** A session, its next messages, and what the runtime was started with each time. Its window is the catalog's: the runtime says none here. */
   async function sizes(window: (model: string) => number = () => 1_000_000, over: (q: ReturnType<typeof sdkQuery>) => object = () => ({ contextUsage: async () => null }), durableHost = true) {
     const opened: (number | undefined)[] = [];
-    const w = make(spawn, { ...(durableHost ? { durableHost } : {}), contextWindowOf: window, query: (args) => { opened.push(args.options.compactionThreshold); const q = sdkQuery(args); return Object.assign(q, over(q)); } });
+    const w = make(spawn, { ...(durableHost ? { durableHost } : {}), contextWindowOf: window, query: (args) => { if (!args.options) throw new Error("Missing session options"); opened.push(args.options.compactionThreshold); const q = sdkQuery(args); return Object.assign(q, over(q)); } });
     const { sessionId } = await w.manager.start({
       caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
       backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL,
@@ -207,7 +209,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
 
   test("many agents is the person's to turn on for a session: from the next turn on, kept with it, and off again", async () => {
     const opened: boolean[] = [];
-    const w = make(spawn, { durableHost: true, many: { atOnce: () => 6, planPercent: async () => undefined }, query: (args) => { opened.push(JSON.stringify(args.options.systemPrompt ?? "").includes("# Many agents")); return sdkQuery(args); } });
+    const w = make(spawn, { durableHost: true, many: { atOnce: () => 6, planPercent: async () => undefined }, query: (args) => { if (!args.options) throw new Error("Missing session options"); opened.push(JSON.stringify(args.options.systemPrompt ?? "").includes("# Many agents")); return sdkQuery(args); } });
     const { sessionId } = await w.manager.start({
       caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
       backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL,
@@ -1004,7 +1006,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "No sandbox", prompt: 'CALL Bash {"command":"echo ran"}', model: MODEL });
     const n = await waitFor(() => notification(w), "the refusal");
     expect(n.stopReason).toBe("error");
-    expect(n.text ?? "").toMatch(/macOS-only for now|isn't set up on this computer yet|in a sandbox.*bubblewrap/);
+    expect(n.text ?? "").toMatch(/macOS-only for now|isn't set up on this environment yet|in a sandbox.*bubblewrap/);
   });
 
   test("where this environment's level has no sandbox, a coding session and a subagent need none set up; at the other levels both say it is missing", async () => {
@@ -1034,18 +1036,23 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Hooks", prompt: "hi", model: MODEL });
     await waitFor(() => notification(w), "the task notification");
     // The pause, then the fence's real-path check, then stage 3's refusal of a call asking to leave the sandbox, then
-    // what lets it send off an agent and keeps that one from starting a session, then the base's own (its allow taken out), then the three again; every model turn's start holds while paused.
+    // what lets it send off an agent and keeps that one from starting a session and from leaving the turn's card, then the base's own (its allow taken out), then the three again; every model turn's start holds while paused.
     const pre = seen!.hooks!.PreToolUse!;
     // Last of all, what reads a file before an edit, to count what the edit did: it answers nothing.
-    expect(pre.length).toBe(10);
-    expect(pre[9]!.failClosed).toBeUndefined();
-    expect(await pre[9]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({});
-    expect([pre[0]!.failClosed, pre[1]!.failClosed, pre[6]!.failClosed, pre[7]!.failClosed]).toEqual([true, true, true, true]);
-    expect(pre[6]).toBe(pre[0]);
-    expect(pre[7]).toBe(pre[1]);
-    expect(pre[8]).toBe(pre[2]);
+    expect(pre.length).toBe(11);
+    expect(pre[10]!.failClosed).toBeUndefined();
+    expect(await pre[10]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({});
+    expect([pre[0]!.failClosed, pre[1]!.failClosed, pre[7]!.failClosed, pre[8]!.failClosed]).toEqual([true, true, true, true]);
+    expect(pre[7]).toBe(pre[0]);
+    expect(pre[8]).toBe(pre[1]);
+    expect(pre[9]).toBe(pre[2]);
     expect(pre[3]!.matcher).toBe("Agent");
-    expect(await pre[5]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({ hookSpecificOutput: { hookEventName: "PreToolUse" } });
+    expect(await pre[6]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({ hookSpecificOutput: { hookEventName: "PreToolUse" } });
+    // A helper is refused the card; the session's own agent isn't.
+    const card = (input: object) => pre[5]!.hooks[0]!(input as never, undefined, { signal: new AbortController().signal });
+    expect(pre[5]!.matcher).toEndWith("__WrapUp");
+    expect(await card({ agent_id: "helper" })).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    expect(await card({})).toEqual({});
     // After a call, done or failed, the model's next request holds while paused; then the base's own.
     expect(seen!.hooks!.PostToolUse!.length).toBe(3);
     expect(seen!.hooks!.PostToolUse![0]!.timeout).toBe(86_400);

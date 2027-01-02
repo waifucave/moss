@@ -5,7 +5,7 @@
 // a step was given and what it printed, the agent's thinking and the engine's own notes, which hold far more than a reader
 // asked for; pictures and files are named, not carried. Nothing leaves this computer: it is a file, no link and no upload.
 import { randomBytes } from "node:crypto";
-import { open, rename, rm } from "node:fs/promises";
+import { open, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { neutralised, obj, type TreeRoute } from "./tree-calls";
 
@@ -88,13 +88,37 @@ export function exportName(title: unknown): string {
   return (fileStem(title) ?? "Session") + ".md";
 }
 
+/** Windows takes no file in the place of one that any program has open at that moment (a virus scanner, the search index): it is waited for, as the engine's
+ *  own saves wait, 5.6 s in all. Elsewhere, for any other refusal, and where a folder stands there, once. */
+const HELD_WAITS = [25, 50, 100, 200, 400, 800, 1000, 1000, 1000, 1000];
+export interface PutInPlace { platform?: NodeJS.Platform; rename?(from: string, to: string): Promise<void>; waits?: readonly number[] }
+async function putInPlace(from: string, to: string, o: PutInPlace): Promise<void> {
+  const waits = (o.platform ?? process.platform) === "win32" ? o.waits ?? HELD_WAITS : [];
+  for (let i = 0; ; i++) {
+    try { return await (o.rename ?? rename)(from, to); } catch (err) {
+      if (i >= waits.length || !["EPERM", "EACCES", "EBUSY"].includes((err as NodeJS.ErrnoException).code ?? "")) throw err;
+      if ((await stat(to).catch(() => undefined))?.isDirectory() === true) throw err;
+      await new Promise((r) => setTimeout(r, waits[i]));
+    }
+  }
+}
+
 /** Whole or not at all: beside the place chosen, then in its place (the dialog asked before it takes another file's). */
-export async function writeWhole(path: string, body: string | Buffer): Promise<void> {
+export async function writeWhole(path: string, body: string | Buffer, o: PutInPlace = {}): Promise<void> {
   const beside = join(dirname(path), `.${basename(path).slice(0, 80)}-${randomBytes(6).toString("hex")}`);
   try {
     const file = await open(beside, "wx");
-    try { await file.writeFile(body, "utf8"); await file.sync(); } finally { await file.close(); }
-    await rename(beside, path);
+    try {
+      // In pieces: on Windows one write of a large file's whole contents waits for the disk.
+      const bytes = typeof body === "string" ? Buffer.from(body) : body;
+      for (let at = 0; at < bytes.length;) {
+        const { bytesWritten } = await file.write(bytes, at, Math.min(8 * 1024 * 1024, bytes.length - at), at);
+        if (bytesWritten === 0) throw new Error(`nothing more was written after ${at} of ${bytes.length} bytes`);
+        at += bytesWritten;
+      }
+      await file.sync();
+    } finally { await file.close(); }
+    await putInPlace(beside, path, o);
   } catch (err) {
     await rm(beside, { force: true }).catch(() => {});
     throw err;

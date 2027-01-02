@@ -11,7 +11,7 @@ describe("a card page's scheme is told by the app", () => {
     const frames = [
       frame("moss-sealed://card/c1/own?token=a", sent), frame("moss-sealed://card/c1/button:approve?token=b", sent),
       frame("moss-sealed://card/c2/button:deny?token=c", sent), frame("moss-sealed://card/c3/own?token=d", sent, true),
-      frame("moss-plugin://moss/island/index.html", sent), frame("moss-sealed://placeholder/x", sent), frame("https://example.test/", sent),
+      frame("moss-plugin://moss/pill/index.html", sent), frame("moss-sealed://placeholder/x", sent), frame("https://example.test/", sent),
     ];
     expect(tellCardPages(frames, true)).toBe(3);
     expect(sent).toEqual([

@@ -92,7 +92,7 @@ export interface FaceCanvasProps {
   /** Draw the bot this long at its longest side, whatever its shape, in the canvas's middle: for bots standing in one column, as
    *  the iPhone's side panel has them. The rest of the canvas is room to move. Without it a bot fills its share of the canvas. */
   body?: number;
-  /** Override theme darkness (for always-dark surfaces such as the island and the Dispatch pill). */
+  /** Override theme darkness (for always-dark surfaces such as the Dispatch pill). */
   dark?: boolean;
 }
 

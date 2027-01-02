@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { appIsRegular, mainWindowFront, afterTap, afterTray, surfaceShown, type FrontRule, type MainWindowState, type PutAway } from "../src/main/front-rules";
+import { appIsRegular, mainWindowFront, afterTap, afterTray, surfaceShown, trayShows, type FrontRule, type MainWindowState, type PutAway } from "../src/main/front-rules";
 
-// What the two bundled surfaces' manifests say: the pill steps aside, the island stays; another plugin's surface says its own.
+// What the pill's manifest says: it steps aside; another plugin's surface says its own, or stays.
 const PILL: FrontRule = { stepsAside: true };
-const ISLAND: FrontRule = { stepsAside: false };
+const STAYS: FrontRule = { stepsAside: false };
 
 const FRONT: MainWindowState = { exists: true, visible: true, minimized: false, focused: true };
 
@@ -15,13 +15,12 @@ describe("the pill steps aside while MOSS's own window is in front", () => {
     expect(afterTap("auto", rule, true, none)).toBe("summoned");
     expect(surfaceShown(rule, true, none, "summoned")).toBe(true);
     expect(surfaceShown({ ...rule, hostFront: false }, true, none)).toBe(true);
-    expect(surfaceShown({ ...ISLAND, hostFront: true }, true, none)).toBe(true);
-    expect(surfaceShown({ ...rule, holdsPlacedCard: true }, true, none)).toBe(true);
+    expect(surfaceShown({ ...STAYS, hostFront: true }, true, none)).toBe(true);
   });
-  test("window focused and visible: the pill is hidden, the island stays", () => {
+  test("window focused and visible: the pill is hidden, a surface that doesn't step aside stays", () => {
     expect(mainWindowFront(FRONT)).toBe(true);
     expect(surfaceShown(PILL, true, FRONT)).toBe(false);
-    expect(surfaceShown(ISLAND, true, FRONT)).toBe(true);
+    expect(surfaceShown(STAYS, true, FRONT)).toBe(true);
   });
   test("each way the window stops being in front brings the pill back", () => {
     expect(surfaceShown(PILL, true, { ...FRONT, focused: false })).toBe(true); // another app (or window) in front
@@ -31,20 +30,42 @@ describe("the pill steps aside while MOSS's own window is in front", () => {
   });
   test("a surface that asked to be hidden stays hidden whatever is in front", () => {
     expect(surfaceShown(PILL, false, { ...FRONT, focused: false })).toBe(false);
-    expect(surfaceShown(ISLAND, false, FRONT)).toBe(false);
+    expect(surfaceShown(STAYS, false, FRONT)).toBe(false);
+  });
+  test("one that waits (no MOSS app runs, or another app fills its display) isn't shown, summoned or not", () => {
+    const away = { ...FRONT, focused: false };
+    expect(surfaceShown({ ...PILL, waits: true }, true, away)).toBe(false);
+    expect(surfaceShown({ ...PILL, waits: true }, true, away, "summoned")).toBe(false);
+    expect(surfaceShown({ ...PILL, waits: false }, true, away)).toBe(true);
   });
   test("a surface that doesn't say steps-aside is not touched", () => {
     expect(surfaceShown({ stepsAside: false }, true, FRONT)).toBe(true);
   });
 });
 
-describe("lane RT: a surface never steps aside while the router has placed a card on it", () => {
-  test("a steps-aside surface holding a placed card stays over the focused window; without one it steps aside", () => {
-    const front = { exists: true, visible: true, minimized: false, focused: true };
-    expect(surfaceShown({ stepsAside: true, holdsPlacedCard: true }, true, front)).toBe(true);
-    expect(surfaceShown({ stepsAside: true, holdsPlacedCard: false }, true, front)).toBe(false);
-    // Visible but not focused moves nothing.
-    expect(surfaceShown({ stepsAside: true }, true, { ...front, focused: false })).toBe(true);
+describe("a surface that rests off the screen until the person calls it", () => {
+  const RESTS: FrontRule = { stepsAside: true, rests: true };
+  const behind = { ...FRONT, focused: false };
+  test("nothing but their call shows it, whatever is in front and whatever its part asks", () => {
+    for (const main of [FRONT, behind]) for (const hostFront of [undefined, true, false]) {
+      expect(surfaceShown({ ...RESTS, hostFront }, true, main)).toBe(false);
+      expect(surfaceShown({ ...RESTS, hostFront }, true, main, "summoned")).toBe(true);
+    }
+    expect(surfaceShown(RESTS, false, behind, "summoned")).toBe(false);
+  });
+  test("the tap calls it and puts it back to rest, over MOSS's own window as over another app", () => {
+    for (const main of [FRONT, behind]) {
+      expect(afterTap("auto", RESTS, true, main)).toBe("summoned");
+      expect(afterTap("summoned", RESTS, true, main)).toBe("auto");
+      // One put away for good before it rested: the tap calls it too.
+      expect(afterTap("hidden", RESTS, true, main)).toBe("summoned");
+    }
+  });
+  test("its line in the menu bar or tray does the same, and says Show while it rests", () => {
+    expect([afterTray("auto", true), afterTray("hidden", true), afterTray("summoned", true)]).toEqual(["summoned", "summoned", "auto"]);
+    expect([trayShows("auto", true), trayShows("hidden", true), trayShows("summoned", true)]).toEqual([true, true, false]);
+    // One that stands on the screen says Hide until it is put away.
+    expect([trayShows("auto"), trayShows("summoned"), trayShows("hidden")]).toEqual([false, false, true]);
   });
 });
 
@@ -53,12 +74,12 @@ describe("the pill: put away, summoned, stepping aside", () => {
   const BEHIND: MainWindowState = { exists: true, visible: true, minimized: false, focused: false };
   const shown = (mode: PutAway, main: MainWindowState, wants = true) => surfaceShown(PILL, wants, main, mode);
 
-  test("auto: the pill shows when its part asks and steps aside for the window in front; the island never does", () => {
+  test("auto: the pill shows when its part asks and steps aside for the window in front; one that doesn't say so never does", () => {
     expect(shown("auto", BEHIND)).toBe(true);
     expect(shown("auto", IN_FRONT)).toBe(false);
     expect(shown("auto", BEHIND, false)).toBe(false);
-    expect(surfaceShown(ISLAND, true, IN_FRONT)).toBe(true);
-    expect(surfaceShown(ISLAND, true, IN_FRONT, "hidden")).toBe(false); // a surface put away is away, whoever it is
+    expect(surfaceShown(STAYS, true, IN_FRONT)).toBe(true);
+    expect(surfaceShown(STAYS, true, IN_FRONT, "hidden")).toBe(false); // a surface put away is away, whoever it is
   });
   test("hidden stays away whatever the part asks; summoned shows over the window in front, while its part asks", () => {
     expect(shown("hidden", BEHIND)).toBe(false);
@@ -93,7 +114,7 @@ describe("the pill: put away, summoned, stepping aside", () => {
 });
 
 describe("a press on an overlay surface leaves the app and its main window alone", () => {
-  test("the Dock icon (regular) follows ordinary windows only: the island and the pill showing keep the app an accessory", () => {
+  test("the Dock icon (regular) follows ordinary windows only: floating surfaces showing keep the app an accessory", () => {
     expect(appIsRegular([{ visible: true, surface: true }, { visible: true, surface: true }])).toBe(false);
     expect(appIsRegular([{ visible: false, surface: false }, { visible: true, surface: true }])).toBe(false);
     expect(appIsRegular([{ visible: true, surface: false }, { visible: true, surface: true }])).toBe(true);
@@ -103,7 +124,7 @@ describe("a press on an overlay surface leaves the app and its main window alone
     const behind: MainWindowState = { exists: true, visible: true, minimized: false, focused: false };
     for (const mode of ["auto", "summoned", "hidden"] as const) {
       expect(mainWindowFront(behind)).toBe(false);
-      void surfaceShown(ISLAND, true, behind, mode);
+      void surfaceShown(STAYS, true, behind, mode);
       void surfaceShown(PILL, true, behind, mode);
       expect(mainWindowFront(behind)).toBe(false);
     }

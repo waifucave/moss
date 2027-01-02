@@ -98,6 +98,12 @@ function unreachable(err: unknown): boolean {
   return typeof code === "string" && ["ConnectionRefused", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "EADDRNOTAVAIL", "FailedToOpenSocket"].includes(code);
 }
 
+/** A request that failed with nothing to send it over: its name wasn't looked up, or no connection was made. */
+export function neverConnected(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  return unreachable(err) || code === "ENOTFOUND" || code === "EAI_AGAIN";
+}
+
 /** Whether a host name says it is on this computer or its local network (spec §5.3): `localhost`, `*.localhost`,
  *  `*.local`. */
 export function localHostName(host: string): boolean {
@@ -124,6 +130,14 @@ export function pinnedConnect(seam: Pick<PinnedFetchSeam, "reach" | "resolve"> =
     }
     throw last;
   };
+}
+
+/** The connection under a plugin's `net.socket` where a test stands in for the network: by its names and addresses, and to
+ *  nowhere where it stands in for the requests alone. */
+export function seamConnect(seam: PinnedFetchSeam): WsConnect {
+  return seam.fetch !== undefined && seam.resolve === undefined
+    ? async () => { throw new PinnedFetchRefused("no socket leaves this test"); }
+    : pinnedConnect(seam);
 }
 
 /** `localNames`: a name that says it is local (`localHostName`) may resolve to a loopback or private address, which it

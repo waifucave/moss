@@ -11,6 +11,8 @@ extension EnvironmentValues {
     @Entry var drawerDocked = false
     /// The room the window's own buttons take at its top left (an iPad's window that isn't the whole screen); nothing otherwise.
     @Entry var windowControls = CGSize.zero
+    /// What the window's top edge takes (the clock's row): the drawer lays its page out up to the edge, and only the system's own pages keep clear of it.
+    @Entry var windowTop: CGFloat = 0
 }
 
 /// Decide once, before the page starts moving. A horizontal scroller with room to
@@ -211,6 +213,8 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     @State private var foot: CGFloat = 0
 
     public var body: some View {
+        // Photos in the keyboard's place: the page doesn't shrink for the keys a search brings up over them. The open panel does, for its own search.
+        let photos = PhotoKeys.shared.open && !open
         GeometryReader { safe in
             let frame = safe.frame(in: .global)
             let insets = safe.safeAreaInsets
@@ -229,8 +233,9 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { foot = $0 }
                         .ignoresSafeArea(.keyboard)
                 }
-                .ignoresSafeArea(.container)
+                .ignoresSafeArea(photos ? .all : .container)
         }
+        .ignoresSafeArea(photos ? .keyboard : [], edges: .bottom)
     }
 
     /// `lowered`: how far the panel starts lower, under the window's own buttons.
@@ -284,6 +289,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 content
                     .environment(\.drawerCoversPage, covers)
                     .environment(\.drawerDocked, docked)
+                    .environment(\.windowTop, insets.top)
                     .allowsHitTesting(!covers && !(swapped && side?.full == true))
                     .accessibilityHidden(true, isEnabled: covers || (swapped && side?.full == true))
                     .background(Theme.panel)

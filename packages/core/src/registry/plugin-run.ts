@@ -36,6 +36,7 @@ import { PLUGIN_BUN_FILE, pluginBunRequirement } from "../bundled-identities";
 import { resolveMossHome } from "../moss-dir";
 import { resolveMossProfile } from "../profile";
 import { checkRunFiles, sha256Hex, writeRunFile, type RunFileCheck } from "../plugin-host/run-file";
+import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 import { blocking, during } from "../loop-watch";
 import { runHelper } from "../fence/win-profile";
@@ -234,7 +235,7 @@ export const PLUGIN_GUARD_SOURCE = fill(GUARD_TEMPLATE, {
 export function pluginHostGuardSource(files: Pick<PluginRunFiles, "guard" | "bunfig">): string {
   return fill(GUARD_TEMPLATE, {
     __MOSS_GUARD_KIND__: "plugin-host process", __MOSS_HOST_MODE__: "true",
-    __MOSS_WORKER_BUN_OPTIONS__: JSON.stringify(pluginBunFlags(files).join(" ")), __MOSS_WORKER_GUARD__: JSON.stringify(files.guard),
+    __MOSS_WORKER_BUN_OPTIONS__: JSON.stringify(bunOptions(pluginBunFlags(files))), __MOSS_WORKER_GUARD__: JSON.stringify(files.guard),
   });
 }
 
@@ -540,8 +541,7 @@ function lockFolderToUser(folder: string): void {
  *  the run files, which find the folder locked. Refuses (rejects) as they would, and for one that didn't end in time. Off Windows nothing. */
 export function lockPluginRunFolder(dir: string, o: { platform?: NodeJS.Platform; sid?: string; run?: typeof runHelper; look?: typeof lockedNow } = {}): Promise<void> {
   const folder = join(dir, "plugin-run");
-  // A path with a space in it is `ensurePluginRunFiles`'s to refuse.
-  if ((o.platform ?? process.platform) !== "win32" || lockedFolders.has(folder) || /\s/.test(folder)) return Promise.resolve();
+  if ((o.platform ?? process.platform) !== "win32" || lockedFolders.has(folder)) return Promise.resolve();
   const under = locking.get(folder);
   if (under !== undefined) return under;
   const mine = (async () => {
@@ -707,12 +707,10 @@ export async function verifyPluginBun(files: PluginRunFiles, o: { options?: Plug
  *  On Windows it checks the plugin Bun and places `bin\\bun.exe` before it returns, throwing on a refusal; `verifyAtLaunch`
  *  leaves the whole-file part to `verifyPluginBun`, and only a caller that waits for that verify before every start of the
  *  plugin Bun may pass it (the plugin host, a supervised host, a client build). `bunOps`: the link calls (tests).
- *  `BUN_OPTIONS` splits on spaces and takes no quotes (measured on Bun 1.4.4), so the run folder's path may have none:
- *  a MOSS home whose path has a space starts no plugin process, and says why. Never a folder in the shared temp
- *  folder, where one plugin's process could rewrite the guard the others load (#345's review). */
+ *  The home's path may be any (a person called Jo Smith has a space in theirs): `bunOptions` writes the flags so. Never a
+ *  folder in the shared temp folder, where one plugin's process could rewrite the guard the others load (#345's review). */
 export function ensurePluginRunFiles(dir: string, o: { mossHome: string; verifyAtLaunch?: boolean; bunOps?: { symlink: typeof symlinkSync; link: typeof linkSync } }): PluginRunFiles {
   const folder = join(dir, "plugin-run");
-  if (/\s/.test(folder)) throw new Error(`plugin processes can't start: the MOSS home's run folder (${folder}) has a space in its path, which Bun's options can't carry`);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   // The guard is only as good as its file: the folder must be a real one of this user's that no one else can write.
   const st = lstatSync(folder);
@@ -791,6 +789,14 @@ export function pluginBunFlags(files: Pick<PluginRunFiles, "bunfig" | "guard">):
   return [`--config=${files.bunfig}`, "--no-env-file", "--no-macros", `--preload=${files.guard}`];
 }
 
+/** Flags as `BUN_OPTIONS` carries them. Bun splits it on spaces, and what holds a space is one option only when the quotes are around the
+ *  whole of it: `"--config=/Users/Jo Smith/x"`, a backslash before a quote or a backslash inside. Then every flag is quoted, since a bare one
+ *  takes a quoted one after it for its value: `--no-macros "--preload=..."` starts without the guard, and says nothing (Bun 1.4.4). */
+export function bunOptions(flags: readonly string[]): string {
+  if (!flags.some((f) => /\s/.test(f))) return flags.join(" ");
+  return flags.map((f) => `"${f.replace(/["\\]/g, "\\$&")}"`).join(" ");
+}
+
 /** The plugin host process's flags: the plugin flags with the host's guard in place of the plugin guard. */
 export function pluginHostBunFlags(files: PluginRunFiles): string[] {
   return [`--config=${files.bunfig}`, "--no-env-file", "--no-macros", `--preload=${files.hostGuard}`];
@@ -820,6 +826,16 @@ export function pluginBunLaunch(args: readonly string[], base: Readonly<Record<s
   return { cmd: [o.bun ?? pluginBun(o.files.mossHome), ...args], env: guardedPluginEnv(base, o) };
 }
 
+/** What one start of a `stdio` server has beside its manifest's command. */
+export interface ServerStart {
+  /** The user's folders it names to write (`outside.write`), as real paths (`foldersHere`). */
+  writes?: readonly string[];
+  /** The session it runs for, where each session has a process of its own (`process: "session"`). */
+  session?: string;
+}
+/** The environment variable that says so: the id every call carries as `_meta["moss/session"]`. */
+export const SESSION_ENV = "MOSS_SESSION";
+
 /** A plugin's stdio MCP server, as the runtime starts it (#234's checks 4 and 5). Every one, whatever its command, gets
  *  the guarded environment, as a hook does: MOSS's flags in `BUN_OPTIONS`, the plugin's folder, the plugin Bun's
  *  folder first on the PATH (so `sh -c "bun server.ts"` runs guarded on it), and empties for what changes loading, so
@@ -827,7 +843,7 @@ export function pluginBunLaunch(args: readonly string[], base: Readonly<Record<s
  *  `BUN_OPTIONS` back; `BUN_BE_BUN` it never carries, and the guard deletes it. A Bun command runs on the plugin Bun (`pluginBun`); any other program
  *  is the plugin's own, which the OK covers and MOSS doesn't confine. Every plugin-sourced stdio entry goes through
  *  this. */
-export function guardedMcpServer<E extends { command: string; args?: string[]; env?: Record<string, string> }>(entry: E, pluginRoot: string, guard: PluginRunGuard, pluginId?: string, project?: ProjectAccess): E {
+export function guardedMcpServer<E extends { command: string; args?: string[]; env?: Record<string, string> }>(entry: E, pluginRoot: string, guard: PluginRunGuard, pluginId?: string, project?: ProjectAccess, o: ServerStart = {}): E {
   const own = entry.env ?? {};
   refuseReservedPluginEnv(own, `the plugin MCP server at ${pluginRoot} (${basename(entry.command)})`);
   // The runtime starts the server later; this is the last moment MOSS holds it: the bunfig and guard it will preload
@@ -836,12 +852,17 @@ export function guardedMcpServer<E extends { command: string; args?: string[]; e
   const env = guardedPluginEnv({ ...own, PATH: [guard.files.bin, own.PATH ?? process.env.PATH].filter((p) => p !== undefined && p !== "").join(delimiter) }, { pluginRoot, ...guard });
   // Never `BUN_BE_BUN`, not even empty: Bun may take it as set. The runtime's merge copies six baseline names only.
   for (const k of ["NODE_OPTIONS", "NODE_PATH", ...Object.keys(process.env).filter((k) => DROPPED_ENV.test(k) && k !== "BUN_OPTIONS" && k !== "BUN_BE_BUN")]) env[k] = "";
+  if (o.session !== undefined && !o.session.includes("\0")) env[SESSION_ENV] = o.session;
+  // The person's home, as a host half of its own has it: a folder it names is `~/…` there. What it may open stays the fence's. (Fenced, it starts with
+  // this environment alone, so the launcher's own HOME never reaches it.) A server that names another home itself keeps that.
+  const homeName = process.platform === "win32" ? "USERPROFILE" : "HOME";
+  if (env[homeName] === undefined) env[homeName] = (guard.fence !== false ? guard.fence?.userHome : undefined) ?? homedir();
   const command = isBunCommand(entry.command) ? pluginBun(guard.files.mossHome) : entry.command;
   // Under the fence (2f): the command runs through sandbox-exec with a profile for this plugin.
   if (guard.fence !== false && pluginFenceAvailable()) {
     const open = pluginId !== undefined && guard.openNetwork?.(pluginId) === true;
     const proxy = pluginId !== undefined && !open ? guard.proxyFor?.(pluginId) : undefined;
-    const { fence, env: toolEnv } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot, ...(pluginId !== undefined ? { pluginId } : {}), ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `mcp-${pluginId ?? basename(pluginRoot)}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(pluginId !== undefined ? { reads: guard.reads?.(pluginId) ?? [] } : {}), ...(pluginId !== undefined && guard.picked ? { picked: guard.picked(pluginId) } : {}), ...helperReach(guard, pluginId) });
+    const { fence, env: toolEnv } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot, ...(pluginId !== undefined ? { pluginId } : {}), ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `mcp-${pluginId ?? basename(pluginRoot)}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(pluginId !== undefined ? { reads: guard.reads?.(pluginId) ?? [] } : {}), ...(pluginId !== undefined && guard.picked ? { picked: guard.picked(pluginId) } : {}), ...((o.writes?.length ?? 0) > 0 ? { writes: o.writes! } : {}), ...helperReach(guard, pluginId) });
     Object.assign(env, toolEnv, proxy?.env ?? {});
     // Started by the runtime, in the folder it chooses; the trampoline makes it its own TCC-responsible process.
     const spawned = fencedSpawn({ cmd: [command, ...(entry.args ?? [])], env, fence, files: guard.files });
@@ -920,7 +941,7 @@ export function envWithoutDropped(base: Readonly<Record<string, string | undefin
  *  guard reads. `pluginRoot` is the plugin's top-level folder. */
 export function guardedPluginEnv(base: Readonly<Record<string, string | undefined>>, o: { pluginRoot: string; files: PluginRunFiles; shared?: readonly string[] }): Record<string, string> {
   const env = envWithoutDropped(base);
-  env.BUN_OPTIONS = pluginBunFlags(o.files).join(" ");
+  env.BUN_OPTIONS = bunOptions(pluginBunFlags(o.files));
   let root: string;
   try {
     root = realpathSync(o.pluginRoot);

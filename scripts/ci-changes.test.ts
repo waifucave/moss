@@ -7,7 +7,7 @@ import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
 import { COVERED, coveredPaths } from "./ci/lane-runs";
 import { TARGETS } from "./ci/full-run";
 import { fullInclude, planFor, planForFiles, planForOwn } from "./ci/plan";
-import { acceptanceUnits, ALSO_DISPATCH, AT_ONCE_OUTPUTS, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_MAC_OUTPUTS, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea, windowsUnitsFor } from "./ci-changes";
+import { acceptanceUnits, AT_ONCE_OUTPUTS, areasFor, besideFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_MAC_OUTPUTS, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea, windowsUnitsFor } from "./ci-changes";
 
 const on = (changed: string[]): CiArea[] => CI_AREA_NAMES.filter((a) => areasFor(changed)[a]);
 /** Every area but the PARKED ones: what a run of everything takes (the parked ones only for their own sources). */
@@ -157,7 +157,7 @@ describe("ci-changes", () => {
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
     // The merge queue: every job a change can take, but the PR-only one, the dispatch-only ones and the lane's two.
     expect(on("merge_group")).toEqual(Object.keys(jobs).filter((id) => !["gate", "workspaces-pr", "swift", "swift-cowork-launcher", "libkrun-queue", ...OWN_ONLY, ...LANE_ONLY].includes(id)).sort());
-    for (const id of ["machine", "machine-windows", "packages", "installers", "installers-windows", "tree", "tree-windows", "link", "link-windows", "linux-repo-signatures", "gallery", "macos"]) {
+    for (const id of ["machine", "machine-windows", "packages", "installers", "installers-windows-build", "installers-windows", "installers-windows-one-copy", "tree", "tree-windows", "link", "link-windows", "linux-repo-signatures", "gallery", "macos"]) {
       expect([id, on("merge_group").includes(id), on("workflow_dispatch").includes(id), on("push").includes(id), on("pull_request").includes(id)]).toEqual([id, true, true, true, false]);
     }
     // A push to an integration branch runs what a manual run does, but for the dispatch-only jobs (the Swift kits, Cowork).
@@ -315,9 +315,13 @@ describe("CI on a merge-queue group", () => {
     // A job keyed to an area the outputs leave out reads an empty string, is skipped every time, and the gate passes.
     const outputs = ci.jobs.changes?.outputs ?? {};
     // …and the acceptance units the run starts and its scope, which the acceptance jobs' matrix and the lane gate read, and an own run's outputs.
-    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, ...OWN_OUTPUTS, ...OWN_MAC_OUTPUTS, ...AT_ONCE_OUTPUTS, "diff_base", "acceptance_units", "scope", "scope_ran", "scope_skipped", "left_to", "repeats"].sort());
+    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, ...OWN_OUTPUTS, ...OWN_MAC_OUTPUTS, ...AT_ONCE_OUTPUTS, "screen_tests", "diff_base", "acceptance_units", "scope", "scope_ran", "scope_skipped", "left_to", "repeats", "covered"].sort());
+    expect(ci.jobs.macos?.steps).toContainEqual(expect.objectContaining({
+      if: "needs.changes.outputs.screen_tests == 'true' && contains(matrix.parts, 'scripts')",
+      run: "swift test --package-path native/screen/macos",
+    }));
     // (who has tested a landing's very content is another step's answer: scripts/ci/proven.test.ts)
-    for (const [name, value] of Object.entries(outputs)) expect(value, name).toBe(`\${{ steps.${["left_to", "repeats"].includes(name) ? "asked" : "areas"}.outputs.${name} }}`);
+    for (const [name, value] of Object.entries(outputs)) expect(value, name).toBe(`\${{ steps.${name === "covered" ? "beside" : ["left_to", "repeats"].includes(name) ? "asked" : "areas"}.outputs.${name} }}`);
   });
 
   test("ci.yml runs on merge_group, and gate runs whatever happened", () => {
@@ -412,8 +416,9 @@ describe("CI for the lanes", () => {
         expect(say.run).toContain('>> "$GITHUB_STEP_SUMMARY"');
       });
     }
-    // Seventeen upload steps in the file (the bridge proof's and the upgrade pair's among them); machine-windows runs machine's steps (a YAML alias), so its two count again.
-    expect(uploads).toBe(17);
+    // Nineteen upload steps in the file (the bridge proof's and the upgrade pair's among them); machine-windows runs machine's steps (a YAML alias), so its two count
+    // again, and so does the installers' one (`installers-windows-build` runs `installers`' steps).
+    expect(uploads).toBe(19);
   });
 
   test("the parity workflow and its scripts start the parity job (it runs on the core's Linux area)", () => {
@@ -496,7 +501,7 @@ describe("CI for the lanes", () => {
 
   test("the lane gate is the gate without the Windows jobs, plus the acceptance run and the fence's guard", () => {
     const windows = Object.keys(ci.jobs).filter((id) => runnersOf(ci.jobs[id]!).some((r) => r.startsWith("windows")));
-    expect(windows.sort()).toEqual(["acceptance-windows", "cli-windows", "computers-windows", "computers-windows-packaged", "installers-windows","link-windows", "machine-windows", "parity", "sealed-core-windows", "transfer-speed", "tree-windows", "win-peer-probe", "windows-fence", "windows-fence-guard"]);
+    expect(windows.sort()).toEqual(["acceptance-windows", "cli-windows", "computers-windows", "computers-windows-packaged", "installers-windows", "installers-windows-build", "installers-windows-one-copy", "link-windows", "machine-windows", "parity", "sealed-core-windows", "transfer-speed", "tree-windows", "win-peer-probe", "windows-fence", "windows-fence-guard"]);
     const gate = needsOf("gate");
     const lane = needsOf("lane-gate");
     // The one Windows job in the lane gate (lane WS11): the fence's end-to-end guard, for a change to the fence, the approval
@@ -601,7 +606,7 @@ describe("the path-to-area map", () => {
     { name: "the phone core (lane PC, when it lands)", files: ["native/phone-core/src/lib.rs", "native/phone-core/Cargo.toml"], areas: ["scripts"], units: [] },
     { name: "the native helpers", files: ["native/sandbox/windows-probe.cs", "native/input/macos/Package.swift", "native/link-sidecar/src/main.rs"], areas: ["scripts"], units: [] },
     // The macOS installer, the daemon and the packages carry the screen helper's app, built with the daemon.
-    { name: "the screen helper's app", files: ["native/screen/macos/Package.swift", "native/screen/README.md"], areas: ["daemon", "packages", "installers", "scripts"], units: [] },
+    { name: "the screen helper's app", files: ["native/screen/macos/Package.swift", "native/screen/README.md"], areas: ["daemon", "packages", "installers", "scripts", "scriptsmac"], units: [] },
     { name: "the link sidecar", files: ["native/link/src/main.rs"], areas: ["packages", "link"], units: [] },
     { name: "the cross-computer mount launcher", files: ["native/mount/src/linux/mod.rs", "native/mount/Cargo.toml"], areas: ["packages", "scripts", "mount"], units: [] },
     { name: "the macOS mount helper", files: ["native/mount/macos/main.go", "native/mount/macos/go.mod"], areas: ["installers", "packages", "scripts", "mount"], units: [] },
@@ -705,7 +710,7 @@ describe("the path-to-area map", () => {
     // the harness's stub, which the `core` area names itself: ci-changes.ts.)
     const OWN: Record<string, string[]> = {
       "packages/core": ["tree", "link", "adapters", "windows-fence"],
-      "packages/test-harness": ["core", "daemon", "verify", "cli", "cli-linux", "cli-windows", "macos", "sealed-core", "sealed-core-windows", "core-linux", "machine", "machine-windows", "packages", "packages-installed", "stock-ubuntu-26", "windows-fence", "agent-adapters", "link", "tree", "link-windows", "tree-windows", "scripts", "acceptance", "gallery", "installers", "installers-windows", "linux-repo-signatures", "test-extension", "lockfiles", "codegen"],
+      "packages/test-harness": ["core", "daemon", "verify", "cli", "cli-linux", "cli-windows", "macos", "sealed-core", "sealed-core-windows", "core-linux", "machine", "machine-windows", "packages", "packages-installed", "stock-ubuntu-26", "windows-fence", "agent-adapters", "link", "tree", "link-windows", "tree-windows", "scripts", "acceptance", "gallery", "installers", "installers-windows", "installers-windows-build", "installers-windows-one-copy", "linux-repo-signatures", "test-extension", "lockfiles", "codegen"],
     };
     const missing: string[] = [];
     for (const [name, p] of pkgs) {
@@ -764,22 +769,15 @@ describe("regression list: the lanes of this week", () => {
 describe("the scope a run states", () => {
   const all = (changed: string[] | undefined) => { const areas = areasFor(changed); return scopeOf({ changed, areas, units: areas.acceptance ? acceptanceUnits(changed) : [], why: "a manual scoped run", base: "8ce5aef0b" }); };
 
-  test("a diff that hits deb mount's or fedora mount's push paths names them to dispatch by hand; others, and a run with no diff, name none", () => {
-    expect(alsoDispatchFor(["packages/core/src/secrets/moss-secret-store.ts"])).toEqual(["deb mount"]);
-    expect(alsoDispatchFor(["scripts/release/headless-keyring-check.sh"])).toEqual(["deb mount"]);
-    expect(alsoDispatchFor(["native/mount/src/main.rs"])).toEqual(["deb mount", "fedora mount"]);
-    expect(alsoDispatchFor(["packaging/linux/after-install.sh"])).toEqual(["deb mount", "fedora mount"]);
-    expect(alsoDispatchFor(["apps/desktop/electron-builder.yml"])).toEqual(["deb mount", "fedora mount"]);
-    expect(alsoDispatchFor([".github/workflows/fedora-mount.yml"])).toEqual(["fedora mount"]);
-    expect(alsoDispatchFor(["apps/desktop/src/main/index.ts", "scripts/acceptance/router-step.ts"])).toEqual([]);
-    expect(alsoDispatchFor(undefined)).toEqual([]);
-    expect(alsoDispatchFor([])).toEqual([]);
-    // Each name is the workflow's own, and each list is its own push paths: no workflow in ALSO_DISPATCH without them.
-    for (const file of ALSO_DISPATCH) {
-      const doc = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", file), "utf8")) as { name?: string; on?: { push?: { paths?: string[] } } };
-      expect(doc.name).toBeTruthy();
-      expect(doc.on?.push?.paths?.length ?? 0).toBeGreaterThan(0);
-    }
+  test("a diff that touches the paths of a workflow beside the run names it; others, and a run with no diff, name none", () => {
+    expect(besideFor(["packages/core/src/secrets/moss-secret-store.ts"])).toEqual(["deb mount"]);
+    expect(besideFor(["scripts/release/headless-keyring-check.sh"])).toEqual(["deb mount"]);
+    expect(besideFor(["native/mount/src/main.rs"])).toEqual(["deb mount", "fedora mount"]);
+    expect(besideFor(["packaging/linux/after-install.sh"])).toEqual(["local-ports-apparmor", "deb mount", "fedora mount"]);
+    expect(besideFor(["apps/desktop/electron-builder.yml"])).toEqual(["deb mount", "fedora mount"]);
+    expect(besideFor([".github/workflows/fedora-mount.yml"])).toEqual(["fedora mount"]);
+    expect(besideFor(["packages/core/src/agents/moss-code/backend.ts"])).toEqual(["local-model"]);
+    for (const none of [["apps/desktop/src/main/index.ts", "scripts/acceptance/router-step.ts"], undefined, []]) expect(besideFor(none)).toEqual([]);
   });
 
   test("a run whose areas are narrower than their names says so: corelinux without core is the Linux shards only, windows is the fence only", () => {
@@ -938,28 +936,29 @@ describe("the shape of the full run", () => {
     }
   });
 
-  // The workflows a lane's own run covers do not start on a push to a lane's branch: the own run's `changes` job dispatches them when the diff
-  // touches their paths (scripts/ci/lane-runs.ts COVERED). The two below still start on a push to a lane's branch, for their own files only: neither
-  // is on the default branch yet, so the own run cannot dispatch them (GitHub dispatches only a workflow the default branch has).
-  test("a push to a lane/** branch starts no workflow that its own run covers", () => {
-    const STILL_PUSH_ON_LANE = ["deno-notices.yml", "package-manifests.yml"];
+  // The workflows that run beside a lane's own run (scripts/ci/lane-runs.ts COVERED) are dispatched by its `changes` job when the diff touches their paths,
+  // and read by its gates. Those below start on a push to a lane's branch too, when it touches their files: the own run then takes that run of the head.
+  test("a push to a lane/** branch starts no workflow that its own run starts, but for the two that always did", () => {
+    const PUSH_ON_LANE = ["deno-notices.yml", "package-manifests.yml", "phone-licences.yml"];
     const onLane = (f: string): boolean => {
       const doc = Bun.YAML.parse(text(f)) as { on?: { push?: { branches?: string[] } | null } };
       const push = doc.on?.push;
       return push !== undefined && push !== null && (push.branches === undefined || push.branches.some((b) => b === "lane/**" || b === "**" || b === "lane/*"));
     };
-    expect(COVERED).toEqual(["local-ports-apparmor.yml", "local-model.yml"]);
-    for (const f of COVERED) {
-      expect([f, onLane(f)]).toEqual([f, false]);
-      // ...and it runs on a push to main, by hand and in the all-day run; the stock Ubuntu one in the merge queue (its paths) and weekly too.
-      const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches: string[] }; merge_group?: { paths: string[] }; schedule?: unknown[]; workflow_dispatch: unknown } };
-      expect(doc.on.push.branches).toEqual(["main"]);
+    for (const { file: f } of COVERED) {
+      expect([f, onLane(f)]).toEqual([f, PUSH_ON_LANE.includes(f)]);
+      const doc = Bun.YAML.parse(text(f)) as { on: { workflow_dispatch: unknown } };
       expect(coveredPaths(f)).toContain(`.github/workflows/${f}`);
-      expect([f, (doc.on.merge_group?.paths.length ?? 0) > 0, doc.on.schedule?.length ?? 0]).toEqual([f, f === "local-ports-apparmor.yml", f === "local-ports-apparmor.yml" ? 1 : 0]);
       expect("workflow_dispatch" in doc.on).toBe(true);
+    }
+    for (const f of PUSH_ON_LANE) expect([f, onLane(f)]).toEqual([f, true]);
+    // These two run on a push to main and in the all-day run too; the stock Ubuntu one in the merge queue (its paths) and weekly.
+    for (const f of ["local-ports-apparmor.yml", "local-model.yml"]) {
+      const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches: string[] }; merge_group?: { paths: string[] }; schedule?: unknown[] } };
+      expect(doc.on.push.branches).toEqual(["main"]);
+      expect([f, (doc.on.merge_group?.paths.length ?? 0) > 0, doc.on.schedule?.length ?? 0]).toEqual([f, f === "local-ports-apparmor.yml", f === "local-ports-apparmor.yml" ? 1 : 0]);
       expect(TARGETS.map((t) => t.file)).toContain(f);
     }
-    for (const f of STILL_PUSH_ON_LANE) expect([f, onLane(f)]).toEqual([f, true]);
   });
 
   test("ci.yml's `changes` job alone can cancel and dispatch runs (actions: write), and the starter's reason is an input", () => {

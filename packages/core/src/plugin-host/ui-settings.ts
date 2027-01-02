@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errorCode, queuedText, queueFileWrite } from "../file-writes";
-import { isValueForToken } from "@waifucave/moss-plugin-sdk";
+import { isUnshownToken, isValueForToken } from "@waifucave/moss-plugin-sdk";
 import { APP_EVENTS, APP_METHODS, UiSettings } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { handler, type MethodHandler } from "../rpc/handler";
@@ -31,6 +31,13 @@ export function readUiSettings(home: string): UiSettings {
   } catch {
     return EMPTY;
   }
+}
+
+/** The language of a sealed question from a client without a window. */
+export async function uiLanguage(home: string): Promise<string> {
+  const file = uiSettingsFile(home);
+  const text = queuedText(file)?.text ?? await readFile(file, "utf8").catch(() => undefined);
+  return parseUiSettings(text).language ?? Intl.DateTimeFormat().resolvedOptions().locale;
 }
 
 function parseUiSettings(text: string | Uint8Array | undefined): UiSettings {
@@ -63,7 +70,7 @@ export function uiSettingsMethods(o: { home: string; emit?: (event: { type: stri
       if (c.kind !== "user" && !fromMoss) throw new ContractError("refused", "a layer's UI change is a card, which waits for the approval broker (C-M3)");
       const tokens = patch.overrides?.tokens;
       if (tokens !== undefined) {
-        const bad = Object.entries(tokens).filter(([name, value]) => !isValueForToken(name, value)).map(([name]) => name);
+        const bad = Object.entries(tokens).filter(([name, value]) => !isUnshownToken(name) && !isValueForToken(name, value)).map(([name]) => name);
         if (bad.length > 0) throw new ContractError("invalid", `these token overrides don't fit their tokens: ${bad.slice(0, 10).join(", ")}`);
       }
       if (patch.overrides?.css !== undefined && patch.overrides.css.trim() !== "") {

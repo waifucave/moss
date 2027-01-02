@@ -177,11 +177,15 @@ export function isInside(path: string, folder: string): boolean {
   return f !== "" && (n(path) === f || n(path).startsWith(`${f}\\`));
 }
 
+/** Where each installer keeps a copy of itself and electron-updater its downloads; gone with the app. */
+export const UPDATER_FOLDERS = ["@waifucavemoss-desktop-updater", "@waifucavemoss-moss-updater"] as const;
+
 /** What uninstalling keeps on purpose: the person's home (%USERPROFILE%\.moss) and the apps' own data under %APPDATA% and %LOCALAPPDATA%
- *  (never the install folders under %LOCALAPPDATA%\Programs). */
+ *  (never the install folders under %LOCALAPPDATA%\Programs, nor the setup's own copy, kept for the next update in %LOCALAPPDATA%\<package>-updater). */
 export function keptOnPurpose(path: string, env: { profile: string; appData: string; local: string }): boolean {
   if (isInside(path, `${env.profile}\\.moss`)) return true;
   if (isInside(path, `${env.local}\\Programs`)) return false;
+  if (UPDATER_FOLDERS.some((f) => isInside(path, `${env.local}\\${f}`))) return false;
   return isInside(path, env.appData) || isInside(path, env.local);
 }
 
@@ -407,6 +411,7 @@ function personPath(dist: string, dirs: Record<AppKey, string>, local: string, v
   const kept = [...(existsSync(home) ? [home] : []), ...list(appData), ...list(local).filter((p) => !isInside(p, join(local, "Programs")))]
     .filter((p) => keptOnPurpose(p, { profile, appData, local }));
   for (const k of kept) console.log(`installer-smoke: KEPT ON PURPOSE: ${k}`);
+  for (const f of UPDATER_FOLDERS) if (existsSync(join(local, f))) fail(`${f} is left in %LOCALAPPDATA% after the uninstalls: the setup's own copy is in it`);
   if (!existsSync(home)) fail("the person's home (%USERPROFILE%\\.moss) is gone after the uninstalls: an uninstaller must never delete it");
   console.log(`installer-smoke: the person's path ended with ${failures.length} failure(s)`);
   if (failures.length > 0) throw new Error(`the person's path: ${failures.length} failure(s):\n  ${failures.join("\n  ")}`);

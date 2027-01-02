@@ -144,6 +144,24 @@ export const TreeData = z.discriminatedUnion("encoding", [
   z.object({ encoding: z.literal("base64"), data: z.string() }),
 ]);
 
+/** What the caller saw at a path when it made the new text (`tree.write`'s `was`): nothing there, or a file of this size and time, or of these
+ *  bytes. A MOSS from before it drops it and writes as it did. */
+export const TreeWas = z.strictObject({
+  absent: z.literal(true).optional(), size: z.number().int().nonnegative().optional(), modifiedAt: Timestamp.optional(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+});
+export type TreeWas = z.infer<typeof TreeWas>;
+
+/** The most files one `tree.patch` changes (a card names every one of them), the most their paths add up to (characters, both ends of a move), and
+ *  the most their texts before and after add up to (UTF-8 bytes): one link message, less room for the rest of the call. */
+export const TREE_PATCH_FILES_MAX = 100;
+export const TREE_PATCH_PATHS_MAX = 40_000;
+export const TREE_PATCH_BYTES_MAX = 15 * 1024 * 1024;
+/** One file of a patch: `was`, the whole text the caller read there (null: nothing), and `now`, what it becomes (null: removed). `from`: it comes
+ *  from there, whose file goes, `was` that file's text. Whole texts, so the holder can check them, show the change and put them back. */
+export const TreePatchChange = z.strictObject({ path: TreePath, was: z.string().nullable(), now: z.string().nullable(), from: z.strictObject({ path: TreePath, was: z.string() }).optional() })
+  .refine((c) => (c.was !== null || c.now !== null) && (c.from === undefined || c.now !== null), { message: "a patch changes, adds, moves or removes each file it names" });
+export type TreePatchChange = z.infer<typeof TreePatchChange>;
+
 const Files = { roles: ["peer", "layer"] as const, capability: "files" };
 export const TerminalId = utf16(128, 1).regex(/^[A-Za-z0-9._:-]+$/);
 /** The most one `terminal.write` carries, in UTF-16 code units; a longer paste goes in pieces. */
@@ -182,8 +200,8 @@ const NoFollow = z.boolean().optional();
  *  `tree.mkdir`, `kind` on `tree.remove`, `tree.walk`, and `id` in `FileStat`. 1.3: `tree.grant` takes a command's
  *  folders on one computer together (`folders`, one card and one answer for them all) and gives one grant per folder.
  *  1.4: `tree.grant` also takes one file's write (`file`, a plugin's pieced write): one card, one grant for that file
- *  and its temps beside it. */
-export const TREE_PROTOCOL = { major: 1, minor: 4 } as const;
+ *  and its temps beside it. 1.5: `tree.patch`. */
+export const TREE_PROTOCOL = { major: 1, minor: 5 } as const;
 
 /** The most folders one command's write grant names on one computer (`tree.grant`'s `folders`). */
 export const TREE_GRANT_FOLDERS_MAX = 4;
@@ -210,6 +228,7 @@ export function treeProtocolOf(features: readonly string[] | undefined): { major
 export function treeCallNeeds(method: string, params: unknown): { major: number; minor: number } {
   const p = params as { noFollow?: unknown; replace?: unknown; exact?: unknown } | null;
   if (method === "tree.grant") return (params as { file?: unknown } | null)?.file !== undefined ? { major: 1, minor: 4 } : { major: 1, minor: 3 };
+  if (method === "tree.patch") return { major: 1, minor: 5 };
   if (["tree.writeAt", "tree.create", "tree.setattr", "tree.walk", "tree.ungrant"].includes(method)) return { major: 1, minor: 2 };
   if ((params as { grant?: unknown } | null)?.grant !== undefined) return { major: 1, minor: 2 };
   if ((method === "tree.move" && p?.replace === true) || (method === "tree.mkdir" && p?.exact === true)) return { major: 1, minor: 2 };
@@ -285,7 +304,7 @@ export const COMPUTERS_METHODS = {
   computerPeerFoldersClear: defineMethod({
     name: "computer.peerFolders.clear", owner: "J", roles: ["cli"], userOnly: true, change: "sensitive",
     chat: NOT_A_SETTING.noControl,
-    params: z.object({ path: z.string().min(1).max(4096) }), result: z.object({ cleared: z.boolean() }),
+    params: z.object({ path: utf16(4096, 1) }), result: z.object({ cleared: z.boolean() }),
     doc: "From the person's terminal: a folder they have looked at leaves the unchecked list (other computers' commands may write it again).",
   }),
   computerPeerFoldersReview: defineMethod({
@@ -305,13 +324,6 @@ export const COMPUTERS_METHODS = {
     chat: "reads",
     params: Empty, result: z.object(ScreenUses),
     doc: "Who works with this environment's whole screen now, for the window that goes small in a corner meanwhile.",
-  }),
-  computersScreenCard: defineMethod({
-    name: "computers.screenCard", owner: "J", roles: ["app"], userOnly: true,
-    chat: NOT_A_SETTING.programs,
-    params: z.strictObject({ card: z.strictObject({ x: z.number().finite(), y: z.number().finite(), width: z.number().finite(), height: z.number().finite() }).nullable() }),
-    result: z.object({ ok: z.literal(true) }),
-    doc: "Where the island draws while an agent works with the screen, in the desktop's own points (null: nowhere): the sign that names the agent goes below it.",
   }),
   holdList: defineMethod({
     name: "hold.list", owner: "J", roles: ["app", "layer"], capability: "computers.control",
@@ -343,8 +355,8 @@ export const COMPUTERS_METHODS = {
   }),
   treeWrite: defineMethod({
     name: "tree.write", owner: "J", ...Files,
-    params: z.object({ ...ViaPeer, path: TreePath, data: TreeData, createDirs: z.boolean().optional(), executable: z.boolean().optional() }), result: Ok,
-    doc: "Writes a file on the computer that holds it, inside the fence; `executable` sets its mode (a new file keeps it off).",
+    params: z.object({ ...ViaPeer, path: TreePath, data: TreeData, createDirs: z.boolean().optional(), executable: z.boolean().optional(), was: TreeWas.optional() }), result: Ok,
+    doc: "Writes a file on the computer that holds it, inside the fence; `executable` sets its mode (a new file keeps it off). `was`: what the caller saw there; a file that is something else at the moment of the write is left as it is (conflict).",
   }),
   treeList: defineMethod({
     name: "tree.list", owner: "J", ...Files,
@@ -360,6 +372,11 @@ export const COMPUTERS_METHODS = {
     name: "tree.move", owner: "J", ...Files,
     params: z.object({ ...ViaPeer, from: TreePath, to: TreePath, replace: z.boolean().optional() }), result: Ok,
     doc: "Moves within one computer; across computers the core copies, then deletes. `replace` (tree 1.2): an existing `to` of the same kind is replaced (a folder only when empty), as POSIX rename does.",
+  }),
+  treePatch: defineMethod({
+    name: "tree.patch", owner: "J", roles: ["peer"],
+    params: z.object({ ...ViaPeer, changes: z.array(TreePatchChange).min(1).max(TREE_PATCH_FILES_MAX) }), result: z.object({ already: z.boolean() }),
+    doc: "Changes several files of this computer together (tree 1.5), all of them or none: each is fenced as its own write or removal is, one kept out refuses the whole and is named, each must still be what the caller read (`was`), and all are judged once, on one card that names every file and what happens to it. A write that fails, and a stop in the middle, put back what was there (after a stop, when this computer's engine starts again). `already`: every file stood there as asked and nothing was done, which is how a caller whose link was lost finds out.",
   }),
   // Tree protocol 1.2: what a mount needs (`mount.ts`), each judged and fenced as `tree.write` is.
   treeWriteAt: defineMethod({
@@ -469,14 +486,33 @@ export const COMPUTERS_METHODS = {
       answer: SignedCardAnswer.optional(),
     }),
     result: z.object({ output: z.unknown(), isError: z.boolean() }),
-    doc: "Runs a tool call (Bash, a local MCP server's tool) on the computer that holds its folder; output streams as `tool_output`. A Bash input may carry `stdin: true` (the command's input stays open for `tool.input`) and `background: true` (no default timeout: it runs until it ends, is cancelled or the link to its caller drops).",
+    doc: "Runs a tool call (Bash, a local MCP server's tool) on the computer that holds its folder; output streams as `tool_output`. A Bash input may carry `stdin: true` (the command's input stays open for `tool.input`) and `background: true` (no default timeout: it runs until it ends, is cancelled or the link to its caller drops). With `keep: true` beside `background` a lost link doesn't end it: its output is kept, and its caller reads on with `tool.follow`.",
+  }),
+  toolFollow: defineMethod({
+    name: "tool.follow", owner: "J", roles: ["peer"],
+    params: z.object({
+      session: SessionId, callId: utf16(128, 1),
+      /** The number (`tool_output`'s `n`) of the first piece of output the caller hasn't had. */
+      next: z.number().int().nonnegative(),
+    }),
+    result: z.object({
+      /** False: no such command is kept here (it was never started, was stopped, or MOSS was started again). */
+      known: z.boolean(),
+      pieces: z.array(z.object({ chunk: utf16(1_000_000), stream: z.enum(["stdout", "stderr"]) })).max(10_000).optional(),
+      next: z.number().int().nonnegative().optional(),
+      /** Characters of output that came out while nobody read and are no longer kept. */
+      dropped: z.number().int().nonnegative().optional(),
+      /** The command has ended, and `pieces` is all that was left: what `tool.run` would have answered. */
+      end: z.object({ output: z.unknown(), isError: z.boolean() }).optional(),
+    }),
+    doc: "Reads on in a `tool.run` started with `keep: true` whose link was lost: what it printed since, and how it ended. Waits a while when there is nothing new. Only the computer and session that started the call can.",
   }),
   toolInput: defineMethod({
     name: "tool.input", owner: "J", roles: ["peer"],
     params: z.object({
       session: SessionId, callId: utf16(128, 1),
       /** Base64 of at most `TOOL_INPUT_MAX_BYTES` bytes for the running command's stdin. May be empty with `eof`. */
-      data: z.string().max(TOOL_INPUT_BASE64_MAX),
+      data: utf16(TOOL_INPUT_BASE64_MAX),
       /** Close the command's stdin after this data. */
       eof: z.boolean().optional(),
     }),
@@ -645,7 +681,7 @@ export const HoldsChangedEvent = coreEvent("holds_changed", { computer: Computer
 export const AtWorkChangedEvent = coreEvent("computers_at_work_changed", { list: z.array(AtWork).max(256) });
 export const ScreenUseChangedEvent = coreEvent("computers_screen_use_changed", ScreenUses);
 export const ActionRunningEvent = coreEvent("action_running", { computer: ComputerName, running: z.boolean() });
-export const ToolOutputEvent = coreEvent("tool_output", { callId: utf16(128, 1), session: SessionId.optional(), chunk: utf16(1_000_000), stream: z.enum(["stdout", "stderr"]) });
+export const ToolOutputEvent = coreEvent("tool_output", { callId: utf16(128, 1), session: SessionId.optional(), chunk: utf16(1_000_000), stream: z.enum(["stdout", "stderr"]), /** Which piece this is, from 0, of a command started with `keep: true`. */ n: z.number().int().nonnegative().optional() });
 
 /** What a refusal carries when the user's answer would lift it (ruling R1): the holder's own card for the call, for the
  *  calling computer to show on any of the user's devices; the signed answer then travels with the call again. In a

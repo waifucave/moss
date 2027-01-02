@@ -34,7 +34,7 @@ private struct ScreenClipboardChoice: View {
         let sides = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         sides {
             Button { open = false; copy() } label: {
-                Label(phoneText("Copy"), moss: .copy).font(.body).lineLimit(1).frame(width: width, height: height)
+                FadingLabel(phoneText("Copy"), moss: .copy, wrapLines: 1).font(.body).frame(width: width, height: height)
                     .background(Theme.quietButtonFill, in: Capsule()).contentShape(Capsule())
             }
             .buttonStyle(.plain).accessibilityIdentifier("screen-copy")
@@ -119,7 +119,9 @@ struct ScreenMoreMenu<Face: View>: View {
                 if holds.contains(.clipboard), model.canShareClipboard {
                     Button { clipboard = true } label: { Label(phoneText("Clipboard"), moss: .clipboard) }.accessibilityIdentifier("screen-clipboard")
                 }
-                if holds.contains(.sound), model.canHear {
+                if holds.contains(.sound), model.canChooseSound {
+                    ScreenSoundUnderMore(model: model)
+                } else if holds.contains(.sound), model.canHear {
                     Toggle("Sound", isOn: Binding(get: { model.hears }, set: { model.setSound($0) })).accessibilityIdentifier("screen-sound")
                 }
                 Toggle("Direct touch", isOn: Binding(get: { model.directTouch }, set: { model.directTouch = $0; UserDefaults.standard.set($0, forKey: ScreenWatchModel.touchKey) })).accessibilityIdentifier("screen-direct-touch")

@@ -9,6 +9,15 @@
     "entry": "host/index.ts",
     "runtime": "bun"
   },
+  "settings": {
+    "websocket": {
+      "type": "boolean",
+      "title": "Keep a connection open",
+      "description": "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own.",
+      "scope": "account",
+      "default": true
+    }
+  },
   "capabilities": [
     "network:api.openai.com"
   ],
@@ -29,6 +38,16 @@
           "protocol": "openai-responses",
           "baseUrl": "https://api.openai.com/v1"
         }
+      }
+    ],
+    "moss.image.providers": [
+      {
+        "id": "openai",
+        "name": "OpenAI",
+        "ready": "imageReady",
+        "models": "imageModels",
+        "quote": "imageQuote",
+        "draw": "imageDraw"
       }
     ],
     "moss.voice.providers": [

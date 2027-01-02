@@ -10,6 +10,7 @@ import { VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm";
 import type { VisemeWeights } from "../lipsync/visemes";
 import type { Pose } from "../motion/idle";
 import { withoutAnimations } from "./glb";
+import { fittedTextures, longestSide } from "./textures";
 import { validateVrm, type AssetRejection, type VrmMeta } from "./validate";
 
 /** Why an avatar file could not be shown: a stable reason (worded through `t()` for the screen) and the check's
@@ -59,9 +60,9 @@ export interface StageLights {
 export const DEFAULT_LIGHTS: StageLights = { key: "#FFFFFF", fill: "#FFF1F8", rim: "#FFFFFF", exposure: 1 };
 
 /** `bust`: head and shoulders; `waist`: down to the thighs (a figure that stands in front of grass or a desk); `full`: the whole figure. */
-export type Framing = "bust" | "waist" | "full";
+export type Framing = "face" | "bust" | "waist" | "full";
 /** A layout's own crop of the figure: `show` of the figure's height from the top of her head down, with `headroom` of air above it (both fractions of her height). */
-export interface Crop { show: number; headroom: number }
+export interface Crop { show: number; headroom: number; /** Its lowest part shown lies on the box's lower edge, however wide the box is. */ foot?: true }
 
 /** Light intensities at an exposure of 1. */
 export const LIGHT = { key: 1.8, fill: 0.45, rim: 1.0, ambient: 0.4 } as const;
@@ -164,12 +165,21 @@ export class AvatarScene {
     this.ambient.intensity = LIGHT.ambient * exposure;
   }
 
-  /** Checks and parses the bytes; replaces any avatar already shown. Throws a sentence a person can read. */
-  async load(bytes: ArrayBuffer): Promise<LoadedAvatar> {
+  /** Checks and parses the bytes; replaces any avatar already shown. Throws a sentence a person can read. `textureBudget`: what its textures may take of the
+   *  graphics memory, in MiB; they are made smaller to fit. */
+  async load(bytes: ArrayBuffer, options: { textureBudget?: number } = {}): Promise<LoadedAvatar> {
     const check = validateVrm(new Uint8Array(bytes));
     if (!check.ok) throw new AvatarError(check.reason, check.detail);
     const loader = new GLTFLoader();
     loader.register((parser) => new VRMLoaderPlugin(parser));
+    if (options.textureBudget !== undefined) {
+      const side = longestSide(check.stats, options.textureBudget);
+      // (A browser that can't read an image smaller would read it whole.)
+      if (side === undefined || (typeof createImageBitmap === "undefined" && check.stats.imageSizes.some((i) => Math.max(i.width, i.height) > side))) {
+        throw new AvatarError("over-budget", `Its textures don't fit in ${options.textureBudget} MiB.`);
+      }
+      if (typeof createImageBitmap !== "undefined") loader.register(fittedTextures(side));
+    }
     // The avatar plays no glTF clips: the loader never sees them, so it builds none of their tracks.
     const loadable = withoutAnimations(new Uint8Array(bytes));
     const buffer = loadable.byteOffset === 0 && loadable.byteLength === loadable.buffer.byteLength ? loadable.buffer : loadable.slice().buffer;
@@ -216,26 +226,26 @@ export class AvatarScene {
     if (crop !== undefined) this.crop = crop ?? undefined;
     const cropped = this.crop;
     const aspect = this.size.width / Math.max(1, this.size.height);
-    const fov = framing === "bust" ? 24 : framing === "waist" ? 27 : 30;
+    const fov = framing === "bust" || framing === "face" ? 24 : framing === "waist" ? 27 : 30;
     const { top: figureTop, bottom: figureBottom, head } = this.bounds;
     const figure = figureTop - figureBottom;
     // Bust: from the chest to a little over the top of the head (hair included). Full: the whole figure.
     // A layout may ask for its own crop (`--moss-avatar-crop`: the share of the figure's height shown below the head's top, and `--moss-avatar-headroom`: the air above it, as a share of the figure's height).
     const top = figureTop + figure * (cropped ? cropped.headroom : 0.03);
-    const bottom = cropped ? figureTop - figure * cropped.show : framing === "bust" ? head - (figureTop - head) * 0.95 : framing === "waist" ? figureBottom + figure * 0.3 : figureBottom - figure * 0.02;
+    const bottom = cropped ? figureTop - figure * cropped.show : framing === "face" ? head - (figureTop - head) * 0.35 : framing === "bust" ? head - (figureTop - head) * 0.95 : framing === "waist" ? figureBottom + figure * 0.3 : figureBottom - figure * 0.02;
     const height = top - bottom;
     const half = (fov * Math.PI) / 360;
     // Fit the height, and on a narrow stage the shoulders' width too.
     // A layout's own crop fits the height; on a narrow stage the sides may be cut rather than the figure made small.
-    const width = cropped ? 0.36 : framing === "bust" ? 0.5 : framing === "waist" ? 0.6 : 0.7;
+    const width = cropped ? 0.36 : framing === "face" ? 0.3 : framing === "bust" ? 0.5 : framing === "waist" ? 0.6 : 0.7;
     const distance = Math.max(height / 2 / Math.tan(half), width / 2 / (Math.tan(half) * Math.max(aspect, 0.01)));
     // On a tall, narrow stage the width decides the distance and more of the figure shows: keep the top of the
     // head where it is and let the extra show below.
     const visible = 2 * distance * Math.tan(half);
-    const target = { x: 0, y: top - visible / 2, z: 0 };
+    const target = { x: 0, y: cropped?.foot === true ? bottom + visible / 2 : top - visible / 2, z: 0 };
     this.camera.fov = fov;
     this.camera.aspect = aspect;
-    this.camera.position.set(0, target.y + height * 0.04, distance);
+    this.camera.position.set(0, target.y + (cropped?.foot === true ? 0 : height * 0.04), distance);
     this.camera.lookAt(target.x, target.y, target.z);
     this.camera.updateProjectionMatrix();
     return target;

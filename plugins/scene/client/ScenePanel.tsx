@@ -3,10 +3,10 @@ import { kitText as viewText } from "@waifucave/moss-plugin-sdk/ui";
 // (shared/doc.ts); the panel asks it for the document, sends every change as an operation (shared/ops.ts) and draws what
 // comes back, so the person's edits and the bot's land the same way. The picture is three.js in a canvas (view.ts);
 // the list and the fields beside it work without it, so a machine with no GPU can still edit the scene.
-import { MossIcon, Spot, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, Spot, useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  EVENT_CHANGED, EVENT_EXPORT, EVENT_MESH_OP, EVENT_SNAPSHOT, type ApplyResult, type ChangedMessage, type ExportChunk, type ExportData, type ExportRequest, type MeshOpRequest, type ModelInfo, type Scope, type SnapshotRequest,
+  EVENT_CHANGED, EVENT_EXPORT, EVENT_MESH_OP, EVENT_SNAPSHOT, UNREADABLE, type ApplyResult, type ChangedMessage, type ExportChunk, type ExportData, type ExportRequest, type Elsewhere, type GetResult, type MeshOpRequest, type ModelInfo, type SceneCopy, type Scope, type SnapshotRequest,
 } from "../shared/contract";
 import { TOOLBAR_SPOT, type OpenedMessage } from "../shared/points";
 import { SHAPES, emptyDoc, type SceneDoc, type Shape } from "../shared/doc";
@@ -37,11 +37,18 @@ export interface ScenePanelProps { app?: string; session?: string; bot?: string 
 const MODES: readonly Mode[] = ["translate", "rotate", "scale"];
 /** While a handle is dragged, its node's new transform goes to the host at most this often (the plugin's calls are 20 a second). */
 const DRAG_SEND_MS = 100;
+/** How long an export waits for a model that is still loading: well under what the host half waits for the first piece (EXPORT_MS). */
+const LOAD_WAIT_MS = 15_000;
 
 export const scopeOf = (p: { session?: string; bot?: string } | undefined): Scope | undefined =>
   p?.bot !== undefined && p.bot !== "" ? { bot: p.bot } : p?.session !== undefined && p.session !== "" ? { session: p.session } : undefined;
 export const sameScope = (a: Scope, b: Scope): boolean => ("session" in a ? "session" in b && a.session === b.session : "bot" in b && a.bot === b.bot);
 const baseName = (name: string): string => name.replace(/\.[^.]+$/, "") || name;
+
+const removedLine = (before: SceneDoc, now: SceneDoc): string => {
+  const gone = before.nodes.filter((n) => !now.nodes.some((m) => m.id === n.id));
+  return gone.length === 1 ? S.removedOne(gone[0]!.name) : S.removedMany(gone.length);
+};
 
 export function ScenePanel({ props }: { props?: ScenePanelProps }) {
   const scope = useMemo(() => scopeOf(props), [props?.session, props?.bot]);
@@ -56,17 +63,32 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("translate");
   const [message, setMessage] = useState<string | null>(null);
+  /** What the last change removed, whoever made it: brought back by Undo until the next change. */
+  const [removed, setRemoved] = useState<{ rev: number; before: SceneDoc; strokes: boolean } | undefined>(undefined);
   const [loading, setLoading] = useState(0);
   const [gpu, setGpu] = useState(webglAvailable);
+  /** Copies kept of this scene, and where a newer one is that hasn't come here. */
+  const [moreCopies, setMoreCopies] = useState(false);
+  const [remove, setRemove] = useState<SceneCopy | null>(null);
+  const [copies, setCopies] = useState<readonly SceneCopy[]>([]);
+  const [elsewhere, setElsewhere] = useState<Elsewhere | undefined>(undefined);
+  /** The change that brought another environment's scene: nothing was removed by it. */
+  const brought = useRef<number | undefined>(undefined);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<SceneGraph | undefined>(undefined);
   const viewRef = useRef<SceneView | undefined>(undefined);
   const docRef = useRef(doc);
   docRef.current = doc;
+  /** The scene was read from the host (a sentence: why it couldn't be), and the document the objects show. */
+  const got = useRef<boolean | string>(false);
+  const drawnDoc = useRef<SceneDoc | undefined>(undefined);
   const editorsRef = useRef<Editors | undefined>(undefined);
   const [editOpen, setEditOpen] = useState(false);
   const [editTick, setEditTick] = useState(0);
+  const [strokes, setStrokes] = useState(false);
+  // Strokes on a mesh are in this page alone until they are saved: MOSS asks before it closes the panel or quits.
+  useHoldAwake(strokes);
   const [paintAsked, setPaintAsked] = useState(0);
   const [poseOpen, setPoseOpen] = useState(false);
   const dragging = useRef<string | undefined>(undefined);
@@ -79,8 +101,10 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
     try {
       const r = await call<ApplyResult>("apply", { ...scope, op });
       if (r.ok) {
+        got.current = true;
         setDoc((prev) => (r.doc.rev >= prev.rev ? r.doc : prev));
-        setMessage(r.note ?? null);
+        // What a remove took away is said by the line with Undo.
+        setMessage(op.op === "remove" || op.op === "clear" ? null : r.note ?? null);
       } else setMessage(S.refused(r.error));
       return r;
     } catch (e) {
@@ -88,6 +112,37 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       return undefined;
     }
   }, [call, scope]);
+  const swap = async (copy: string): Promise<void> => {
+    try {
+      const r = await call<ApplyResult>("swap", { ...scope, copy });
+      if (!r.ok) return setMessage(S.refused(r.error));
+      brought.current = r.doc.rev;
+      setMessage(null);
+      setDoc((prev) => (r.doc.rev >= prev.rev ? r.doc : prev));
+    } catch (e) {
+      setMessage(e instanceof Error && e.message !== "" ? e.message : S.callFailed);
+    }
+  };
+  const loadMore = async () => {
+    try {
+      const page = await call<{ copies: SceneCopy[]; moreCopies: boolean }>("copyPage", { ...scope, start: copies.length });
+      setCopies((list) => [...list, ...page.copies.filter((c) => !list.some((item) => item.id === c.id))]);
+      setMoreCopies(page.moreCopies);
+    } catch { setMessage(S.callFailed); }
+  };
+  const removeCopy = async (copy: SceneCopy) => {
+    try {
+      const result = await call<ApplyResult>("removeCopy", { ...scope, copy: copy.id });
+      if (!result.ok) return setMessage(S.refused(result.error));
+      setCopies((list) => list.filter((item) => item.id !== copy.id));
+      setRemove(null);
+    } catch { setMessage(S.callFailed); }
+  };
+  const untold = copies.find((c) => c.seen !== true);
+  const known = (): void => {
+    setCopies((all) => all.map((c) => ({ ...c, seen: true })));
+    void call("seen", { ...scope, ids: copies.map((c) => c.id) }).catch(() => {});
+  };
   const sendRef = useRef(send);
   sendRef.current = send;
 
@@ -131,7 +186,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       }
     }
     viewRef.current = view;
-    const editors = new Editors({ changed: () => viewRef.current?.render(), state: () => setEditTick((n) => n + 1), leftSculpt: () => setPaintAsked((n) => n + 1) }, () => viewRef.current?.camera);
+    const editors = new Editors({ changed: () => viewRef.current?.render(), state: () => { setEditTick((n) => n + 1); setStrokes(editorsRef.current?.unsaved === true); }, leftSculpt: () => setPaintAsked((n) => n + 1) }, () => viewRef.current?.camera);
     editorsRef.current = editors;
     graph.apply(docRef.current);
     const box = boxRef.current;
@@ -146,6 +201,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       observer?.disconnect();
       editors.dispose();
       editorsRef.current = undefined;
+      setStrokes(false);
       view?.dispose();
       graph.dispose();
       viewRef.current = undefined;
@@ -156,6 +212,13 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   // The document into the graph: a diff, so a model whose path did not change stays as it is.
   useEffect(() => {
     graphRef.current?.apply(doc, dragging.current !== undefined ? { keepTransform: dragging.current } : {});
+    const before = drawnDoc.current, stroked = editorsRef.current?.unsaved === true;
+    drawnDoc.current = doc;
+    if (graphRef.current !== undefined) editorsRef.current?.keepUnder(graphRef.current.root);
+    const strokes = editorsRef.current?.unsaved === true;
+    setStrokes(strokes);
+    const gone = before !== undefined && doc.rev === before.rev + 1 && doc.rev !== brought.current && before.nodes.some((n) => !doc.nodes.some((m) => m.id === n.id));
+    setRemoved(gone ? { rev: doc.rev, before, strokes: stroked && !strokes } : undefined);
     if (selected !== null && !doc.nodes.some((n) => n.id === selected)) setSelected(null);
   }, [doc]);
   useEffect(() => { viewRef.current?.select(selected); }, [selected, doc]);
@@ -165,11 +228,34 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   // ---- the host: the document, its changes, and the requests only an open panel can answer ------------------------
   useEffect(() => {
     let live = true;
-    call<{ doc: SceneDoc }>("get", scope).then((r) => { if (live) setDoc((prev) => (r.doc.rev >= prev.rev ? r.doc : prev)); }, () => { if (live) setMessage(S.callFailed); });
+    call<GetResult>("get", scope).then((r) => {
+      if (!live) return;
+      got.current = true;
+      setCopies(r.copies ?? []);
+      setMoreCopies(!!r.moreCopies);
+      setRemove(null);
+      setElsewhere(r.elsewhere);
+      setDoc((prev) => (r.doc.rev >= prev.rev ? r.doc : prev));
+    }, (e: unknown) => {
+      // A change heard meanwhile carried the whole scene: this read isn't needed any more.
+      if (!live || got.current === true) return;
+      got.current = e instanceof Error && e.message === UNREADABLE ? S.refused(UNREADABLE) : S.callFailed;
+      setMessage(got.current);
+    });
     const offs = [
       api.host.on(EVENT_CHANGED, (d) => {
         const m = d as ChangedMessage;
-        if (live && sameScope(m.scope, scope)) setDoc((prev) => (m.doc.rev >= prev.rev ? m.doc : prev));
+        if (!live || !sameScope(m.scope, scope)) return;
+        // It carries the whole scene: a first read that failed is made good by it.
+        got.current = true;
+        if (m.copies !== undefined) {
+          brought.current = m.doc.rev;
+          setCopies(m.copies);
+          setMoreCopies(!!m.moreCopies);
+          setRemove(null);
+          setElsewhere(undefined);
+        }
+        setDoc((prev) => (m.doc.rev >= prev.rev ? m.doc : prev));
       }),
       api.host.on(EVENT_SNAPSHOT, (d) => {
         const req = d as SnapshotRequest;
@@ -264,6 +350,15 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
     const graph = graphRef.current;
     if (graph === undefined) return void (await done({ ok: false, error: S.callFailed }));
     try {
+      // A file without a model that belongs in it is not the scene: a model on its way is waited for, one that didn't come is said.
+      const ready = () => got.current === true && drawnDoc.current === docRef.current && graph.loading === 0;
+      for (const end = Date.now() + LOAD_WAIT_MS; !ready(); await new Promise((r) => setTimeout(r, 100))) {
+        if (typeof got.current === "string") return void (await done({ ok: false, error: got.current }));
+        if (Date.now() > end) return void (await done({ ok: false, error: S.stillLoading }));
+      }
+      const gone = graph.notLoaded;
+      if (gone.length > 0) return void (await done({ ok: false, error: S.notLoaded(gone.join(", ")) }));
+      if (!graph.drawn(req.format)) return void (await done({ ok: false, error: S.nothing }));
       const bytes = await exportObject(graph.root, req.format);
       const r = await writeOut(writer, req.id, req.path, bytes, 10, true);
       await done(r.ok ? { ok: true, bytes: r.bytes } : { ok: false, error: r.error });
@@ -333,6 +428,20 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
         }} />
       ) : null}
       {message !== null ? <p className="moss-scene__note" role="status">{message}</p> : null}
+      {elsewhere !== undefined ? <p className="moss-scene__note" role="status">{doc.nodes.length === 0 ? S.elsewhere(elsewhere) : S.newerElsewhere(elsewhere)}</p> : null}
+      {untold !== undefined ? (
+        <p className="moss-scene__note" role="status">
+          {S.both(untold)}{" "}
+          <button type="button" className="moss-scene__link" onClick={() => void swap(untold.id)}>{S.showOther}</button>{" "}
+          <button type="button" className="moss-scene__link" onClick={known}>{S.ok}</button>
+        </p>
+      ) : null}
+      {removed !== undefined ? (
+        <p className="moss-scene__note" role="status">
+          {removedLine(removed.before, doc)} {removed.strokes ? `${S.strokesGone} ` : ""}
+          <button type="button" className="moss-scene__link" onClick={() => void send({ op: "restore", rev: removed.rev, nodes: removed.before.nodes as never })}>{S.undo}</button>
+        </p>
+      ) : null}
       <div className="moss-scene__view" ref={boxRef}>
         {gpu ? <canvas ref={canvasRef} aria-label={S.viewport} /> : <p className="moss-scene__hint">{S.noGpu}</p>}
         {loading > 0 ? <p className="moss-scene__overlay" role="status">{S.loading(loading)}</p> : gpu && doc.nodes.length === 0 ? <p className="moss-scene__overlay">{S.empty}</p> : null}
@@ -346,6 +455,25 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
           onRemove={(n) => void send({ op: "remove", ref: n.id })}
         />
         {doc.nodes.length > 0 ? <button type="button" className="moss-scene__link" onClick={() => void send({ op: "clear" })}>{S.clear}</button> : null}
+        {copies.length > 0 ? (
+          <select aria-label={S.copies} value="" onChange={(e) => { if (e.target.value !== "") void swap(e.target.value); }}>
+            <option value="">{S.copies}</option>
+            {copies.map((c) => <option key={c.id} value={c.id}>{S.copy(c)}</option>)}
+          </select>
+        ) : null}
+        {moreCopies ? <button type="button" className="moss-scene__link" onClick={() => void loadMore()}>{S.moreCopies}</button> : null}
+        {copies.length > 0 ? <details>
+          <summary>{S.removeCopy}</summary>
+          {copies.map((c) => <div key={c.id} className="moss-scene__line">
+            <span>{S.copy(c)}</span>
+            {/* It keeps its place, greyed, while it is asked: a second press there would otherwise land on the yes. */}
+            <button type="button" disabled={remove?.id === c.id} onClick={() => setRemove(c)}>{S.remove}</button>
+            {remove?.id === c.id ? <>
+              <button type="button" onClick={() => void removeCopy(c)}>{S.confirmRemove}</button>
+              <button type="button" onClick={() => setRemove(null)}>{S.cancel}</button>
+            </> : null}
+          </div>)}
+        </details> : null}
         <Properties node={node} send={(op) => void send(op)} />
       </div>
     </div>

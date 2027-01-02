@@ -18,6 +18,8 @@ const SPEECH_LISTENERS: Readonly<Record<string, { model: string; name: string }>
   openrouter: { model: "openrouter/openai/gpt-transcribe", name: "OpenRouter" },
   xai: { model: "xai/grok-voice-transcribe-2.0", name: "xAI" },
 };
+/** What an hour of recordings costs with it: what is said to have been spent on one goes to Usage. */
+const hourly = (model: string): number => SPEECH_MODELS.find((m) => m.id === model)!.recording.price[0]!.perHourUsd;
 const KEY = "dummy-key-for-the-listener";
 const HOSTS: Record<string, string> = { google: "generativelanguage.googleapis.com", openai: "api.openai.com", openrouter: "openrouter.ai", xai: "api.grok.com" };
 
@@ -58,7 +60,7 @@ describe("a provider's plugin as a listener", () => {
       const w = await world(id, KEY);
       expect(w.manifest.capabilities).toEqual([`network:${HOSTS[id]}`]);
       expect(await w.host.ready({ language: "de" }, w.ctx)).toMatchObject({ ready: true });
-      expect(await w.host.listen({ audio: new Uint8Array(32_000), format: "pcm16-16k", language: "de" }, w.ctx)).toEqual({ text: "Run the tests." });
+      expect(await w.host.listen({ audio: new Uint8Array(32_000), format: "pcm16-16k", language: "de" }, w.ctx)).toEqual({ text: "Run the tests.", seconds: 1, costUsd: expect.closeTo(hourly(l.model) / 3_600, 9) });
       expect(w.seen.map((s) => [s.host, s.key])).toEqual(Array(2).fill([HOSTS[id], id === "google" ? KEY : `Bearer ${KEY}`]));
 
       const none = await world(id, null);
@@ -86,7 +88,8 @@ describe("a provider's plugin as a listener", () => {
       expect(entry!.about.match(/\./g)!.length).toBe(2);
       // It never stands in unasked. Where it speaks too, each of its voice models says the price the SDK's list has.
       const speaks = VOICE_MODELS.filter((m) => m.provider === id && m.built);
-      expect(Object.keys(entry!).sort()).toEqual(speaks.length > 0 ? ["about", "id", "listen", "models", "name", "ownVoice", "price", "ready", "speak"] : ["about", "id", "listen", "name", "price", "ready"]);
+      expect(Object.keys(entry!).sort()).toEqual(speaks.length > 0 ? ["about", "id", "listen", "models", "name", "ownVoice", "price", "ready", "speak", "voices"] : ["about", "id", "listen", "name", "price", "ready"]);
+      if (speaks.length > 0) expect(entry).toMatchObject({ voices: "voices" });
       for (const m of speaks) for (const p of m.price) expect(entry!.models!.find((x) => x.id === m.upstreamId)?.detail).toContain(`$${p.per === "hour" ? p.usd.toFixed(2) : p.usd}`);
       expect(entry!.price).toBe(`${estimated === true ? "About " : ""}$${price} an hour`);
     });

@@ -41,13 +41,18 @@ public final class SessionsListModel {
     private(set) var deleting = Set<String>()
 
     func offersDeletion(_ row: SessionRow) -> Bool {
-        row.canDeleteFromCode && connection == .connected && deleteControls?.features.contains("deleteSession") == true &&
-            deleteControls?.privateChats.contains(row.id) == false && !removedIDs.contains(row.id)
+        (row.sideOf == nil ? row.canDeleteFromCode && deleteControls?.features.contains("deleteSession") == true : besideOne(row)) &&
+            connection == .connected && deleteControls?.privateChats.contains(row.id) == false && !removedIDs.contains(row.id)
+    }
+
+    /// A side chat of a session that could be deleted itself, where the environment takes that from a phone.
+    private func besideOne(_ row: SessionRow) -> Bool {
+        row.kind == "coding" && deleteControls?.features.contains("deleteSideChats") == true && sessions.contains { $0.id == row.sideOf && $0.canDeleteFromCode }
     }
 
     func delete(_ row: SessionRow, confirmed: Bool) async throws -> [String] {
-        guard confirmed, offersDeletion(row), let current = rows.first(where: { $0.id == row.id }),
-              current.computer == row.computer, current.title == row.title, current.canDeleteFromCode,
+        guard confirmed, offersDeletion(row), let current = (row.sideOf == nil ? rows : listed).first(where: { $0.id == row.id }),
+              current.computer == row.computer, current.title == row.title, offersDeletion(current),
               deleting.insert(row.id).inserted else { throw EnvironmentRefused(words: "Check the session in your list and try again.") }
         defer { deleting.remove(row.id) }
         let later = try await client.deleteCodingSession(row.id, confirmed: confirmed)
@@ -69,8 +74,15 @@ public final class SessionsListModel {
     /// The session whose changes `/diff` opens.
     var openingChanges: String?
     var match: (session: String, seq: Int64)?
-    /// Words for a side chat that didn't go when it was begun: they wait in its box.
+    /// The question being written before a side chat exists, and the answer it quotes.
     @ObservationIgnored var unsent: [String: String] = [:]
+    @ObservationIgnored private var broadcasts: [String: ProjectMessage] = [:]
+    func projectMessage(_ id: String) -> ProjectMessage {
+        if let message = broadcasts[id] { return message }
+        let message = ProjectMessage()
+        broadcasts[id] = message
+        return message
+    }
     public private(set) var loaded = false
     public private(set) var errorText: String?
     public private(set) var connection: ConnectionState = .connected
@@ -105,10 +117,26 @@ public final class SessionsListModel {
         await load()
     }
 
-    /// A side chat's conversation, read and answered as any session's.
+    @ObservationIgnored private var sideDrafts: [String: ConversationModel] = [:]
+    @ObservationIgnored private var firstQuestions: [String: SideAsk.Pending] = [:]
+
+    func keepQuestion(_ question: SideAsk.Pending?, in chat: String) {
+        guard let question, !removedIDs.contains(chat) else { return }
+        firstQuestions[chat] = question
+    }
+
+    func keepSideDraft(_ model: ConversationModel) {
+        let id = model.sessionID
+        guard !removedIDs.contains(id) else { return }
+        sideDrafts[id] = model.hasSideDraft ? model : nil
+    }
+
     func conversation(with chat: SessionRow) -> ConversationModel {
+        // A send may have finished with the sheet away. Never restore a snapshot from before its answer.
+        sideDrafts = sideDrafts.filter { $0.value.hasSideDraft }
+        if let kept = sideDrafts.removeValue(forKey: chat.id) { return kept }
         let model = ConversationModel(source: .session(chat), client: client)
-        if let words = unsent.removeValue(forKey: chat.id) { model.draft = words }
+        if let question = firstQuestions.removeValue(forKey: chat.id) { model.restoreQuestion(question) }
         return model
     }
 
@@ -122,6 +150,19 @@ public final class SessionsListModel {
         let earlier = recent(in: session).filter { $0 != path }
         recentFiles[session] = [path] + Array(earlier.prefix(9))
     }
+    /// The files being changed here, with what isn't saved: a page that closes under them loses nothing.
+    @ObservationIgnored private var edits: [String: FileEdit] = [:]
+    func edit(_ path: String, in session: String) -> FileEdit? { edits[session + "\n" + path] }
+    /// A file just read, to be changed: nil where it is no text, is too large, or its environment's MOSS is older.
+    func beginEdit(_ path: String, in session: String, data: Data, stamp: FileStamp) async -> FileEdit? {
+        guard data.count <= FileEdit.most, (try? await client.phoneControls())?.features.contains("saveFile") == true else { return nil }
+        return FileEdit(client, session: session, path: path, data: data, stamp: stamp)
+    }
+    /// Counts how often the person asked for the card a save waits for: the panels over the session leave.
+    private(set) var cardAsked = 0
+    func showCard() { cardAsked += 1 }
+    func keep(_ edit: FileEdit) { edits[edit.id] = edit }
+    func endEdit(_ edit: FileEdit) { edits[edit.id] = nil }
     func canSearchFiles() async -> Bool { (try? await client.phoneControls())?.features.contains("fileSearch") == true }
     func findFiles(in session: String, words: String, mode: String, cursor: String?) async throws -> FolderMatches {
         try await client.findFiles(session: session, query: words, mode: mode, cursor: cursor)
@@ -133,7 +174,23 @@ public final class SessionsListModel {
     func options(session: String) async throws -> SessionOptions { try await client.options(session: session) }
     func setOption(session: String, _ change: SessionOption) async throws { try await client.setOption(session: session, change) }
     public func organize(_ id: String, _ edit: SessionEdit) async throws {
+        let before = listed.first { $0.id == id }
         try await client.organize(session: id, edit: edit)
+        // The confirmation may arrive before the list event. Leave a newer row alone.
+        guard var row = before, let index = listed.firstIndex(of: row) else { return }
+        switch edit {
+        case .title(let title): row.title = title
+        case .label(let name): row.label = name
+        case .unread: row.unread = true
+        case .transcript(let style): row.transcript = style
+        case .pinned(let pinned): row.pinned = pinned
+        case .archived(let archived): row.archived = archived
+        case .under(let parent):
+            row.placed = true
+            row.under = parent
+            if parent != nil { row.pinned = false }
+        }
+        listed[index] = row
     }
 
     public func load() async {
@@ -171,6 +228,9 @@ public final class SessionsListModel {
             removedIDs.insert(id)
             listed.removeAll { $0.id == id }
             recentFiles[id] = nil; unsent[id] = nil
+            broadcasts[id] = nil
+            sideDrafts[id] = nil; firstQuestions[id] = nil
+            unsent["ask:" + id] = nil; unsent["about:" + id] = nil
             if shown == id { shown = nil }
             if match?.session == id { match = nil }
             if openingChanges == id { openingChanges = nil }

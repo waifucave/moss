@@ -125,7 +125,8 @@ final class AccessCardTests: XCTestCase {
         await model.load(); await model.host.refresh()
         let tab = try XCTUnwrap(model.tabs.first { $0.id == "opensky" })
         XCTAssertEqual(tab.title, "OpenSky")
-        XCTAssertEqual(tab.entries.map(\.title), ["Small window while an agent uses your screen", "Show a pointer in attached apps",
+        XCTAssertEqual(tab.entries.map(\.title), ["Small window while an agent uses your screen", "Show a pointer in attached apps", "Proxy for MOSS's browser", "Your proxy's address",
+                                                     "May unlock this Mac", "May answer macOS", "Password to unlock this Mac",
                                                      "Your mouse and keyboard", "Your own browser", "Notebook", "Shell"])
         let pointer = try XCTUnwrap(tab.entries.first { $0.id == "computer.attachedPointer" })
         XCTAssertEqual(pointer.kind, "toggle")

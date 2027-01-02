@@ -3,7 +3,7 @@
   "owner": "H",
   "methods": {
     "phone.push": {
-      "doc": "A paired phone reports presence, requests the signing context, registers for sealed alerts or withdraws.",
+      "doc": "A paired phone reports presence and hears what waits for the person, requests the signing context, registers for sealed alerts or withdraws.",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
@@ -44,13 +44,13 @@
               },
               "token": {
                 "type": "string",
-                "minLength": 64,
-                "maxLength": 4096
+                "maxLength": 4096,
+                "minLength": 64
               },
               "publicKey": {
                 "type": "string",
-                "minLength": 43,
-                "maxLength": 43
+                "maxLength": 43,
+                "minLength": 43
               },
               "at": {
                 "type": "integer",
@@ -59,8 +59,8 @@
               },
               "signature": {
                 "type": "string",
-                "minLength": 86,
-                "maxLength": 86
+                "maxLength": 86,
+                "minLength": 86
               }
             },
             "required": [
@@ -107,13 +107,27 @@
           },
           "kid": {
             "type": "string",
-            "minLength": 22,
-            "maxLength": 22
+            "maxLength": 22,
+            "minLength": 22
           },
           "key": {
             "type": "string",
-            "minLength": 43,
-            "maxLength": 43
+            "maxLength": 43,
+            "minLength": 43
+          },
+          "badge": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "waits": {
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
           }
         },
         "required": [
@@ -1016,6 +1030,10 @@
               "same"
             ],
             "additionalProperties": false
+          },
+          "otherApp": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{16,64}$"
           }
         },
         "required": [
@@ -1418,7 +1436,7 @@
       }
     },
     "device.pair.join": {
-      "doc": "Joins by code or QR. The joining app shows the returned name and words while the host approves its card. A terminal still confirms the words.",
+      "doc": "Joins by code or QR. The joining app or terminal shows the returned name and words, asks nothing, and follows the confirm made on the environment that shows the code.",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
@@ -1486,7 +1504,7 @@
       }
     },
     "device.pair.confirm": {
-      "doc": "Confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
+      "doc": "On the environment that shows the code: confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
@@ -1687,7 +1705,7 @@
       }
     },
     "account.status": {
-      "doc": "The waifucave account this computer is signed in with, if any (§8.1).",
+      "doc": "The waifucave account this computer, or another of the person's environments (`computer`), is signed in with, if any (§8.1).",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
@@ -1698,7 +1716,14 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {}
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1744,12 +1769,13 @@
       }
     },
     "account.signIn": {
-      "doc": "Starts a sign-in; the client opens the URL. Signing in is enough to add a device (§8.1).",
+      "doc": "Starts a sign-in; the client opens the URL. For a phone the environment opens the page itself. Signing in is enough to add a device (§8.1).",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -1763,6 +1789,12 @@
               "discord",
               "google"
             ]
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
           }
         },
         "required": [
@@ -1776,27 +1808,36 @@
           "url": {
             "type": "string",
             "format": "uri"
+          },
+          "opened": {
+            "type": "boolean",
+            "const": true
           }
         },
-        "required": [
-          "url"
-        ],
         "additionalProperties": false
       }
     },
     "account.signOut": {
-      "doc": "Signs this computer out of the account: it leaves the account's device list first, then its sign-in ends here.",
+      "doc": "Signs this computer, or another of the person's environments (`computer`), out of the account: it leaves the account's device list first, then its sign-in ends here.",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {}
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2749,6 +2790,14 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "boxes": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -3331,6 +3380,14 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120
+                  },
+                  "unasked": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "outside": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -3366,6 +3423,14 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120
+                  },
+                  "unasked": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "outside": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -3401,6 +3466,14 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120
+                  },
+                  "unasked": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "outside": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -3481,6 +3554,13 @@
                       "tool",
                       "command",
                       "outcome"
+                    ]
+                  },
+                  "ping": {
+                    "type": "string",
+                    "enum": [
+                      "wait",
+                      "now"
                     ]
                   }
                 },
@@ -3633,6 +3713,14 @@
                   "transcript": {
                     "type": "string",
                     "maxLength": 4096
+                  },
+                  "unasked": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "outside": {
+                    "type": "boolean",
+                    "const": true
                   },
                   "usage": {
                     "type": "object",

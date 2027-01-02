@@ -13,6 +13,7 @@ import {
 } from "./handshake";
 import type { PeerDirectory } from "./transport";
 import type { DialTarget } from "./wire";
+import { keepSocket } from "./kept-socket";
 
 export interface HandshakeDirectoryOptions {
   registry: FileDeviceRegistry;
@@ -29,6 +30,9 @@ export interface HandshakeDirectoryOptions {
   /** How long a fetched record is used before it is fetched again. */
   cacheMs?: number;
   ttlSeconds?: number;
+  /** How often a pair's socket pings, and its constructor, for tests. */
+  pingMs?: number;
+  WebSocket?: typeof WebSocket;
 }
 
 interface PairKeys {
@@ -142,14 +146,14 @@ export class HandshakeDirectory implements PeerDirectory {
   }
 
   /** Opens the pair's socket, so the peer's records and "dial now" arrive at once instead of on the next poll.
-   *  Returns the close function; the socket pings every 30 s as the format asks. */
+   *  Returns the close function; the socket pings every 30 s as the format asks, and one that goes silent is closed
+   *  as one that dropped (`kept-socket.ts`). */
   async connectSocket(device: string, onClosed?: (code: number) => void): Promise<() => void> {
     const pair = this.#pair(device);
     if (!pair || pair.registeredAt === undefined) throw new Error("no registered pair with that device");
     const keys = await this.#pairKeys(pair);
     const { url } = await this.#o.client.pairTicket(pair.pairId, keys.sign);
-    const ws = new WebSocket(url);
-    const ping = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send("ping"), 30_000);
+    const ws = new (this.#o.WebSocket ?? WebSocket)(url);
     ws.addEventListener("message", (ev) => {
       if (typeof ev.data !== "string" || ev.data === "pong") return;
       let f: Record<string, unknown>;
@@ -162,17 +166,14 @@ export class HandshakeDirectory implements PeerDirectory {
       else if (f.t === "message") this.takeMessage(device, f as { from: string; kind: string; at: number; box: string });
     });
     let closedByUs = false;
-    ws.addEventListener("close", (ev) => {
-      clearInterval(ping);
-      if (!closedByUs) onClosed?.(ev.code);
-    });
+    const stop = keepSocket(ws, (code) => { if (!closedByUs) onClosed?.(code); }, this.#o.pingMs);
     await new Promise<void>((resolve, reject) => {
       ws.addEventListener("open", () => resolve(), { once: true });
       ws.addEventListener("error", () => reject(new Error("the handshake socket didn't open")), { once: true });
     });
     return () => {
       closedByUs = true;
-      clearInterval(ping);
+      stop();
       ws.close(1000, "done");
     };
   }

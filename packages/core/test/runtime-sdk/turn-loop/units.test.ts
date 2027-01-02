@@ -16,14 +16,61 @@ import {
 import { COMMAND_HOOK_STDIN_MAX, commandHookEnv, pluginHooks, turnOutcomeOf, type HookSession } from "../../../src/runtime-sdk/turn-loop/hooks";
 import { glossaryIndex, glossaryTool, parseFrontmatter, searchGlossary } from "../../../src/runtime-sdk/turn-loop/glossary";
 import { formatTurnInput, INPUT_TAGS, TASK_NOTIFICATION_FRAME } from "../../../src/runtime-sdk/turn-loop/input";
-import { ASK_FROM_BESIDE, HARNESS_TAG_NAMES, THROUGH_LINE } from "../../../src/runtime-sdk/turn-loop/prompt";
+import { DEFAULT_BOT_INSTRUCTIONS } from "../../../src/bots/default-bot";
+import { BOT_TURN_LINE, withBotReplies } from "../../../src/bots/basic-replies";
+import { inOwnThread } from "../../../src/bots/messages/ways";
+import { aloneWords, copyWords, taskWords } from "../../../src/runtime-sdk/turn-loop/copied-chat";
+import { ASK_FROM_BESIDE, HARNESS_TAG_NAMES, ROUTINES_ASKED_LINE, ROUTINES_LINE, THROUGH_LINE } from "../../../src/runtime-sdk/turn-loop/prompt";
 import { defuseTagNames } from "../../../src/runtime-sdk/turn-loop/defuse";
 
 const caller: Caller = { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" };
 const session: HookSession = { id: "b_luna", kind: "bot", caller, bot: "luna", computer: "Studio" };
 
+/** Every text a bot is given to work by, as it is built: its own conversation with its tools and without them, a side thread, what each kind of run is told, and the default
+ *  bot's own instructions. */
+const given = (): [string, string][] => {
+  const said = withBotReplies(DEFAULT_BOT_INSTRUCTIONS), base = { computer: "Studio", proposes: true, forks: true, routines: "itself" } as const;
+  const bot = (instructions: string) => ({ id: "nova", name: "Nova", instructions });
+  return [
+    ["its conversation", harnessPrompt({ ...base, bot: bot(inOwnThread(said)), kind: "bot", open: true })],
+    ["its conversation in the sandbox, without visual answers", harnessPrompt({ ...base, bot: bot(inOwnThread(withBotReplies("", false))), kind: "bot" })],
+    ["a conversation without the messaging tools", harnessPrompt({ computer: "Studio", bot: bot(said), kind: "bot" })],
+    ["a side thread", harnessPrompt({ computer: "Studio", bot: bot(said), kind: "side-thread", routine: "r" })],
+    ["a copy's run", copyWords("r")], ["a run that knows nothing", aloneWords("r", "Studio")], ["a task", taskWords("t")], ["beside a message", BOT_TURN_LINE],
+    ["its conversation, where it sets no routines by itself", harnessPrompt({ ...base, routines: "asked", bot: bot(inOwnThread(said)), kind: "bot", open: true })],
+  ];
+};
+
+describe("what a bot is told of how it works", () => {
+  test("one thing: on until it truly can't be done, asking and going on meanwhile; no place where it may give up sooner or wait for an answer", () => {
+    for (const [where, text] of given()) {
+      for (const sooner of [/several honest|honest tries/i, /stop and say what/i, /all that is left needs/i, /or end your turn/i, /keep at it much longer/i]) expect([where, String(sooner), sooner.test(text)]).toEqual([where, String(sooner), false]);
+    }
+    for (const [where, text] of given().slice(0, 4)) {
+      expect([where, text.split("See a task through").length - 1, text.includes("keep working while you wait")]).toEqual([where, 1, true]);
+      expect([where, /carry a task to its end/i.test(text)]).toEqual([where, false]);
+    }
+  });
+
+  test("no recipe: no case worked out, no order of steps", () => {
+    for (const [where, text] of given()) {
+      for (const recipe of [/one after the other/i, /the whole map|every building|every page/i, /other search words|another source|a smaller step/i, /^\s*(?:\d+[.)]|step \d)/im, /\bstart with\b[^.]*\. then\b/i, /\bfirst\b[^.\n]*[.,;] then\b/i]) {
+        expect([where, String(recipe), recipe.exec(text)?.[0]]).toEqual([where, String(recipe), undefined]);
+      }
+    }
+  });
+
+  test("that it sets its routines itself, where it can make them, and that nothing else wakes it", () => {
+    expect(ROUTINES_LINE).toMatch(/only your routines do.*set routines yourself, without being asked.*Delete those that have no use any more/);
+    expect(given().map(([, text]) => text.includes(ROUTINES_LINE))).toEqual([true, true, false, false, false, false, false, false, false]);
+    // The person turned that off: it is told so, and nowhere to set them unasked.
+    expect(given().map(([, text]) => text.includes(ROUTINES_ASKED_LINE))).toEqual([false, false, false, false, false, false, false, false, true]);
+    expect(ROUTINES_ASKED_LINE).toMatch(/in every turn, also while you talk with them, set one only when they ask for it.*wait until they turn it on again/);
+  });
+});
+
 describe("the harness prompt", () => {
-  test("a bot and its side threads are told to search to the end before they report or ask", () => {
+  test("a bot and its side threads are told to see a task through, and a side thread whom it asks", () => {
     const of = (kind: "bot" | "side-thread") => harnessPrompt({ bot: { id: "luna", name: "Luna", instructions: "" }, kind, computer: "Studio" });
     for (const kind of ["bot", "side-thread"] as const) expect(of(kind)).toContain(THROUGH_LINE);
     expect(of("side-thread")).toContain(ASK_FROM_BESIDE);
@@ -53,8 +100,6 @@ describe("the harness prompt", () => {
     // Only a bot that has Suggest is told to propose a connector.
     expect(p).not.toContain(PROPOSE_LINE);
     expect(harnessPrompt({ bot: { id: "luna", name: "Luna", instructions: "" }, kind: "bot", computer: "Studio", proposes: true })).toContain(PROPOSE_LINE);
-    expect(p).toContain("Your memory lives at home/memory");
-    expect(p).toContain("home/memory/MEMORY.md");
     expect(p).toContain("\"morning news\"");
   });
 
@@ -435,7 +480,7 @@ describe("Glossary", () => {
       entries: (point: string) => {
         if (point === "skills") return [{ point, pluginId: "pdfkit", ref: "skills/0", value: "skills/*/SKILL.md", state: "active" }];
         if (point === "agents") return (extra.agents ?? []).map((value, i) => ({ point, pluginId: "pdfkit", ref: `agents/${i}`, value, state: "active" }));
-        if (point === "island.tab") return [{ point, pluginId: "weather", ref: "ui/0", value: {}, state: "active" }];
+        if (point === "pill.target") return [{ point, pluginId: "weather", ref: "ui/0", value: {}, state: "active" }];
         return [];
       },
       get: (id: string) => (id === "pdfkit" ? { id, folder } : undefined),
@@ -453,16 +498,16 @@ describe("Glossary", () => {
       tools: () => [{ name: "Glob", description: "Find files by name pattern" }, { name: "mcp__blender__Render", description: "Render a scene", inputSchema: { properties: { scene: {} } } }],
       registry: registry(folder, {
         agents: ["reviewer.md", { id: "fixer", name: "Fixer", backend: "claude-code", model: "opus" }],
-        points: [{ name: "island.tab", shape: "list", declaredBy: "core", spot: true, active: true, decl: { replaces: true } }],
+        points: [{ name: "pill.target", shape: "list", declaredBy: "core", spot: true, active: true, decl: { replaces: true } }],
       }),
     });
-    const r = await tool.run({ query: ["pdf forms", "render scene", "pull requests", "island tab"], load: ["pdfkit:fill-forms", "Glob", "pdfkit:fixer", "island.tab", "nope"] });
+    const r = await tool.run({ query: ["pdf forms", "render scene", "pull requests", "pill target"], load: ["pdfkit:fill-forms", "Glob", "pdfkit:fixer", "pill.target", "nope"] });
     expect(r.isError).toBe(false);
     expect(r.text).toContain("- pdfkit:fill-forms (skill): Fill PDF forms");
     expect(r.text).toContain("- pdfkit (plugin)");
     expect(r.text).toContain("- mcp__blender__Render (tool)");
     expect(r.text).toContain("- pdfkit:reviewer (agent): Reviews pull requests");
-    expect(r.text).toContain("- island.tab (point)");
+    expect(r.text).toContain("- pill.target (point)");
     expect(r.text).toContain('<skill name="pdfkit:fill-forms">\nRun pdftk.\n</skill>');
     expect(r.text).toContain("backend claude-code, model opus");
     expect(r.text).toContain("Filled now by: weather.");
@@ -748,6 +793,8 @@ describe("review S2-S4: what the prompt and the servers can't be made to do", ()
     const { embeddedSessionOptions, fillProvider, PROVIDER_FILL_KEYS } = await import("../../../src/runtime-sdk/turn-loop/embedded-session");
     const seam = embeddedSessionOptions({ home: "/tmp/moss-a3-none", spawn: (() => { throw new Error("unused"); }) as never }, { model: "anthropic/claude-x", cwd: "/tmp" });
     expect(seam.settingSources).toEqual([]);
+    expect(seam.permissionMode).toBe("default");
+    expect(seam.allowDangerouslySkipPermissions).not.toBe(true);
     expect("hostMessaging" in seam || "allowedTools" in seam || "permissions" in seam).toBe(false);
     // Its hooks say nothing of a call, or refuse one to a tool the session doesn't have: never an allow.
     expect(Object.keys(seam.hooks ?? {})).toEqual(["PreToolUse"]);

@@ -39,6 +39,7 @@ import { currentUserSid } from "./platform/win-pipe";
 import { hostShellHeldFolders } from "./agents/bot-child";
 import { personReadDeniedForGrant } from "./fence/person-reads";
 import { sweepPeerFolders } from "./computers/fenced-executor";
+import type { FarCommands } from "./tree/far-commands";
 import { agentShellTools, answerWindowsTask } from "./fence/win-shell-tools";
 import { mergePersonReadRules, personReadRulesFromRules } from "./fence/win-read-rules";
 import { sdkHomeFor, sdkSettingsPath } from "./agent/paths";
@@ -48,19 +49,22 @@ import { ownerTold, tabHandback } from "./browser/handback";
 import type { VisitingSessions } from "./browser/visitors";
 import { browserRpcHandlers } from "./browser/rpc-handlers";
 import { browserStreamDataHandlers, browserTakeHandlers, browserViewerHandlers } from "./browser/methods";
+import { DeviceViews } from "./browser/device-view";
 import { RemoteTake } from "./browser/remote-take";
 import { ThroughHere } from "./links/through-here";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
 import { startBrowserAttach, type BrowserAttachGate } from "./browser/attach";
 import type { BrowserPictureBridge } from "./browser/picture-bridge";
+import type { SeenFrame } from "./browser/tab-pictures";
 import { pluginDataFolder } from "./plugin-host/paths";
-import { DEFAULT_PROXY_SETTING } from "./browser/proxy";
+import { DEFAULT_PROXY_SETTING, type BrowserProxySetting } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
 import { mountScreen, type MountedScreen, type ScreenHelperChoice } from "./screen";
 import { createAgents, type AgentPauseGate, type AgentsOptions } from "./agents";
 import { pluginAgentDefinitions } from "./agents/rpc";
 import { activeCatalog } from "./runtime-sdk/model-plugins/catalog-source";
 import { MossApprovalBroker } from "./approvals/broker";
+import { beganByOther } from "./approvals/wanted-by";
 import { CloudCardDesk } from "./approvals/cloud-cards";
 import type { CloudCard } from "./computers/cloud";
 import { CloudPairer } from "./computers/cloud-join";
@@ -127,7 +131,7 @@ import type { FencedSpawner } from "./fence/spawn";
 import { laneMethodHandlers, personMethods, type MossHandler } from "./ipc/moss";
 import { MossUsageCounter } from "./usage/counter";
 import { sessionToolCount } from "./usage/tool-calls";
-import { costsNothing } from "./usage/free";
+import { costsNothing, withAPlan } from "./usage/free";
 import { mossUsageDbPath, UsageLedger } from "./usage/ledger";
 import { usageMethods } from "./usage/rpc";
 import { listedBackendOf, MOSS_BACKEND } from "./runtime-sdk/turn-loop/only-backends";
@@ -144,6 +148,7 @@ import { SentFiles } from "./agents/sent-files";
 import { HandOver, type StartThere } from "./agents/hand-over";
 import { Projects } from "./projects/service";
 import { CodeRoutines } from "./code-routines/service";
+import { SettingsChangedThere } from "./settings-list/whole";
 import { actHere, KeptThere, KeptTold, ListChanged, SessionLists } from "./sessions/kept-there";
 import { answerMade, Library } from "./sessions/library";
 import { ownFolder } from "./sessions/library/own";
@@ -232,6 +237,8 @@ export interface DaemonBotsInput {
   drops?: { pending(bot: string): readonly string[] };
   /** The bots' `AppScreenshot`: this computer's app draws a place for them. */
   appScreenshot?: BotSideOptions["appScreenshot"];
+  /** Whom a session may write to through its plugins: the bots' tools and the agents' bridge read the same. */
+  contacts?: BotSideOptions["contacts"];
   // Lane D's bot-side inputs: what the daemon holds that the bot side's options are built from (`botSideOptions`).
   /** The URL the app loads a plugin's file from (a bot's portrait). */
   assetUrl?: BotSideOptions["assetUrl"];
@@ -255,6 +262,8 @@ export interface DaemonBotsInput {
   /** The engine's titles of code sessions (§9.5 "Titles"): the titler and the light model of a session's model's family. */
   titles?: BotSideOptions["titles"];
   connectorTasks?: BotSideOptions["connectorTasks"];
+  /** Background commands of a session on another environment (`tree/far-commands.ts`). */
+  farCommands?: FarCommands;
   /** The light model that writes titles, for a coding session's suggested next messages; absent, there are none. */
   lightWriter?: LightWriter;
   /** The same on a session's own provider alone, for the labels of its work; absent, there are none. */
@@ -279,6 +288,9 @@ export type BotPluginHost = NonNullable<NonNullable<BotSideOptions["routines"]>[
 
 export interface DaemonPartsInput {
   toolResult?: import("./usage/tool-calls").ToolResultCount;
+  /** Whether an agent program on this computer is signed in with a plan, by its backend's id. */
+  onPlan?(backend: string): boolean;
+  meter?: import("./usage/answer-speed").SessionMeter;
   /** After the logs and pending deletions have been replayed, before agent reattachment. */
   sessionsRestored?(host: BotSide["host"]): void;
   /** The person's read rules (`livePersonReads`), shared with the rest of the daemon; left out, this one makes its own. */
@@ -319,6 +331,8 @@ export interface DaemonPartsInput {
   /** The MOSS server's `core.event` sender: the terminal panel's output (`terminal_output`) goes to the connection
    *  that opened each terminal. Without it, the app's `terminal.*` methods aren't served. */
   coreEvent?: (event: CoreEventInput, opts?: CoreEventOptions) => number;
+  /** Another environment says that its settings changed (settings-list/whole.ts). */
+  settingsChangedThere?: (computer: string) => void;
   /** Whether a window of MOSS Code is connected now (private chats, `deletion/private-chats.ts`). */
   codeWindowOpen?: () => boolean;
   /** Lane RT: the per-program answer keys, for a proof that names its program (`deviceProofVerifier`). */
@@ -345,7 +359,7 @@ export interface DaemonPartsInput {
   updateGate?: BotSideOptions["updateGate"];
   /** What holds the messages that wait for the internet (`local-model/offline.ts`). */
   offline?: BotSideOptions["offline"];
-  /** What the bots do by themselves (`bots/own-work.ts`). */
+  /** A new bot's own beginning, and the plans its own routines spend (`bots/own-work.ts`). */
   ownWork?: BotSideOptions["ownWork"];
   /** Lane K's agents over the bot side's host; false for none. They need the node (the folder tree) and the bot side. */
   agents?: false | DaemonAgentsInput;
@@ -385,6 +399,10 @@ export interface DaemonBrowserInput {
   /** The person's input from another device to the host that runs the pages (`host.tab.input`); false: no host here, and the
    *  input goes as DevTools input (`browser/remote-take.ts`). */
   hostInput?: (tab: string, events: TabInputEvent[]) => Promise<boolean>;
+  /** The proxy setting (`browser.proxy`), read live, and its changes. The bots on the local network are the bot side's own. */
+  proxy?: { now(): BrowserProxySetting; changed(fn: () => void): () => void };
+  /** Told when either changed, for the settings list that shows them. */
+  networkChanged?(): void;
   /** No app runs on this computer at all; by default, never (a desktop's tabs live in its app). */
   headless?: boolean;
   /** The browser's events (`tab_changed`, `tab_closed`), for the MOSS server's core events. */
@@ -394,8 +412,13 @@ export interface DaemonBrowserInput {
   /** The Browser tool's setting, judged by the daemon for the built-in browser attach (OpenSky's
    *  `builtin` browser): undefined leaves the attach to the browser's own rules alone. */
   attachGate?: BrowserAttachGate;
+  /** A tab here is the person's now, on `device` (none: at this environment itself), or nobody's; and one that closed (screen/bot-screen.ts). */
+  tabHeld?(tab: string, held: false | { device?: string }): void;
+  tabClosed?(tab: string): void;
   /** The live-picture bridge the attach drives its tabs through, as the Browser tool's calls did. */
   browserDrives?: BrowserPictureBridge;
+  /** The newest frame there is of a tab that something here shows anyway: what a device that only watches it sees (`browser/tab-pictures.ts`). */
+  latestFrame?: (tab: string) => SeenFrame | undefined;
   /** The sessions of other environments that run a tool here now (`browser/visitors.ts`): whose tabs theirs are, and where they are told. */
   visiting?: Pick<VisitingSessions, "get">;
   /** The person's added dangerous domains, read at each attach request. */
@@ -422,6 +445,8 @@ export interface DaemonParts {
   place?: AnyPlace;
   /** Which of the person's environments keeps a session, and what they do with it there. */
   there?: KeptThere;
+  /** Sends to a session another environment runs. */
+  toOthers?(): Parameters<typeof ownerTold>[0] extends { away: () => infer A } ? A : never;
   /** A session the person starts on another of their computers. */
   startThere?: StartThere;
   /** The person's coding projects (`projects/service.ts`). */
@@ -854,7 +879,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (main) closers.push(followMain(n, main, links));
       // Lane J's computers methods for the app (`computer.*`, `hold.list`), over the node's registry.
       Object.assign(input.handlers, laneMethodHandlers(computerMethods({
-        registry: n.registry, fromThere: (raw, from) => n.peers.levelAsked(raw, from),
+        registry: n.registry, approvals: input.approvals ?? lateApprovals, fromThere: (raw, from) => n.peers.levelAsked(raw, from),
         ...(winPeer === undefined ? {} : { peerFolders: winPeer.roots }),
         ...(winPeer === undefined || !input.notices ? {} : { review: { notices: input.notices, approvals: input.approvals ?? lateApprovals } }),
       })));
@@ -973,7 +998,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                   tasks: {
                     started: (id, label, source) => {
                       d.host.taskStarted(s.sessionId, id, {
-                        kind: "command", title: label, step: source.step, command: source.command,
+                        kind: "command", engine: true, title: label, step: source.step, command: source.command,
                         stop: () => answerWindowsTask(s.sessionId, "TaskStop", { task_id: id }),
                       });
                       d.host.tasks.outputAt(s.sessionId, id, source.log);
@@ -993,7 +1018,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                   deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
                   toTreePath: (computer: string, real: string) => n.tree.toTreePath(computer, real),
                   toDiskPath: (computer: string, real: string) => n.tree.toDiskPath(computer, real),
-                  attachments, phones,
+                  attachments, phones, ...(b.farCommands === undefined ? {} : { far: () => b.farCommands }),
                 },
                 home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
                 ...(b.otherTools === undefined ? {} : { otherTools: (kind: "agent" | "coding", bot?: string) => b.otherTools!(kind, bot) }),
@@ -1024,7 +1049,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             // MOSS's sandbox is said not to be held to them (its OK card and a notice; fence/person-reads.ts).
             readRules: personReads,
             ...(input.notices === undefined ? {} : { readRulesGap: (backend: string) => { input.notices?.add({ kind: `read-rule.agent-unheld.${backend.toLowerCase().replace(/[^a-z0-9._-]/g, "-").slice(0, 60)}`, text: `Your read rules don't hold for the ${backend} agent: it runs outside MOSS's sandbox, so it can read a file you ruled out. Only MOSS's own agents are held to them.` }); } }),
-            registry: b.registry, levelOf: d.levelOf, plans: () => side?.questions, pause, userHome: input.userHome, peers,
+            registry: b.registry, levelOf: d.levelOf, codingStart: (computer) => n.peers.codingStart(computer), botLevelOf: (c) => n.peers.directory().get(c)?.botLevel, plans: () => side?.questions, pause, userHome: input.userHome, peers,
             // The harnesses' group (bridge/group.ts): the door for a session recorded as attached, and the one set of exec tools.
             group: { routing: routingFactory, exec },
             // The plugins' tool.before hooks see an agent's permission requests (best effort, the manager's header).
@@ -1050,7 +1075,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               return at === undefined ? undefined : phones?.().find((p) => p.device === at)?.device ?? (n.registry.byDevice(at) ?? n.registry.get(at))?.device;
             },
             mossCode: {
-              countTool,
+              countTool, ...(input.meter === undefined ? {} : { meter: input.meter }), modelOf: (id) => d.host.get(id)?.model,
               execTool: b.execTool,
               // A coding session recorded as attached gets the door (agents/moss-code/routing.ts): the same one a bot's calls meet.
               routing: routingFactory,
@@ -1070,7 +1095,13 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               ended: { catalog: activeCatalog, history: (id: string) => d.host.history(id) },
               ...(a.local ? { local: { ...a.local, earlier: (id: string) => earlierBlock(earlierMessages(d.host.history(id))), kept: (id: string) => keptConversation(d.host.history(id)) } } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
-              ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
+              ...(process.platform !== "win32" && b.farCommands === undefined ? {} : {
+                windowsTask: async (session: string, tool: string, input: unknown) => {
+                  const id = (input as { task_id?: unknown } | null)?.task_id;
+                  const far = tool === "TaskStop" && typeof id === "string" ? b.farCommands?.stopFor(session, id) : undefined;
+                  return far ?? (process.platform === "win32" ? answerWindowsTask(session, tool, input) : null);
+                },
+              }),
               tasks: {
                 started: (s, t, info) => d.host.taskStarted(s, t, info),
                 ended: (s, t, failed, killed) => d.host.taskEnded(s, t, failed, killed),
@@ -1081,7 +1112,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                   d.host.compacted(s, preTokens);
                 },
                 retrying: (s, retry) => d.host.retrying(s, retry),
+                warned: (s, text) => d.host.warned(s, text),
                 gone: (s) => d.host.tasksGone(s),
+                takeCut: (s) => d.host.takeCut(s),
               },
               // Windows: the daemon's one fenced shell for the in-process agents (`windowsAgent`, above).
               ...(windowsAgent ?? {}), openHere: () => opensAt(d.levelOf(here)),
@@ -1101,8 +1134,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
             ...(a.pageContext ? { pageContext: a.pageContext } : {}),
-            ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
-            ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}),
+            ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}), ...(b.contacts ? { contacts: b.contacts } : {}),
+            ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}), sessionCopy: (id) => there?.copy(id),
             ...(a.sessionStart ? { sessionStart: a.sessionStart } : {}),
             ...(a.proposals ? { proposals: a.proposals } : {}),
             workspace: () => workspace,
@@ -1117,7 +1150,6 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.suggest ? { suggest: a.suggest } : {}),
             getFile: (sess) => getFileOf(sess)(() => false),
             ...(a.memoryFolder ? { memoryFolder: a.memoryFolder } : {}),
-            depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),
             // A harness session's transfer from this computer's disk is judged as the same session's own Read of that path (the bots' `botPathsJudge`).
             ...(a.plugins?.judgeHere ? { judgeHere: a.plugins.judgeHere } : {}),
@@ -1142,8 +1174,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         tree: node.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: runner.self, personReads, out: outOf, kept: () => keptFiles,
       };
       function replyCallerOf(sessionId: string, kind: SessionMeta["kind"], bot: string | undefined) { return { kind: "session" as const, sessionId, sessionKind: kind, ...(bot === undefined ? {} : { bot }) }; }
-      // Windows: whether the sandbox is set up is looked at off the event loop here; the bot side made next asks for it at once.
-      await bashSpawner?.look?.().catch(() => undefined);
+      // Windows: whether the sandbox is set up is looked at off the event loop here; the bot side made next asks for it at once. Linux: bubblewrap is
+      // asked meanwhile, and the bot side starts when it has answered (below).
+      const looked = bashSpawner?.look?.().catch(() => undefined);
+      if (hostOs() !== "linux") await looked;
       const s = blocking("parts: the bot side made", () => createBotSide({
         home: input.mossHome, computer: runner.self, clock: input.clock, registry: b.registry, main: runner,
         ...(node === undefined ? {} : { environments: namesOf(node) }),
@@ -1162,7 +1196,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(b.refreshModels ? { refreshModels: b.refreshModels } : {}),
         ...(b.bundledChoice ? { bundledChoice: b.bundledChoice } : {}),
         ...(b.workshop ? { workshop: b.workshop } : {}),
-        ...(b.appScreenshot ? { appScreenshot: b.appScreenshot } : {}),
+        ...(b.appScreenshot ? { appScreenshot: b.appScreenshot } : {}), ...(b.contacts ? { contacts: b.contacts } : {}),
         ...(b.pillTargets ? { pillTargets: b.pillTargets } : {}),
         ...(b.pluginSettings ? { pluginSettings: b.pluginSettings } : {}),
         ...(b.settingsList ? { settingsList: b.settingsList } : {}),
@@ -1178,7 +1212,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             return replyRefusal(replyWiring, replyCallerOf(sessionId, meta?.kind ?? "bot", meta?.bot), meta?.bot, realPath);
           },
         }),
-        ...(node ? { levelOf: (c: string) => node!.registry.get(c)?.level, onSessionEnded: (id: string) => { void node!.terminals.closeSession(id); agentTerminals?.closeSession(id); } } : {}),
+        ...(node ? { levelOf: (c: string) => node!.registry.get(c)?.level, botLevelOf: (c: string) => node!.peers.directory().get(c)?.botLevel, onSessionEnded: (id: string) => { void node!.terminals.closeSession(id); agentTerminals?.closeSession(id); } } : {}),
         // Lane M's gate (lane D's #246): the bot side's turns are its `bot-turns` source, and none starts while it's closed.
         ...(input.updateGate ? { updateGate: input.updateGate } : {}),
         ...(input.offline ? { offline: input.offline } : {}),
@@ -1197,7 +1231,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const awake = workspace.awake = awakeWhileWorking(s.host, power);
       closers.push(() => awake.close());
       // A card's headline that names a bot names it as the user sees it (the user layer's name over its plugin's).
-      if (broker) closers.push(broker.setPrivateSessions((id) => s.host.get(id)?.private === true));
+      if (broker) closers.push(broker.setPrivateSessions((id) => s.host.get(id)?.private === true), broker.setNotHis((id) => beganByOther(s.host, id)));
       if (broker) closers.push(broker.setUnasked((id) => s.unasked(id)));
       if (broker) closers.push(broker.setBotNames((id) => (s.bots.has(id) ? s.bots.effective(id).name : undefined)));
       if (b.sideUp !== undefined) closers.push(b.sideUp(s));
@@ -1272,10 +1306,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           handle.setCanRun(() => true);
           closers.push(() => handle.setCanRun(undefined));
           // The person's choice is kept but waits for that computer's bot side: told as an engine notice (its name in `where`), cleared when the bots move.
-          let waitingNotice: string | undefined;
+          // One an engine left when it ended goes first: while it still holds, it is said again.
+          const dropWaiting = (): void => { for (const n of input.notices?.list().notices ?? []) if (n.kind === "bots-stay") input.notices?.dismiss(n.id); };
+          dropWaiting();
           handle.setWaitingNotice({
-            raise: (computer) => { waitingNotice = input.notices?.add({ kind: "bots-stay", text: "The environment you chose can't run your bots yet, so they stay where they are. They move when it can.", where: { computer } })?.id; },
-            clear: () => { if (waitingNotice !== undefined) input.notices?.dismiss(waitingNotice); waitingNotice = undefined; },
+            raise: (computer) => { input.notices?.add({ kind: "bots-stay", text: "The environment you chose can't run your bots yet, so they stay where they are. They move when it can.", where: { computer } }); },
+            clear: dropWaiting,
           });
           closers.push(() => handle.setWaitingNotice(undefined));
         }
@@ -1311,6 +1347,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           closers.push(() => live.close());
         }
       });
+      // The start leaves no check running behind it; a bubblewrap that hangs (its limit is 10 s) isn't waited out: a command waits for the answer itself.
+      if (hostOs() === "linux") await Promise.race([looked, Bun.sleep(2_000)]);
       await during("parts: the bot side started", () => s.start(() => input.sessionsRestored?.(s.host)));
       await nextTurn();
       blocking("parts: the bot side's methods and usage", () => {
@@ -1319,7 +1357,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const otherComputers = () => (links?.registry.list() ?? []).flatMap((d) => (d.revokedAt === undefined && d.runsCore && d.id !== links?.key.id && d.computer !== undefined && d.computer.toLowerCase() !== runner.self.toLowerCase() ? [d.computer] : []));
         const elsewhere = there = new KeptThere({
           botOn: (bot) => s.bots.computerFor(bot),
-          host: s.host, log, others: otherComputers, up: isUp, out: (computer) => links != null && outOfDevices(links.registry, computer), send: (computer, id, input, message, person) => s.bots.sendUserToSession(computer, id, input, message, person), settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
+          host: s.host, log, others: otherComputers, up: isUp, out: (computer) => links != null && outOfDevices(links.registry, computer), seenAt: (computer) => links?.registry.list().find((d) => d.computer?.toLowerCase() === computer.toLowerCase())?.lastSeenAt, send: (computer, id, input, message, person) => s.bots.sendUserToSession(computer, id, input, message, person), settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
           fetch: async (computer, id) => { const device = links === null || links === undefined ? undefined : deviceOfComputer(links.registry, computer); if (device !== undefined) await records?.fetch(device, id); },
           ask: async (computer, call, params) => {
             if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");
@@ -1329,7 +1367,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const own = { ...ownFolder(input), self: () => runner.self, pathOf: (name: string) => homeTreePath({ userHome: input.userHome, computer: runner.self, dir: join(ownFolder(input).dir, name) }) };
         const library = new Library({
           own, others: otherComputers,
-          home: input.mossHome, self: () => runner.self, host: { list: () => s.host.list(), movedOf: (id) => s.host.movedOf(id), runsElsewhere: (id) => s.host.runsElsewhere(id) }, up: isUp, ask: (computer, q) => elsewhere.made(computer, q), log: (line) => log(line),
+          home: input.mossHome, self: () => runner.self, host: { list: () => s.host.list(), unsure: (id) => s.host.unsure(id), movedOf: (id) => s.host.movedOf(id), runsElsewhere: (id) => s.host.runsElsewhere(id) }, up: isUp, ask: (computer, q) => elsewhere.made(computer, q), log: (line) => log(line),
           kept: { list: () => keptFiles.list() }, botName: (id) => (s.bots.has(id) ? plainText(s.bots.effective(id).name) : undefined),
         });
         closers.push(() => library.close(), keptFiles.watch(() => library.keptChanged()));
@@ -1481,7 +1519,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         closers.push(() => search.close());
         // Lane D's usage rows (`usage.rows`, `usage.summary`): its ledger, counting the bot side's sessions as they run.
         const ledger = new UsageLedger({ path: mossUsageDbPath(input.mossHome), computer: runner.self });
-        const counter = new MossUsageCounter({ ledger, host: s.host, price: ({ provider }) => (costsNothing(activeCatalog(), provider) ? 0 : undefined), warn: (line) => log(`[usage] ${line}`) });
+        const counter = new MossUsageCounter({ ledger, host: s.host, price: ({ provider }) => (costsNothing(activeCatalog(), provider) ? 0 : undefined),
+          inPlan: ({ provider, backend }) => withAPlan(activeCatalog(), provider) || backend !== undefined && input.onPlan?.(backend) === true, warn: (line) => log(`[usage] ${line}`) });
         void counter.start();
         closers.push(() => {
           counter.stop();
@@ -1523,6 +1562,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         },
         level: () => nd.registry.self().level,
       } : undefined;
+      // What its tabs may reach: the proxy the person set, and the bots they let on the local network.
+      const networkNow = () => ({ proxy: o.proxy?.now() ?? DEFAULT_PROXY_SETTING, lanBots: (side as BotSide | undefined)?.bots.lanBots() ?? [] });
+      let network = networkNow();
       const br = startBrowser({
         computer: here,
         home: input.mossHome,
@@ -1530,13 +1572,26 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(o.app ? { app: o.app } : {}),
         ...(browserPeers ? { peers: browserPeers } : {}),
         ...(links ? { devices: links.registry } : {}),
-        network: { proxy: DEFAULT_PROXY_SETTING, lanBots: [] },
+        network,
         ...(o.emit ? { emit: o.emit } : {}),
+        ...(o.latestFrame ? { latestFrame: o.latestFrame } : {}),
         ...(o.headlessOptions ? { headlessOptions: o.headlessOptions } : {}),
         log: (line) => log(`[browser] ${line}`),
       });
       closers.push(() => br.shutdown());
       browser = br;
+      const networkChanged = (): void => {
+        const next = networkNow();
+        if (JSON.stringify(next) === JSON.stringify(network)) return;
+        network = next;
+        o.networkChanged?.();
+        // (The service says a failure in the log and tells it again.)
+        br.configure(next).catch(() => undefined);
+      };
+      br.service.pagesProgramChanged(); // it may have been there before the browser's side was up
+      const offProxy = o.proxy?.changed(networkChanged);
+      const offLan = (side as BotSide | undefined)?.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bot_removed" || e.type === "bot_deleted") networkChanged(); });
+      closers.push(() => { offProxy?.(); offLan?.(); });
       // A coding session's browser on another of the person's computers, shown in this one's panel (`browser/elsewhere.ts`).
       if (browserPeers !== undefined) {
         br.service.serveElsewhere({
@@ -1579,6 +1634,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // The person's other devices (their phone, their other computers) take a tab over and give it back: the tab held as the person,
       // its input on a `browser.input` link stream (`browser/remote-take.ts`); the session that owns the tab is told by `handback.ts`.
       let takeHandlers: Record<string, (conn: MossConn, params: unknown) => unknown> | undefined;
+      let tabHolder: (tab: string) => string | undefined = () => undefined;
+      closers.push(br.service.onEvent((e) => {
+        if (e.type === "tab_closed") return o.tabClosed?.(e.id);
+        const device = e.tab.heldByUser ? tabHolder(e.tab.id) : undefined;
+        o.tabHeld?.(e.tab.id, e.tab.heldByUser ? (device === undefined ? {} : { device }) : false);
+      }));
       if (links) {
         br.service.serveStreams({ transport: live!.transport, devices: links.registry });
         // Keep the place even when asleep: a new tab must never fall back to this computer.
@@ -1587,12 +1648,15 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           .map((d) => ({ device: d.id, name: d.name, ...(d.os === "ios" || d.os === "android" ? { os: d.os } : {}) })), log: (line) => log(line) });
         phoneBrowsers = () => br.service.phoneEnvironments();
         phoneBrowsers(); // Start the app check for links that came up before the browser service.
-        const take = new RemoteTake({ service: br.service, transport: live!.transport, ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
-        closers.push(() => take.dispose());
-        takeHandlers = laneMethodHandlers(browserTakeHandlers({ take, self: nameNow }));
+        // A tab they watch shown as a phone's or a tablet's page (`browser/device-view.ts`).
+        const views: DeviceViews = new DeviceViews(br.service, (tab) => take.holder(tab), (line) => log(line));
+        const take: RemoteTake = new RemoteTake({ service: br.service, transport: live!.transport, asDevice: (tab) => views.shows(tab), ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
+        closers.push(() => { views.dispose(); take.dispose(); });
+        tabHolder = (tab) => take.holder(tab);
+        takeHandlers = laneMethodHandlers(browserTakeHandlers({ take, views, service: br.service, self: nameNow }));
       }
-      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"]));
-      if (takeHandlers !== undefined) input.handlers["browser.take"] = takeHandlers["browser.take"]!;
+      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"], takeHandlers?.["browser.point"]));
+      if (takeHandlers !== undefined) for (const name of ["browser.take", "browser.device"]) input.handlers[name] = takeHandlers[name]!;
       Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service, self: nameNow, ...(live === undefined ? {} : { relayed: (viewer, on) => live.relayed(viewer, on) }) })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
       // The built-in browser attach for OpenSky (the owner's one-browser ruling): the broker connects
       // into the plugin process's listener in its data folder and serves this same service's tabs, so
@@ -1683,11 +1747,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       /** Another program's agent whose conversations MOSS can move. */
       const savedOf = (agent: string): SavedSessions | undefined => (backends().find((b) => b.id === agent) as { saved?: SavedSessions } | undefined)?.saved;
       place = new AnyPlace({
-        self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), saved: (agent) => { const b = backends().find((x) => x.id === agent), saved = savedOf(agent); return b === undefined || saved === undefined ? undefined : { saved, installed: async () => (await b.detect()).installed }; }, over: arriving }),
+        self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), saved: (agent) => { const b = backends().find((x) => x.id === agent), saved = savedOf(agent); return b === undefined || saved === undefined ? undefined : { saved, installed: async () => (await b.detect({ background: true })).installed }; }, over: arriving }),
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
           act: (raw, computer) => actHere({ host: side!.host, method: personMethods(input.handlers), self: () => ({ name: self(), level: computers.self().level }), record: (id) => links.registry.get(id) }, raw, deviceOfComputer(links.registry, computer)),
-          told: async (from, raw): Promise<unknown> => { await putAway?.hear(raw, from); return told.hear(from, raw); }, offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, terminals: (from, raw) => sharedTerminals?.hear(from, raw) ?? { ok: true }, changed: (from, raw) => { if (CardsChanged.safeParse(raw).success) return everywhere?.heard(from, raw) ?? { ok: true }; input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw), beginAgent: (raw) => arriving.beginAgent(raw),
+          told: async (from, raw): Promise<unknown> => { await putAway?.hear(raw, from); return told.hear(from, raw); }, offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, terminals: (from, raw) => sharedTerminals?.hear(from, raw) ?? { ok: true }, changed: (from, raw) => { if (CardsChanged.safeParse(raw).success) return everywhere?.heard(from, raw) ?? { ok: true }; if (SettingsChangedThere.safeParse(raw).success) { input.settingsChangedThere?.(from); return { ok: true }; } input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw), beginAgent: (raw) => arriving.beginAgent(raw),
           file: (raw) => answerFile(namedFilesDeps({ ...fileDoor(), own: ownFolder(input).dir }, side!.host, undefined, true), raw),
           made: (raw) => answerMade({ home: input.mossHome, own: ownFolder(input).dir, keeps: (id) => { const kind = side!.host.get(id)?.kind; return (kind === "coding" || kind === "agent") && !side!.host.runsElsewhere(id); } }, raw),
           remove: (id) => side!.deleteKept(id),
@@ -1758,6 +1822,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       for (const l of links.transport.links()) { const c = l.up ? named(l.peer) : undefined; if (c !== undefined) linked(c); }
       moving.askAgain();
       arriving.tellAll();
+      // Sessions that couldn't be read until now: the others hear of them, and what waited for them goes on. What was put away meanwhile goes.
+      const offReturned = side!.host.onReturned((views) => {
+        void putAway?.again(views.map((v) => v.id));
+        for (const l of links.transport.links()) { const c = l.up ? named(l.peer) : undefined; if (c !== undefined) linked(c); }
+        moving.askAgain();
+        arriving.tellAll();
+      });
+      closers.push(offReturned);
       closers.push(() => { offLinks(); offPaired(); offBots(); offRoutines?.(); told.close(); lists.close(); moving.close(); off(); p.close(); });
     }
     if (agents && side && projects) {
@@ -1775,7 +1847,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => made.close());
       void made.start().catch((err: unknown) => log(`code routines: not started: ${err instanceof Error ? err.message : String(err)}`));
     }
-    return { keptFiles, outOf, getFile: getFileOf, ...(everywhere ? { cards: everywhere } : {}), ...(place ? { place } : {}), ...(there ? { there } : {}), ...(moves ? { moves } : {}), ...(besides ? { besides } : {}), ...(followed ? { followed } : {}), ...(startThere ? { startThere } : {}), ...(projects ? { projects } : {}), ...(codeRoutines ? { codeRoutines } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
+    return { toOthers: () => toOthers, keptFiles, outOf, getFile: getFileOf, ...(everywhere ? { cards: everywhere } : {}), ...(place ? { place } : {}), ...(there ? { there } : {}), ...(moves ? { moves } : {}), ...(besides ? { besides } : {}), ...(followed ? { followed } : {}), ...(startThere ? { startThere } : {}), ...(projects ? { projects } : {}), ...(codeRoutines ? { codeRoutines } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {
     await close();
     throw err;
@@ -1812,6 +1884,7 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
   };
   return {
     ...(relay ? { relay } : {}),
+    ...(links === null ? {} : { others: () => links.registry.list().flatMap((d) => (d.runsCore && d.revokedAt === undefined && d.computer !== undefined && d.computer !== o.computer ? [d.computer] : [])) }),
     routines,
     ...(b.compaction ? { compaction: b.compaction } : {}),
     ...(b.assetUrl ? { assetUrl: b.assetUrl } : {}),
@@ -1884,7 +1957,7 @@ export function pluginOkTicks(node: () => object | undefined, log: (line: string
     try {
       ticks.installed(id);
     } catch (err) {
-      log(`[parts] ${id}'s MCP servers couldn't be ticked on this computer: ${err instanceof Error ? err.message : String(err)}`);
+      log(`[parts] ${id}'s MCP servers couldn't be ticked on this environment: ${err instanceof Error ? err.message : String(err)}`);
     }
     return true;
   };

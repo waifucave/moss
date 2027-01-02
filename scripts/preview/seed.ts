@@ -110,10 +110,14 @@ async function withKit<T>(i: SeedInput, run: (k: Kit) => Promise<T>): Promise<T>
       if (approve === undefined) continue;
       answered.add(card.id);
       try {
+        // A card is answered in an open window of the app: the seeding says that it has one while it answers.
+        await c.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] }).catch(() => undefined);
         const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
         await c.request("card.answer", { id: card.id, hash: card.hash, option: approve.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
       } catch (err) {
         i.say(`seed: a card (${card.id}) was not answered: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        await c.request("presence.report", { windows: [] }).catch(() => undefined);
       }
     }
   };

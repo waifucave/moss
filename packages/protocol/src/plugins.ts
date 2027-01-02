@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import {
-  AnyPluginId, BotId, KeyFromView, KeyRenewsOnView, SignInRecordId, Caller, MAX_CHILD_PLUGINS, CardId, ChangeResult, ComputerName, Empty, HostProcess, Ok, Scope, SemverVersion, Text,
+  AnyPluginId, BotId, KeyFromView, KeyRenewsOnView, SignInRecordId, Caller, MAX_CHILD_PLUGINS, CardId, ChangeResult, ComputerName, Empty, HostProcess, Ok, PluginPlace, Scope, SemverVersion, Text,
   SessionId, SessionKind, Timestamp, TopPluginId, TreeHash,
 } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
@@ -70,7 +70,7 @@ const SmallPng = utf16(65_536, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/);
 export const KnownConnector = z.object({
   id: utf16(64, 1), name: utf16(80, 1),
   /** The maker's own address, as `plugin.install` takes it. */
-  address: z.string().url().max(500),
+  address: utf16(500).url(),
   /** What it is for, one plain sentence. */
   about: utf16(200, 1),
   /** What the maker asks for once it is added. */
@@ -78,7 +78,7 @@ export const KnownConnector = z.object({
   /** What has to be so at the maker's first, one sentence for the person. */
   limit: utf16(200, 1).optional(),
   /** The maker's page the address was read on, and the day it was read. */
-  docs: z.string().url().max(500), read: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  docs: utf16(500).url(), read: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   /** The plugin it is already added as, whatever its state. */
   plugin: AnyPluginId.optional(),
   /** Its maker's logo as MOSS ships it, never one the service sent: a small PNG in base64, at most 64 KiB so. Without one its first letter stands for it. */
@@ -129,7 +129,7 @@ export const PluginSummary = z.object({
   icon: utf16(4096).optional(),
   version: utf16(256),
   state: PluginState,
-  /** Why it is in that state: "waiting for `island.tab`", "plugin stopped: …". */
+  /** Why it is in that state: "waiting for `pill.target`", "plugin stopped: …". */
   reason: utf16(2000).optional(),
   waitingFor: z.array(utf16(256)).max(64).optional(),
   enabled: z.boolean(),
@@ -140,15 +140,18 @@ export const PluginSummary = z.object({
   namespace: utf16(40),
   /** The manifest's scope (§5.1); `own-bot`: a bot plugin's own parts, its own bot's sessions and their agents only. */
   scope: z.union([Scope, z.literal("own-bot")]),
+  /** Where its servers are used from by a session attached to another environment, in effect now: the person's choice (`plugin.setPlace`), else what the plugin
+   *  says, else what MOSS knows of the server. Only on a plugin with a server that runs on a device of the person's; the choice means nothing for any other. */
+  place: PluginPlace.optional(),
   adult: z.boolean(),
   children: z.array(AnyPluginId).max(MAX_CHILD_PLUGINS),
-  /** The small labels for what it brings (Bot, Tools, Island tab…), from its contributions; a top-level plugin's include its
+  /** The small labels for what it brings (Bot, Tools, App page…), from its contributions; a top-level plugin's include its
    *  children's, a child's are its own. The one derivation is the plugin SDK's `contributionLabels`. */
   labels: z.array(utf16(40)).max(40).optional(),
   /** What the person does once, by hand, before it works, for a client that can't read its manifest (a phone's Settings): its steps, the id its
    *  connector has on a card (`access.row`, after `connector:`), and `signIn` where a sign-in follows. That one ends on this environment. */
   setUp: z.object({
-    steps: z.array(z.object({ text: Text, url: z.string().url().max(4096).optional() })).min(1).max(16),
+    steps: z.array(z.object({ text: Text, url: utf16(4096).url().optional() })).min(1).max(16),
     connector: utf16(64, 1), signIn: z.literal(true).optional(),
   }).optional(),
   /** One of the person's own apps on this Mac: macOS asks here, on this environment, before it works. */
@@ -158,7 +161,7 @@ export const PluginSummary = z.object({
   /** Its removal stopped part-way (the "removing" mark is kept for this install): it is switched off, and removing it again finishes the job. */
   partlyRemoved: z.literal(true).optional(),
   /** A plugin with a bot and parts beside it (§5.5, the owner's rule of November 14): their own switch (`plugin.setEnabled`
-   *  with `part: "app"`), and what they are (a `ui` entry's spot, else its point: `island.tab`, `mcpServers`, `skills`). */
+   *  with `part: "app"`), and what they are (a `ui` entry's spot, else its point: `sidebar.app`, `mcpServers`, `skills`). */
   parts: z.object({ app: z.object({ enabled: z.boolean(), has: z.array(utf16(256)).max(64), /** The bot's name (its `en` text), for the switch's words. */ bot: utf16(200).optional() }) }).optional(),
 });
 export type PluginSummary = z.infer<typeof PluginSummary>;
@@ -272,6 +275,12 @@ export const PluginSettingView = z.object({
   options: z.array(z.union([utf16(256, 1), z.object({ value: utf16(256, 1), title: Text })])).max(256).optional(),
   /** A `string` field whose choices the plugin names when asked: `settings.choices` with the list `plugin:<id>.<key>`. */
   choices: z.literal(true).optional(),
+  /** A bot's value about how it looks: shown on its look page. */
+  about: z.enum(["look"]).optional(),
+  /** Another of the bot's settings, which this one depends on, is at its default: this one means nothing now, and isn't shown. */
+  idle: z.literal(true).optional(),
+  /** Read with no bot named, a bot's `boolean`: it is on for a bot that is there. */
+  someBot: z.literal(true).optional(),
   /** A `number` field's bounds, as the manifest sets them. */
   min: z.number().optional(),
   max: z.number().optional(),
@@ -281,6 +290,8 @@ export const PluginSettingView = z.object({
   set: z.boolean(),
   /** A changed default waits for the user's OK (§5.6). */
   defaultPending: z.boolean().optional(),
+  /** The page of Settings it stands on in place of its plugin's own (the manifest's `page`). */
+  page: utf16(32, 1).optional(),
   /** Its value feeds what the plugin runs or reaches (a host, a server's arguments or environment, a hook's): the
    *  user's change to it asks on a sealed card first. */
   asks: z.literal(true).optional(),
@@ -508,6 +519,12 @@ export const PLUGINS_METHODS = {
     params: z.object({ id: AnyPluginId, scope: Scope.nullable() }), result: ChangeResult,
     doc: "The user's override of a plugin's scope; null goes back to the manifest's (§5.1).",
   }),
+  pluginSetPlace: defineMethod({
+    name: "plugin.setPlace", owner: "B", roles: ["app", "cli", "layer", "remote"], userOnly: true, change: "core",
+    chat: NOT_A_SETTING.noControl,
+    params: z.object({ id: AnyPluginId, place: PluginPlace.nullable() }), result: ChangeResult,
+    doc: "The user's choice of where a plugin's servers are used from while a session is attached elsewhere: `attached`, the environment in use; `home`, the one the session or bot lives on; null goes back to the plugin's own.",
+  }),
   pluginSetComputers: defineMethod({
     name: "plugin.setComputers", owner: "B", roles: ["app", "cli", "layer", "remote"], userOnly: true, change: "core",
     chat: NOT_A_SETTING.noControl,
@@ -557,6 +574,9 @@ export const PLUGINS_METHODS = {
       /** Never a `secret` field (the app sets it for its Plugins page: a key is entered only in the app's own key
        *  dialog). */
       noSecret: z.literal(true).optional(),
+      /** The person's own hand in a window of MOSS on this environment (main sets it): a setting only they switch on takes it, and what goes on with
+       *  a value they pick goes on. Never from a tool. */
+      byHand: z.literal(true).optional(),
     }),
     /** From a paired phone: a plain field alone (a key goes through the settings list's own entry), never a bot's here. */
     roleParams: { remote: z.strictObject({ id: AnyPluginId, key: utf16(128, 1), value: z.unknown().nullable(), noSecret: z.literal(true) }) },
@@ -571,14 +591,14 @@ export const PLUGINS_METHODS = {
     doc: "The app's main process registers a file or folder the user picked in a plugin's page (lane G's pickers), before the page gets its token: that plugin alone then reaches exactly it (§5.4). Refused, with a sentence to show, for the whole disk or home folder, MOSS's own folder, a secret place, a fenced place, or a folder holding one.",
   }),
   pluginGrantRemove: defineMethod({
-    name: "plugin.grant.remove", owner: "A", roles: ["app"], userOnly: true,
+    name: "plugin.grant.remove", owner: "A", roles: ["app", "remote"], userOnly: true,
     chat: { action: "plugin.grant.remove" },
     params: z.object({ pluginId: AnyPluginId, token: GrantToken }),
     result: z.object({ removed: z.boolean() }),
     doc: "The user removes a picked file or folder from a plugin (its page in Settings): the plugin no longer reaches it.",
   }),
   pluginGrantList: defineMethod({
-    name: "plugin.grant.list", owner: "A", roles: ["app"],
+    name: "plugin.grant.list", owner: "A", roles: ["app", "remote"],
     params: z.object({ pluginId: AnyPluginId }),
     result: z.object({ grants: z.array(PluginGrantView).max(256) }),
     doc: "The files and folders the user picked for a plugin, for its page in Settings. Kept until the user removes them or the plugin.",
@@ -937,6 +957,8 @@ export const PLUGINS_METHODS = {
       // `notYet`) goes through the same capability gate, fence and limits as its host half's call, as the plugin from
       // the `ui` side; a member that takes a listener is `plugin.layer.watch`'s. The core refuses any other name (the
       // protocol can't read the SDK's catalog: the core holds the list to it, and a test holds the core to the catalog).
+      /** The person's own press in the plugin's page (main sets it): a `settings.set` that turns on a setting only they switch on takes it. */
+      byHand: z.literal(true).optional(),
       call: utf16(128, 1),
       /** The call's parameters in order: `host.call` takes the handler's name, its args and options (`timeoutMs`);
        *  `storage.synced.get` the key; `settings.get` a key, or nothing for every key; `settings.set` the key and the
@@ -972,13 +994,13 @@ export const PLUGINS_METHODS = {
     doc: "Every extension point, the core's and those plugins declare, with occupants and waiting entries.",
   }),
   pointActiveList: defineMethod({
-    name: "point.active.list", owner: "B", roles: ["app", "cli"], userOnly: true,
+    name: "point.active.list", owner: "B", roles: ["app", "cli", "remote"], userOnly: true,
     chat: "reads",
     params: Empty, result: z.object({ points: z.array(OneAtATimeView).max(256) }),
     doc: "Every point that takes one filler at a time (§5.4 \"One at a time\"), with its fillers, the active one and the user's choice: Settings draws a picker for each with two or more fillers, titled by the point's own title. The user's own view.",
   }),
   pointActiveSet: defineMethod({
-    name: "point.active.set", owner: "B", roles: ["app", "cli"], userOnly: true,
+    name: "point.active.set", owner: "B", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "point.active.set" },
     params: z.object({ point: utf16(128, 1), entry: ActiveFillerRef }),
     result: Ok,
@@ -1214,14 +1236,16 @@ export const PLUGINS_METHODS = {
       options: z.object({ auth: z.union([utf16(256), z.literal(false)]).optional(), idleTimeoutMs: z.number().optional(), bytes: z.boolean().optional() }).optional(),
       invocation: utf16(128, 1).optional(),
     }),
-    /** The sub-protocol the server agreed to ("" for none): nothing else of its answer. */
-    result: z.object({ protocol: utf16(256) }),
+    /** The sub-protocol the server agreed to ("" for none): nothing else of its answer. For a plugin that brings models, how
+     *  long a message may be and how much all its sockets may hold at once; absent, the limits of every other plugin. */
+    result: z.object({ protocol: utf16(256), messageBytes: z.number().int().min(1).optional(), heldBytes: z.number().int().min(1).optional() }),
     doc: "A plugin's net.socket: opens a WebSocket to a host its OK names (§5.4).",
   }),
   pluginHostSocketSend: defineMethod({
     name: "pluginHost.socketSend", owner: "B", roles: ["plugin-host"],
-    /** One whole message, a text or bytes, of at most 1 MiB. */
-    params: z.object({ pluginId: AnyPluginId, socketId: utf16(128, 1), text: z.string().optional(), bytes: z.instanceof(Uint8Array).optional() }),
+    /** One whole message, a text or bytes, of at most 1 MiB (16 MiB from a plugin that brings models). `utf8`: a long text,
+     *  as its UTF-8, which goes to the server as a text. */
+    params: z.object({ pluginId: AnyPluginId, socketId: utf16(128, 1), text: z.string().optional(), bytes: z.instanceof(Uint8Array).optional(), utf8: z.instanceof(Uint8Array).optional() }),
     result: Ok,
     doc: "A plugin's message to the server, within the window.",
   }),
@@ -1337,7 +1361,7 @@ export const PLUGINS_EVENTS = {
   }),
   pluginChanged: defineEvent({
     type: "plugin_changed", owner: "B", roles: ["app", "cli", "layer"], capability: "plugins.watch", schema: PluginChangedEvent,
-    fixture: { type: "plugin_changed", ts: 1781270000000, id: "luna/tarot-panel", state: "waiting", enabled: true, reason: "waiting for `island.tab`", waitingFor: ["island.tab"] },
+    fixture: { type: "plugin_changed", ts: 1781270000000, id: "luna/tarot-panel", state: "waiting", enabled: true, reason: "waiting for `pill.target`", waitingFor: ["pill.target"] },
     doc: "A plugin's state, switch or reason changed.",
   }),
   pluginRemoved: defineEvent({

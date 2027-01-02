@@ -25,6 +25,8 @@ export const END_SLACK_MS = 500;
 export const STALL_MS = 8_000;
 /** The same for one that is still being written: its writer may stop to think. */
 export const WRITTEN_STALL_MS = 20_000;
+/** A turn is taken anew before the platform ends it (`limitMs`, ten minutes at most). */
+export const TURN_MS = 9 * 60_000;
 
 /** What the player needs of the browser's audio (a fake in the tests). */
 export interface AudioSourceLike {
@@ -43,6 +45,7 @@ export interface AudioContextLike {
   createBuffer(channels: number, length: number, sampleRate: number): { getChannelData(channel: number): Float32Array; readonly duration: number };
   createBufferSource(): AudioSourceLike;
   resume?(): Promise<void>;
+  suspend?(): Promise<void>;
 }
 
 /** The device's speech turn, as the platform grants it (`turns.take("device/speech")`). */
@@ -83,8 +86,15 @@ interface Utterance extends UtteranceMeta {
   carry?: number;
   ended: boolean;
   sources: Set<AudioSourceLike>;
+  /** The mouth's levels of each stretch that hasn't sounded to its end. */
+  mouth: Map<AudioSourceLike, HopFrame[]>;
   cursor: number;
   turn?: DeviceTurn;
+  /** When that turn was granted (epoch ms), and the timer that takes it anew. */
+  turnAt?: number;
+  renew?: unknown;
+  /** Its sound stands still since then (epoch ms), while others have the device. */
+  still?: number;
   /** When it got the device (epoch ms). */
   since?: number;
   /** When it counts as ended at the latest (epoch ms), and the timer for it. */
@@ -134,7 +144,7 @@ export class SpeechPlayer {
   /** A new utterance; false when it isn't taken (muted). */
   begin(meta: UtteranceMeta): boolean {
     if (this.#muted) return false;
-    const u: Utterance = { ...meta, state: "waiting", held: [], ended: false, sources: new Set(), cursor: 0, until: Infinity, last: this.#now() };
+    const u: Utterance = { ...meta, state: "waiting", held: [], ended: false, sources: new Set(), mouth: new Map(), cursor: 0, until: Infinity, last: this.#now() };
     if (meta.asked !== true && meta.next !== true) {
       // A newer reply of the bot's takes the place of one waiting.
       for (const w of this.#queue.slice(1)) if (w.bot === meta.bot && w.asked !== true) this.#drop(w, false);
@@ -143,10 +153,11 @@ export class SpeechPlayer {
         // Same bot, its reply sounding: the new one replaces it at once, in its turn.
         const turn = head.state === "playing" ? head.turn : undefined;
         if (head.state === "playing") this.#cuts++;
+        const since = head.turnAt;
         head.turn = undefined;
         this.#drop(head, true);
         this.#queue.unshift(u);
-        if (turn !== undefined) this.#granted(u, turn);
+        if (turn !== undefined) this.#granted(u, turn, since);
         else this.#pump();
         this.#d.changed?.();
         return true;
@@ -236,10 +247,22 @@ export class SpeechPlayer {
     });
   }
 
-  #granted(u: Utterance, turn: DeviceTurn): void {
+  /** `at`: when the platform granted that turn, where another utterance had it first. */
+  #granted(u: Utterance, turn: DeviceTurn, at = this.#now()): void {
     u.turn = turn;
+    u.turnAt = at;
+    u.renew = this.#setTimeout(() => this.#renew(u), Math.max(0, at + TURN_MS - this.#now()));
     u.state = "playing";
-    u.since = this.#now();
+    u.since ??= this.#now();
+    if (u.still !== undefined) {
+      u.until += this.#now() - u.still;
+      u.last += this.#now() - u.still;
+      u.still = undefined;
+      // The mouth goes on with it: what is left to hear, from now on.
+      const at = this.#ctx?.currentTime ?? 0;
+      this.#d.cues.frames(u.bot, [...u.mouth.values()].flat().filter((f) => f.t >= at), at);
+      void this.#ctx?.resume?.();
+    }
     void turn.lost.then(() => {
       if (u.turn !== turn) return;
       u.turn = undefined;
@@ -251,6 +274,23 @@ export class SpeechPlayer {
     this.#overlap = Math.max(this.#overlap, this.#queue.filter((x) => x.state === "playing").length);
     for (const b of u.held.splice(0)) this.#schedule(u, b);
     this.#settle(u);
+    this.#d.changed?.();
+  }
+
+  /** A long answer: the platform would end its turn soon, and its sound with it. It takes a new one behind whoever waits, and stands still until then. */
+  #renew(u: Utterance): void {
+    u.renew = undefined;
+    const turn = u.turn;
+    if (u.state !== "playing" || turn === undefined || this.#queue[0] !== u) return;
+    u.turn = undefined;
+    if (u.timer !== undefined) this.#clearTimeout(u.timer);
+    u.timer = undefined;
+    u.still = this.#now();
+    void this.#ctx?.suspend?.();
+    this.#d.cues.cut(u.bot);
+    u.state = "waiting";
+    void Promise.resolve(turn.done()).catch(() => undefined);
+    this.#pump();
     this.#d.changed?.();
   }
 
@@ -282,6 +322,7 @@ export class SpeechPlayer {
     u.cursor = start + buffer.duration;
     src.onended = () => {
       u.sources.delete(src);
+      u.mouth.delete(src);
       src.disconnect?.();
       this.#settle(u);
     };
@@ -289,6 +330,7 @@ export class SpeechPlayer {
     src.start(start);
     const latency = ctx.outputLatency ?? ctx.baseLatency ?? 0;
     const frames = measure(samples, SAMPLE_RATE, start + latency, HOP);
+    u.mouth.set(src, frames);
     this.#frames += frames.length;
     this.#d.cues.frames(u.bot, frames, ctx.currentTime);
     // Its end at the latest by the wall clock, for a device whose audio clock doesn't run.
@@ -299,7 +341,7 @@ export class SpeechPlayer {
   #arm(u: Utterance): void {
     if (u.timer !== undefined) this.#clearTimeout(u.timer);
     const stall = u.written === true ? WRITTEN_STALL_MS : STALL_MS;
-    const due = u.ended ? u.until : Math.max(u.until, u.last + stall);
+    const due = u.ended ? u.until : u.until === Infinity ? u.last + stall : Math.max(u.until, u.last + stall);
     u.timer = this.#setTimeout(() => {
       u.timer = undefined;
       if (!this.#queue.includes(u)) return;
@@ -337,6 +379,7 @@ export class SpeechPlayer {
       s.disconnect?.();
     }
     u.sources.clear();
+    u.mouth.clear();
     u.held.length = 0;
     if (cut && u.state === "playing") this.#d.cues.cut(u.bot);
     this.#remove(u, cut);
@@ -347,6 +390,8 @@ export class SpeechPlayer {
     if (at >= 0) this.#queue.splice(at, 1);
     if (u.timer !== undefined) this.#clearTimeout(u.timer);
     u.timer = undefined;
+    if (u.renew !== undefined) this.#clearTimeout(u.renew);
+    u.renew = undefined;
     this.#retired.push(u.id);
     if (this.#retired.length > 16) this.#retired.shift();
     if (u.since !== undefined) {

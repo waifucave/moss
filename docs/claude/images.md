@@ -2,6 +2,8 @@
 
 *Read this before you touch how a picture or a file gets into a message, or how a reply gives one back.*
 
+A JPEG that says in its tag that it lies turned (a phone's photo held upright) is turned as it is staged and as a delegated task takes it (`agent/upright.ts`): a model reads no tag, and the runtime's resize keeps the pixels as they lie. A file a model opens by its path is the runtime's to turn, and it does not yet.
+
 A message keeps a placeholder such as `[Image #1]` or `[File #1]` and a list of the corresponding files. MOSS’s own coding agent and its in-process agent also take pictures directly. The phone uses the same checked message after staging. An agent without image support can ask Read to open the file.
 
 In a delegated task, an accepted Sessions proposal or a coding routine, put `[Image #1: /full/path/to/photo.png]` on a line of its own to include a picture in the working folder. MOSS uses the agent’s read rules and the existing message limits. The path remains in the task if the image cannot be included.
@@ -16,7 +18,7 @@ In a delegated task, an accepted Sessions proposal or a coding routine, put `[Im
 
 - A client may name only what it staged itself, for that same session (`bots/staged-images.ts`, `bots/staged-files.ts`).
 - The bytes decide what a picture is, never its name. A program, or anything that starts by being opened, is refused.
-- `session.composerOffers` tells a phone the limits; it must keep to those, not to numbers of its own.
+- `session.composerOffers` tells a phone the limits; it must keep to those, not to numbers of its own. How many pictures a message carries it doesn't say: an iPhone keeps to the Mac's number (`StagingLimits.maxPicturesPerMessage`, `USER_SEND_PICTURES_MAX`).
 - Unnamed uploads are removed after a while. The times and limits are in [phone-doors.md](../phone-doors.md).
 - What was sent is kept in the person's library on the main environment, so it opens anywhere later (`sessions/kept-files`).
 

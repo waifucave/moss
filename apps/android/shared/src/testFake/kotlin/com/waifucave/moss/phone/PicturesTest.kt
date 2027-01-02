@@ -101,6 +101,11 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 private fun host(name: String, vararg path: String, code: Boolean = false) =
     Picture("${if (code) "code" else "moss"}-host-$name", code, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), path = path.map { "settings-$it" })
 
+/** The Account tab and what else the desktop's Settings has beside its lists: as it is, in Japanese and with the largest letters. */
+private fun own(name: String, vararg path: String) = listOf("", "-ja", "-largest").map { how ->
+    Picture("code-own-$name$how", true, FakeLaunch.of(Screen.settings, scenario = Scenario.work).still(), fontScale = if (how == "-largest") 2f else 1f, path = path.map { "settings-$it" })
+}
+
 private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenario.connectToken) =
     Picture("moss-set-up-$name", false, FakeLaunch.of(Screen.settings, scenario = scenario).still(), path = listOf("settings-tab-plugins") + path.map { "settings-$it" })
 
@@ -139,7 +144,7 @@ val PICTURES = listOf(
     setUp("sign-in", "plugin-moss/slack", "sign-in-there").copy(show = true), setUp("mac-asks", "plugin-moss/mac-calendar"),
     // Claude on Google Cloud: its key's page with the one kept for Gemini, its own page, and the models with what its place doesn't have.
     *listOf(false, true).flatMap { code -> listOf(claudeOnGoogle("key", code, "tab-keys", "add-provider", "provider-moss/model-vertex-anthropic#0"), claudeOnGoogle("page", code, "tab-plugins", "model-plugins", CLAUDE_ON_GOOGLE),
-        claudeOnGoogle("models", code, "tab-keys", "choices-keys.defaultModel")) }.toTypedArray(),
+        claudeOnGoogle("models", code, "tab-keys", "choices-model.default")) }.toTypedArray(),
     moss("settings-loading", FakeLaunch.of(Screen.settings, scenario = Scenario.loading)), moss("settings-off", FakeLaunch.of(Screen.settings, scenario = Scenario.unreachable)),
     host("connector-largest", "tab-plugins", "plugin-mcp-notes").copy(fontScale = 2f),
     host("connector-tools", "tab-tools", "tools-notes"),
@@ -149,7 +154,7 @@ val PICTURES = listOf(
     host("tools-plugin", "tab-tools", "tools-web"),
     host("tool", "tab-tools", "tools-web", "tool-WebFetch"),
     host("telemetry", "tab-telemetry"), host("telemetry", "tab-telemetry", code = true),
-    host("opensky", "tab-opensky"), host("opensky", "tab-opensky", code = true),
+    host("opensky", "tab-opensky"), host("opensky", "tab-opensky", code = true), host("opensky-ja", "tab-opensky"), host("opensky-largest", "tab-opensky").copy(fontScale = 2f),
     host("privacy", "tab-privacy"),
     host("devices", "tab-devices"),
     host("devices-largest", "tab-devices").copy(fontScale = 2f),
@@ -177,11 +182,18 @@ val PICTURES = listOf(
     host("device", "tab-devices", "device-laptop0000000002", code = true),
     host("voice", "tab-plugin:moss/voice", code = true),
     host("settings", code = true),
+    *(own("tab", "tab-account") + own("setup", "tab-account", "setup") + own("file", "tab-account", "file") + own("others", "tab-coding", "others", "others-look")).toTypedArray(),
+    *(own("plugins", "tab-plugins", "pick-notes.app") + own("relay", "tab-devices", "row-links.relayAddress")).map { it.copy(show = true) }.toTypedArray(),
+    *own("access", "tab-plugins", "plugin-weather", "plugin-access").toTypedArray(),
     Picture("code-project-create", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "New project"),
     Picture("code-project-finish", true, FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5").still(), press = "finish-project"),
     moss("tab-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
     code("card-held", FakeLaunch.of(Screen.session, Scenario.heldCard, openID = "c1")),
     code("questions-over", FakeLaunch.of(Screen.session, Scenario.codeQuestionsOver, openID = "c1", scrollTop = true)),
+    code("closing-card", FakeLaunch.of(Screen.session, Scenario.closingCard, openID = "c1")),
+    code("closing-card-largest", FakeLaunch.of(Screen.session, Scenario.closingCard, openID = "c1"), fontScale = 2f),
+    code("closing-card-ja", FakeLaunch.of(Screen.session, Scenario.closingCardJa, openID = "c1")),
+    code("closing-card-list", FakeLaunch.of(Screen.search, Scenario.closingCard)),
     code("plan", FakeLaunch.of(Screen.session, Scenario.codePlan, openID = "c1")),
     code("questions-over-end", FakeLaunch.of(Screen.session, Scenario.codeQuestionsOver, openID = "c1")),
     code("card-away", FakeLaunch.of(Screen.session, Scenario.cardAway, openID = "c1")),
@@ -210,6 +222,7 @@ val PICTURES = listOf(
     Picture("code-side-ask-begun", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "side-ask-begun"),
     code("side-ask-slash-off", FakeLaunch.of(Screen.session, Scenario.branches, openID = "c5", composer = FakeComposer("/bt", focus = true))),
     code("nest-list", FakeLaunch.of(Screen.search, Scenario.nested)),
+    Picture("code-session-menu", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "session-menu"),
     Picture("code-nest-menu", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "nest-menu"),
     Picture("code-nest-under", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "nest-under"),
     code("chats-versions", FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b")),
@@ -237,6 +250,8 @@ val PICTURES = listOf(
     code("project-lead", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5")),
     code("project-approval", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c2")),
     Picture("code-project-canvas", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "Canvas"),
+    moss("77-private-entry-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), fontScale = 2f),
+    moss("77-private-entry-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     moss("77-private-entry", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     Picture("code-64-changes", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-changes"),
     Picture("code-65-files", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-files"),
@@ -267,7 +282,7 @@ val PICTURES = listOf(
     moss("places-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("hold-place")),
     moss("place-agents", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Agents")),
     moss("place-computer", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Computer")),
-    moss("place-screen-live", FakeLaunch.of(Screen.conversation, scenario = Scenario.browserTab), press = "tab-More", path = listOf("place-Screen")),
+    moss("place-screen-tab", FakeLaunch.of(Screen.conversation, scenario = Scenario.browserTab), press = "tab-More", path = listOf("place-Screen")),
     moss("place-screen", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Screen")),
     moss("place-plugins", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Plugins")),
     moss("search", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search")),
@@ -303,6 +318,7 @@ val PICTURES = listOf(
     // One a call of its web address starts, and one that has no address yet.
     trigger("-address", "orders", "ember"), trigger("-address-ja", "orders", "ember"), trigger("-address-largest", "orders", "ember"), trigger("-address-none", "door", "ember"),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
+    moss("bot-settings-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), fontScale = 2f, press = "hold-face"),
     moss("customize", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "press-name"),
     moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
     moss("72-jump-thinking", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
@@ -376,6 +392,7 @@ val PICTURES = listOf(
     moss("15-new-bot", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Hazel")),
     moss("16-pair-scan", FakeLaunch.of(Screen.pairScan)),
     moss("17-pair-words", FakeLaunch.of(Screen.pairWords)),
+    moss("17-pair-words-largest", FakeLaunch.of(Screen.pairWords), fontScale = 2f),
     moss("18-unreachable", FakeLaunch.of(scenario = Scenario.unreachable)),
     moss("19-loading", FakeLaunch.of(scenario = Scenario.loading)),
     moss("20-empty", FakeLaunch.of(scenario = Scenario.empty)),
@@ -384,10 +401,14 @@ val PICTURES = listOf(
     moss("23-file-chip", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(file = true))),
     moss("24-files-row", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(picker = true))),
     moss("26-new-bot-refused", FakeLaunch.of(Screen.newBot, scenario = Scenario.botLimit, newBotName = "Hazel"), press = "Create"),
-    // The app opened by the phone's own Camera link (the screen that asks first), and the other app's link (told to open there).
+    // The app opened by the phone's own Camera link (the words, as after a scan), and the other app's link (told to open there).
     moss("30-pair-link", FakeLaunch.of(Screen.pairLink)),
     moss("31-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     moss("28-provider-consent", FakeLaunch.of(Screen.cards, scenario = Scenario.providerConsent)),
+    moss("61-loose-card", FakeLaunch.of(Screen.conversation, scenario = Scenario.looseCard, openID = "alpha")),
+    code("61-loose-card", FakeLaunch.of(Screen.home, scenario = Scenario.looseCard)),
+    moss("picture-card", FakeLaunch.of(Screen.conversation, scenario = Scenario.pictureCard, openID = "alpha")),
+    moss("picture-card-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.pictureCard, openID = "alpha")),
     moss("48-no-internet", FakeLaunch.of(Screen.conversation, scenario = Scenario.noInternet, openID = "alpha")),
     moss("60-card-start-old", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgentOld)),
     moss("60-card-start", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgent)),
@@ -398,6 +419,10 @@ val PICTURES = listOf(
     moss("60-card-app-more", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess), press = "More options"),
     moss("60-card-app-all", FakeLaunch.of(Screen.cards, scenario = Scenario.appAccessAll)),
     moss("60-card-unlock", FakeLaunch.of(Screen.conversation, scenario = Scenario.unlockScreen)),
+    moss("60-card-macos", FakeLaunch.of(Screen.conversation, scenario = Scenario.macosAsks)),
+    moss("60-card-macos-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.macosAsks)),
+    moss("60-card-macos-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.macosAsks), fontScale = 2f),
+    moss("60-card-macos-stays", FakeLaunch.of(Screen.conversation, scenario = Scenario.macosStays)),
     moss("60-card-unlock-kept", FakeLaunch.of(Screen.conversation, scenario = Scenario.unlockKept)),
     moss("60-card-unlock-wrong", FakeLaunch.of(Screen.conversation, scenario = Scenario.unlockWrong)),
     moss("60-card-browser", FakeLaunch.of(Screen.conversation, scenario = Scenario.browserAsks)),
@@ -412,7 +437,7 @@ val PICTURES = listOf(
     moss("30-question-ends", FakeLaunch.of(Screen.conversation, scenario = Scenario.questionEnds, openID = "luna", scrollTop = true)),
     moss("27-question-tall", FakeLaunch.of(Screen.conversation, scenario = Scenario.tallQuestion, openID = "luna")),
     // The tab Alpha has open: its pictures are decoded off the main thread, so the picture waits for "Live".
-    moss("37-browser", FakeLaunch.of(Screen.browser, scenario = Scenario.browserTab), waitFor = "Live"),
+    moss("37-browser", FakeLaunch.of(Screen.browser, scenario = Scenario.browserTab), waitFor = "Take over"),
     // The computer's screen (Settings, Screen): its displays, and the live view of the main one (stills, the pointer, the relay line).
     moss("39-screen-watch", FakeLaunch.of(Screen.screenWatch, scenario = Scenario.screenShare), waitFor = "You're in control"),
     moss("25-file-too-big", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(bigFile = true))),
@@ -429,14 +454,21 @@ val PICTURES = listOf(
     moss("48-colours-text", FakeLaunch.of(Screen.conversation, scenario = Scenario.cardColours, scrollTo = "x2")),
     moss("40-approvals", FakeLaunch.of(Screen.conversation, scenario = Scenario.approvals)),
     moss("warnings", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings)),
+    moss("warnings-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings)),
     moss("warnings-bell", FakeLaunch.of(Screen.notices, scenario = Scenario.warnings), waitFor = "Notifications"),
     moss("warnings-bell-open", FakeLaunch.of(Screen.notices, scenario = Scenario.warnings), waitFor = "Notifications", press = "notice-nw2"),
+    moss("warnings-ja-bell", FakeLaunch.of(Screen.notices, scenario = Scenario.warnings), press = "notice-nw3"),
+    moss("warnings-ja-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings), fontScale = 2f),
     moss("warnings-top", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings, scrollTop = true)),
     moss("warnings-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings), fontScale = 2f),
     moss("41-delivery", FakeLaunch.of(Screen.conversation, scenario = Scenario.delivery)),
     moss("43-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Notifications"),
     moss("notifications", FakeLaunch.of(Screen.notices), waitFor = "Notifications"),
     moss("notifications-largest", FakeLaunch.of(Screen.notices), fontScale = 2f, waitFor = "Notifications"),
+    host("coding-levels", "tab-levels", code = true),
+    host("coding-levels-largest", "tab-levels", code = true).copy(fontScale = 2f),
+    host("bot-levels", "tab-levels"),
+    host("bot-levels-largest", "tab-levels").copy(fontScale = 2f),
     moss("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
     code("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
     code("notices-largest", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), fontScale = 2f, waitFor = "Dismiss all"),
@@ -464,9 +496,13 @@ val PICTURES = listOf(
     moss("54-short-chat", FakeLaunch.of(Screen.conversation, scenario = Scenario.shortChat)),
     code("29-short-session", FakeLaunch.of(Screen.session, scenario = Scenario.shortChat, openID = "c3")),
     code("words-in-a-sentence", FakeLaunch.of(Screen.session, scenario = Scenario.codeWords, openID = "c3")),
+    moss("fade-list-largest", FakeLaunch.of(Screen.search, scenario = Scenario.longNames), fontScale = 2f),
     moss("55-long-names", FakeLaunch.of(Screen.search, scenario = Scenario.longNames)),
     moss("56-long-name-conversation", FakeLaunch.of(Screen.conversation, scenario = Scenario.longNames, openID = "longbot")),
+    code("fade-list-largest", FakeLaunch.of(Screen.search, scenario = Scenario.longNames), fontScale = 2f),
     code("30-long-names", FakeLaunch.of(Screen.search, scenario = Scenario.longNames)),
+    code("arabic-title", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln-ar")),
+    code("arabic-title-largest", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln-ar"), fontScale = 2f),
     code("31-long-name-session", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln1")),
     moss("58-host-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Open the side panel"),
     code("47-session-panel", FakeLaunch.of(Screen.search, scenario = Scenario.multiHost)),
@@ -507,6 +543,7 @@ val PICTURES = listOf(
     code("30-bar-four", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar)),
     code("31-bar-seven-scrolled", FakeLaunch.of(Screen.session, scenario = Scenario.tabBarMany, openID = "m2")),
     code("32-bar-icons", FakeLaunch.of(Screen.barIcons, scenario = Scenario.tabBar)),
+    code("32-bar-icons-largest", FakeLaunch.of(Screen.barIcons, scenario = Scenario.tabBar), fontScale = 2f),
     code("33-bar-edit", FakeLaunch.of(Screen.barEdit, scenario = Scenario.tabBarMany)),
     code("34-bar-home", FakeLaunch.of(scenario = Scenario.tabBar)),
     code("35-bar-four-largest", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar), fontScale = 2f),
@@ -576,8 +613,14 @@ val PICTURES = listOf(
 } + listOf(
     moss("new-bot-task", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Cook")),
     moss("bot-instructions", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
-    moss("bot-looks", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
-    moss("bot-looks-open", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
+    moss("bot-conversation", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
+    moss("bot-conversation-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
+    moss("bot-conversation-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), fontScale = 2f, press = "hold-face"),
+    // What the switch for the local network says, behind its question mark.
+    moss("bot-conversation-help", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
+    moss("bot-conversation-help-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
+    moss("bot-conversation-help-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), fontScale = 2f, press = "hold-face"),
+    moss("kind-proxy-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), fontScale = 2f),
     moss("bot-memory", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
     moss("ink-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Open the side panel"),
     moss("ink-chat", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper")),
@@ -756,9 +799,9 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                     ChatMessage("$session#2", if (picture.code) MessageRole.agent else MessageRole.bot,
                                         "```openui-lang\n${replyPrograms.getValue(page)}\n```", now - 60000)))
                             }
-                            if (picture.name == "moss-77-private-entry") {
-                                fake.setConversation("s_alpha", listOf(ChatMessage("sample", MessageRole.user, "Connect the sample calendar", 1000)))
-                                fake.showPrompts(listOf(SecretPrompt("sample-request", "alpha", "Calendar access key", "Read upcoming events for the morning brief.", false)))
+                            if (picture.name.startsWith("moss-77-private-entry")) {
+                                fake.setConversation("s_alpha", listOf(ChatMessage("previous", MessageRole.note, "WEATHER_KEY", 900, savedSecret = "WEATHER_KEY"), ChatMessage("sample", MessageRole.user, "Connect the sample calendar", 1000)))
+                                fake.showPrompts(listOf(SecretPrompt("sample-request", "alpha", "CALENDAR_KEY", "Alpha needs your calendar key to read upcoming events for the morning brief.", false)))
                             }
                             if (picture.name == "moss-68-quoted") {
                                 fake.setConversation("s_alpha", listOf(
@@ -845,6 +888,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 }
                 "finish-project" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Organize").performClick()
                     compose.onNodeWithText("Finish project").performClick()
                 }
                 "set-up" -> {
@@ -883,6 +927,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 }
                 "move", "move-ready", "move-session", "move-off" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Organize").performClick()
                     compose.onNodeWithText("Move").performClick()
                     val first = if (it == "move-off") hasText("Go on with a copy") else hasTestTag("move-to-Laptop")
                     compose.waitUntil(10_000) { compose.onAllNodes(first).fetchSemanticsNodes().isNotEmpty() }
@@ -900,6 +945,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 "branch-menu", "branch-where", "branch-made", "branch-refused" -> {
                     compose.waitForIdle()
                     compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Organize").performClick()
                     compose.waitUntil(10_000) { compose.onAllNodesWithText("Branch off").fetchSemanticsNodes().isNotEmpty() }
                     if (it != "branch-menu") {
                         compose.onNodeWithText("Branch off").performClick()
@@ -931,8 +977,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Why that one first?", substring = true)).fetchSemanticsNodes().isNotEmpty() }
                     }
                 }
+                "session-menu" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Organize").fetchSemanticsNodes().isNotEmpty() }
+                }
                 "nest-menu", "nest-under" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Organize").performClick()
                     compose.waitUntil(10_000) { compose.onAllNodesWithText("Move to top level").fetchSemanticsNodes().isNotEmpty() }
                     if (it == "nest-under") {
                         compose.onNodeWithText("Nest under").performClick()
@@ -982,7 +1033,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.mainClock.advanceTimeBy(300)
                 }
                 "press-name" -> compose.onNodeWithTag("bot-top-title").performClick()
-                "notice-nw2" -> compose.onNodeWithTag(it).performClick()
+                "notice-nw2", "notice-nw3" -> compose.onNodeWithTag(it).performClick()
                 "hold-link" -> {
                     compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-s2").fetchSemanticsNodes().isNotEmpty() }
                     // The first line of its first bubble, on the link's words.
@@ -1000,8 +1051,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         }
         if (picture.name == "moss-new-bot-task") compose.onNodeWithTag("new-bot-task").performTextInput("Plan our meals for the week and write the shopping list. We don't eat fish.")
         if (picture.name == "moss-bot-instructions") { compose.onNodeWithText("Instructions").performClick(); compose.waitForIdle() }
-        if (picture.name.startsWith("moss-bot-looks")) { compose.onNodeWithText("Conversation").performClick(); compose.waitForIdle() }
-        if (picture.name == "moss-bot-looks-open") { compose.onAllNodesWithTag("looks-quiet")[1].performScrollTo().performClick(); compose.waitForIdle() }
+        if (picture.name.startsWith("moss-bot-conversation")) { compose.onNodeWithText("Conversation").performClick(); compose.waitForIdle() }
+        if (picture.name.startsWith("moss-bot-conversation-help")) { compose.onNodeWithContentDescription("About Local network").performScrollTo().performClick(); compose.waitForIdle() }
         if (picture.name == "moss-bot-memory") { compose.onNodeWithText("Memory").performScrollTo().performClick(); compose.waitForIdle(); compose.onAllNodesWithTag("memory-file")[0].performClick(); compose.waitForIdle() }
         // (Tansy's card is far down: at the largest letters the list hasn't made it yet.)
         // (And a card at the foot has its plus under the tab bar, which would take a finger's press: it is pressed by its own action.)
@@ -1015,10 +1066,26 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
                 // (What isn't in anything that scrolls is where it is.)
                 if (picture.press != "tab-More") compose.onNodeWithTag(tag).performScrollTo()
-                if (making) compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+                // The last row can be behind the floating search field at either text size.
+                if (tag == "settings-tab-levels") {
+                    compose.onRoot().performTouchInput { swipeUp(startY = bottom * 0.75f, endY = bottom * 0.35f) }
+                    compose.waitForIdle()
+                }
+                // (Nor does a press there reach the last tab.)
+                if (making || tag == "settings-tab-coding") compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
                 else if (!picture.show || tag != picture.path.last()) compose.onNodeWithTag(tag).performClick()
             }
             compose.waitForIdle()
+        }
+        if (picture.name.startsWith("code-host-coding-levels")) {
+            compose.onNodeWithText("New coding sessions start at").assertIsDisplayed()
+        }
+        if (picture.name.startsWith("moss-host-bot-levels")) {
+            compose.onNodeWithContentDescription("Approval level: Fully automatic").assertIsDisplayed().performClick()
+            compose.waitForIdle()
+            for (choice in listOf("Ask if risky", "Fully automatic")) {
+                compose.onNode(hasText(choice) and hasAnyAncestor(isPopup())).assertIsDisplayed()
+            }
         }
         if (picture.name.startsWith("moss-65-routine-trigger")) {
             val typed = when { "-asks" in picture.name -> "words" to "parcel"; "-refused" in picture.name -> "in" to "Anna"; else -> null }
@@ -1083,9 +1150,10 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
+        if (picture.name.startsWith("code-own-") && picture.name.endsWith("-ja") || picture.name in setOf("code-closing-card-ja", "moss-77-private-entry-ja", "moss-host-opensky-ja", "moss-60-card-macos-ja", "moss-bot-conversation-ja", "moss-bot-conversation-help-ja", "moss-picture-card-ja") || picture.name.startsWith("moss-warnings-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
         if (picture.name.startsWith("moss-library") && "swiped" !in picture.name) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
-        if (picture.name == "moss-place-screen-live") compose.waitUntil(10_000) { compose.onAllNodesWithText("Live").fetchSemanticsNodes().isNotEmpty() }
+        if (picture.name == "moss-place-screen-tab") compose.waitUntil(10_000) { compose.onAllNodesWithText("Take over").fetchSemanticsNodes().isNotEmpty() }
         if (picture.name in setOf("moss-search-typed", "moss-search-keyboard", "moss-search-chats-typed")) { compose.onNodeWithTag("panel-search").performTextInput("the"); compose.waitForIdle() }
         if (picture.name == "moss-search-keyboard") {
             // No keyboard is there to be drawn: its room is told to the window, and a plain one stands in it.

@@ -282,7 +282,9 @@ export interface SidebarProps {
 
 /** Where MOSS Code's downloaded update stands, as the app says it (`app.update`). */
 export type AppUpdate =
-  | { state: "ready" | "installing" }
+  | { state: "installing" }
+  /** `back`: the person went back from it, so it isn't installed by itself. */
+  | { state: "ready"; back?: true }
   | { state: "waiting"; agents: number; bots: number; for?: "answer" | "unsaved" | "engine" };
 
 /** One window of one of the person's own plans, as its app told MOSS. */
@@ -290,6 +292,8 @@ export interface PlanUse {
   /** The app the plan was read from; it stands for the plan's name where the app says none. */
   source?: string;
   plan?: string;
+  /** The window's name as the engine gives it. */
+  window?: string;
   usedPercent: number;
   resetsAt?: number;
 }

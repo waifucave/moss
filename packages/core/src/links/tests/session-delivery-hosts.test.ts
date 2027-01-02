@@ -18,9 +18,10 @@ import { LinkOutbox } from "../outbox";
 import { MainLease } from "../../lease/lease";
 import { relayUserMessage } from "../relay";
 import { mountPeerUserMessageDoor, peerSessionMethods, sessionsMethods } from "../../bots/rpc";
-import { allowedMethods, LINK_FEATURE_SUMMARY, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
+import { allowedMethods, LINK_FEATURE_PING, LINK_FEATURE_SUMMARY, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
 import { readdirSync } from "node:fs";
 import { givenTo } from "../../sessions/get-file-tool";
+import { ping } from "../../sessions/ping";
 import { sendWithNotice } from "../../sessions/send-message";
 import { HELD_MS, SessionWatches, SETTLES_MS } from "../../sessions/session-watches";
 import { projectRecords } from "../../sessions/wire";
@@ -115,7 +116,80 @@ async function until(done: () => boolean, ms = 5_000): Promise<void> {
 /** What a call was answered with, so a row that is red says it. */
 const answerOf = (err: unknown) => (err instanceof ContractError ? { code: err.code, message: err.message } : { code: undefined, message: err instanceof Error ? err.stack : JSON.stringify(err) ?? "nothing" });
 
-const fromAlpha = (text: string): DeliveredInput => ({ from: "session", session: "b_alpha", text, depth: 1 });
+const fromAlpha = (text: string): DeliveredInput => ({ from: "session", session: "b_alpha", text });
+
+describe("a ping from a script on one environment", () => {
+  const two = () => computers(["Studio", "Laptop"], { features: [LINK_FEATURE_PING] });
+  const inputs = (h: { history(id: string): readonly { type: string }[] }, id: string) => h.history(id).filter((r) => r.type === "input").map((r) => (r as unknown as { input: DeliveredInput; disposition: string }));
+
+  test("it reaches a session on another environment by its name, as a notice from there, and starts a turn that isn't the person's", async () => {
+    const w = await two();
+    expect(await ping(w.laptop.host, "Laptop", { to: "project", text: "The build is done", id: "p-00000001" })).toEqual({
+      state: "started", targets: [{ id: "c_project1", kind: "session", name: "Project", computer: "Studio" }],
+    });
+    await flush();
+    expect(w.driver.turns[0]!.input).toMatchObject({ from: "notice", label: "ping, on Laptop", text: "The build is done", ping: "wait" });
+    expect(w.driver.turns[0]!.origin).toBe("plugin");
+  });
+
+  test("it reaches a bot by its name, on whichever environment runs the bots", async () => {
+    const w = await two();
+    const r = await ping(w.studio.host, "Studio", { to: "alpha", text: "Backup finished", id: "p-00000002" });
+    expect(r).toMatchObject({ state: "started", targets: [{ id: "b_alpha", kind: "bot" }] });
+    expect(inputs(w.laptop.host, "b_alpha").map((i) => i.input)).toMatchObject([{ from: "notice", label: "ping, on Studio", text: "Backup finished" }]);
+  });
+
+  test("asked twice with one id, it arrives once", async () => {
+    const w = await two();
+    for (let i = 0; i < 2; i++) expect((await ping(w.laptop.host, "Laptop", { to: "c_project1", text: "Once", id: "p-00000003" })).state).toBe("started");
+    expect(inputs(w.studio.host, "c_project1")).toHaveLength(1);
+  });
+
+  test("it waits while the environment is off, longer than a message does, and arrives once when it is back", async () => {
+    const w = await two();
+    w.c.net.partition(w.studio.dev.key.publicKey);
+    expect(await ping(w.laptop.host, "Laptop", { to: "Project", text: "Waited", id: "p-00000004" })).toMatchObject({ state: "waiting", targets: [{ computer: "Studio" }] });
+    await Bun.sleep(700);
+    expect(w.laptop.outbox.waiting).toBe(1);
+    expect(inputs(w.studio.host, "c_project1")).toHaveLength(0);
+    w.c.net.heal(w.studio.dev.key.publicKey);
+    await until(() => w.laptop.outbox.waiting === 0);
+    await Bun.sleep(200);
+    expect(inputs(w.studio.host, "c_project1").map((i) => i.input)).toMatchObject([{ from: "notice", text: "Waited" }]);
+  });
+
+  test("during a turn it waits for its end, and joins it when it is asked to", async () => {
+    const w = await two();
+    await ping(w.laptop.host, "Laptop", { to: "Project", text: "First", id: "p-00000005" });
+    expect((await ping(w.laptop.host, "Laptop", { to: "Project", text: "Later", id: "p-00000006" })).state).toBe("queued");
+    expect((await ping(w.laptop.host, "Laptop", { to: "Project", text: "Now", now: true, id: "p-00000007" })).state).toBe("joined");
+  });
+
+  test("an older environment takes it as any notice", async () => {
+    const w = await computers(["Studio", "Laptop"]);
+    await ping(w.laptop.host, "Laptop", { to: "Project", text: "Plain", id: "p-00000008" });
+    expect(inputs(w.studio.host, "c_project1")[0]!.input).not.toHaveProperty("ping");
+  });
+
+  test("a name that fits several sends nothing and names them; one that fits none is said so", async () => {
+    const w = await two();
+    w.studio.host.open({ id: "c_project2", kind: "coding", computer: "Studio", title: "Project two" }, new FakeSessionDriver());
+    expect(await ping(w.studio.host, "Studio", { to: "proj", text: "Which?", id: "p-00000009" })).toMatchObject({ state: "several", targets: [{ id: "c_project1" }, { id: "c_project2" }] });
+    expect(inputs(w.studio.host, "c_project1")).toHaveLength(0);
+    // The whole name is that one's alone.
+    expect(await ping(w.studio.host, "Studio", { to: "Project", text: "You", id: "p-00000010" })).toMatchObject({ state: "started", targets: [{ id: "c_project1" }] });
+    expect(answerOf(await ping(w.studio.host, "Studio", { to: "Nobody", text: "?", id: "p-00000011" }).catch((e: unknown) => e))).toEqual({ code: "not_found", message: 'No bot or session is called "Nobody", here or on your other environments.' });
+  });
+
+  test("an environment that isn't paired any more is refused", async () => {
+    const w = await two();
+    await w.studio.dev.registry.revoke(w.laptop.dev.id);
+    const link = await w.laptop.dev.transport.connect(w.studio.dev.id).catch((e: unknown) => e);
+    const sent = link instanceof Error ? link : await (link as { request(m: string, p: unknown): Promise<unknown> }).request("link.session.deliver", { id: "c_project1", computer: "Laptop", input: { from: "notice", label: "ping, on Laptop", text: "Hello", ping: "wait" } }).catch((e: unknown) => e);
+    expect(sent).toBeInstanceOf(Error);
+    expect(inputs(w.studio.host, "c_project1")).toHaveLength(0);
+  });
+});
 
 describe("a session's message to a session another environment runs", () => {
   test("a file's library id arrives with it, both ways between a bot and a session; its one line stays behind where the MOSS there names no place for it", async () => {
@@ -124,10 +198,10 @@ describe("a session's message to a session another environment runs", () => {
     await w.laptop.host.deliver("c_project1", { ...fromAlpha(`Read ${id}`), summary: "The plan" } as DeliveredInput);
     await flush();
     expect(givenTo(w.studio.host.history("c_project1"), id)).toBe(true);
-    expect(w.driver.turns[0]!.input).toMatchObject({ from: "session", text: `Read ${id}`, depth: 1 });
+    expect(w.driver.turns[0]!.input).toMatchObject({ from: "session", text: `Read ${id}` });
     expect(w.driver.turns[0]!.input).not.toHaveProperty("summary");
     // The bot wrote first, so the session may answer it there.
-    await w.studio.host.deliver("b_alpha", { from: "session", session: "c_project1", text: `Here is ${back}`, depth: 2 });
+    await w.studio.host.deliver("b_alpha", { from: "session", session: "c_project1", text: `Here is ${back}` });
     await until(() => givenTo(w.laptop.host.history("b_alpha"), back));
     expect(givenTo(w.laptop.host.history("b_alpha"), back)).toBe(true);
   });
@@ -146,7 +220,7 @@ describe("a session's message to a session another environment runs", () => {
     // Its view as the sessions' sync brings it.
     const seen = async () => { w.laptop.host.ingest(w.studio.host.get("c_project1")!, w.studio.host.history("c_project1"), { from: w.studio.dev.id, late: false }); await flush(); };
     const told = () => w.laptop.host.history("b_alpha").flatMap((r) => (r.type === "input" && r.input.from === "task" ? [r.input] : []));
-    const { notice } = await sendWithNotice({ notices, reportsTo: (s, by, d) => w.laptop.host.reportsTo(s, by, d), asking: "b_alpha", session: "c_project1", depth: 1 }, () => w.laptop.host.deliver("c_project1", fromAlpha("please run the tests")));
+    const { notice } = await sendWithNotice({ notices, reportsTo: (s, by, d) => w.laptop.host.reportsTo(s, by, d), asking: "b_alpha", session: "c_project1" }, () => w.laptop.host.deliver("c_project1", fromAlpha("please run the tests")));
     expect(notice).toBe("set");
     // The copy hasn't heard of the turn yet: that it rests there says nothing.
     w.clock.advance(SETTLES_MS * 2); await flush();
@@ -157,7 +231,7 @@ describe("a session's message to a session another environment runs", () => {
     w.driver.end(); await flush(); await seen();
     expect(told()).toEqual([]);
     w.clock.advance(SETTLES_MS); await flush();
-    expect(told().map((n) => [n.task, n.status, n.depth])).toEqual([["session:c_project1", "completed", 2]]);
+    expect(told().map((n) => [n.task, n.status])).toEqual([["session:c_project1", "completed"]]);
     w.clock.advance(HELD_MS); await flush();
     expect(told()).toHaveLength(1);
   });
@@ -203,7 +277,7 @@ describe("a session's message to a session another environment runs", () => {
     const follow = (from: typeof w.laptop, to: typeof w.studio, id: string) => to.host.ingest(from.host.get(id)!, from.host.history(id, { afterSeq: (to.host.get(id) === undefined ? 0 : to.host.head(id)) - 1 }), { from: from.dev.id, late: false });
     follow(w.laptop, w.studio, "c_child01");
     const told = () => w.studio.host.history("c_project1").flatMap((x) => (x.type === "input" && x.input.from === "task-notification" ? [[x.input.agent, x.input.text]] : []));
-    const ask = async (text: string) => { await w.studio.host.deliver("c_child01", { from: "session", session: "c_project1", text, depth: 1 }); await until(() => child.turns.at(-1)?.input !== undefined && (child.turns.at(-1)!.input as { text: string }).text === text); };
+    const ask = async (text: string) => { await w.studio.host.deliver("c_child01", { from: "session", session: "c_project1", text }); await until(() => child.turns.at(-1)?.input !== undefined && (child.turns.at(-1)!.input as { text: string }).text === text); };
     await ask("Draw the harbour.");
     child.end({ text: "The harbour is drawn." });
     await until(() => told().length > 0);
@@ -421,7 +495,7 @@ describe("a session's message to a session another environment runs", () => {
     const w = await computers(["Studio", "Laptop", "Desk"], { runner: "Desk" });
     const desk = w.at("Desk");
     w.laptop.host.open({ id: "a_remote1", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", title: "remote", backend: "fake" }, new FakeSessionDriver());
-    const sent: DeliveredInput = { from: "agent", agent: "a_remote1", text: "half way there", depth: 1 };
+    const sent: DeliveredInput = { from: "agent", agent: "a_remote1", text: "half way there" };
     await w.laptop.host.deliver("b_alpha", sent);
     const notices = () => desk.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "notice" && (x.input as { label: string }).label === AGENT_MESSAGE_LABEL);
     await until(() => notices().length > 0);
@@ -437,8 +511,8 @@ describe("a session's message to a session another environment runs", () => {
 
   test("a message from a session this environment runs goes on unchanged", () => {
     const host = { get: () => ({ id: "c_here", kind: "coding", computer: "Laptop" }), runsElsewhere: () => false } as never;
-    const fromSession: DeliveredInput = { from: "session", session: "c_here", text: "hi", depth: 1 };
-    const fromAgent: DeliveredInput = { from: "agent", agent: "c_here", text: "hi", depth: 1 };
+    const fromSession: DeliveredInput = { from: "session", session: "c_here", text: "hi" };
+    const fromAgent: DeliveredInput = { from: "agent", agent: "c_here", text: "hi" };
     expect(placedAgentMessage(host, "Laptop", fromSession, undefined)).toBeUndefined();
     expect(placedAgentMessage(host, "Laptop", fromAgent, undefined)).toBeUndefined();
   });
@@ -784,7 +858,7 @@ describe("the outbox's hooks into this environment's bot side", () => {
     const b = await boot({ home: tempDir(), clock: new FakeClock(), computer: "Studio", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs, main: alphaOn("Studio")("Studio") });
     stops.push(() => b.shutdown());
     const hooks = outboxHooks(b.host, alphaOn("Studio")("Studio"), "Studio");
-    const entry = { kind: "deliver" as const, id: "d_slow000000000000000001", computer: "Laptop", session: "c_far1", input: { from: "bot", bot: "alpha", session: "b_alpha", text: "hello", depth: 1 } as DeliveredInput, at: 0 };
+    const entry = { kind: "deliver" as const, id: "d_slow000000000000000001", computer: "Laptop", session: "c_far1", input: { from: "bot", bot: "alpha", session: "b_alpha", text: "hello" } as DeliveredInput, at: 0 };
     hooks.onState!(entry, { state: "waiting", computer: "Laptop" });
     hooks.onState!(entry, { state: "taken" });
     const written = () => b.host.history("b_alpha").filter((x) => x.type === "driver" && x.event.type === OUTBOUND_DELIVERY_EVENT);

@@ -45,14 +45,21 @@ internal fun EnvironmentScreenRow(name: String? = null) {
 
 /** Holds an environment's screen over the app's own pages. `shown` is the app's, above what is drawn anew when the phone switches hosts: it stays through the switch. */
 @Composable
-internal fun EnvironmentScreenHost(shown: MutableState<EnvironmentScreenModel?>, client: EngineClient, app: PhoneApp, appName: String, sampleCode: String?, switched: (PairedComputer) -> Unit, content: @Composable () -> Unit) {
+internal fun EnvironmentScreenHost(shown: MutableState<EnvironmentScreenModel?>, client: EngineClient, app: PhoneApp, appName: String, sampleCode: String?, switched: (PairedComputer) -> Unit, kept: OpenScreens? = null, content: @Composable () -> Unit) {
     val now by rememberUpdatedState(switched)
     var open by shown
-    CompositionLocalProvider(LocalOpenEnvironmentScreen provides { name -> open = EnvironmentScreenModel(name, client) { now(it) } }) {
+    val show: (String?) -> Unit = { name -> open = EnvironmentScreenModel(name, client, app) { now(it) } }
+    // It stood open as Android let go of the window.
+    remember(kept) { kept?.environment?.let { if (open == null) show(it.ifEmpty { null }) } }
+    open?.let { one -> Stands(kept, one.name, put = { environment = one.name.orEmpty() }, gone = { environment = null }) }
+    CompositionLocalProvider(LocalOpenEnvironmentScreen provides show, LocalOpenScreens provides kept) {
         Box(Modifier.fillMaxSize()) {
             // What lies under it is neither read out nor touched meanwhile, and is there again when it closes.
             Box(if (open == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics {}) { content() }
-            open?.let { EnvironmentScreenPage(it, client, app, appName, sampleCode) { open = null } }
+            open?.let {
+                if (LocalDemoExamples.current != null) DemoConnection({ open = null })
+                else EnvironmentScreenPage(it, client, app, appName, sampleCode) { open = null }
+            }
         }
     }
 }
@@ -63,6 +70,8 @@ private fun EnvironmentScreenPage(model: EnvironmentScreenModel, client: EngineC
     val scope = rememberCoroutineScope()
     var pairing by remember(model) { mutableStateOf<PairingModel?>(null) }
     LaunchedEffect(model) { model.start() }
+    // An attached keyboard's keys are the environment's, not the hidden app's.
+    Shortcuts("", emptyList(), covers = true)
     BackHandler { if (pairing != null) pairing = null else onDone() }
     Box(Modifier.fillMaxSize().background(c.background).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
         val pair = pairing

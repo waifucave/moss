@@ -201,6 +201,32 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertFalse(board.canRetry(note))
     }
 
+    func testARefusalsWordsAreShownForThatRefusalAlone() async {
+        let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
+        func settled() async { for _ in 0..<200 where board.busy { try? await Task.sleep(for: .milliseconds(10)) } }
+        board.change { throw EnvironmentRefused(words: "This session is working.") }
+        await settled()
+        XCTAssertTrue(board.failed); XCTAssertEqual(board.refusal, "This session is working.")
+        board.failed = false
+        board.change { throw SessionPanelUnavailable() }
+        await settled()
+        XCTAssertTrue(board.failed); XCTAssertNil(board.refusal)
+        board.fails(nil)
+        XCTAssertNil(board.refusal)
+    }
+
+    func testPinsStayWhenTheyCantBeReadAgain() async {
+        let client = FakeEngineClient(scenario: .work)
+        let board = WorkBoard("c3", client)
+        await board.readPins()
+        let before = board.pins
+        XCTAssertNotNil(before)
+        let away = WorkBoard("c3", FakeEngineClient(scenario: .quiet))
+        away.pins = before
+        await away.readPins()
+        XCTAssertEqual(away.pins?.map(\.seq), before?.map(\.seq))
+    }
+
     func testATaskListFailureDoesNotTakeAwayTheTerminalOrCommands() async {
         let client = FakeEngineClient(scenario: .quiet)
         let board = WorkBoard("c3", client)
@@ -240,6 +266,52 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertEqual(Set(PanelChoice.allCases.map { $0.data.key }).count, PanelChoice.allCases.count)
     }
 
+    func testSeveralPanelsStandSideBySideAPluginsAmongThem() async {
+        let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
+        board.features = ["terminals", "pluginPanels"]
+        await board.loadPluginPanels()
+        XCTAssertEqual(board.pluginPanels.map(\.title), ["Task board", "Notes"])
+        let added = WorkBoard.Place.plugin(board.pluginPanels[0])
+        for place in [.files, .terminal, added] as [WorkBoard.Place] { board.showing = place }
+        XCTAssertEqual(board.openTabs, [.files, .terminal, added])
+        XCTAssertEqual(added.tabTitle, "Task board")
+        // One that isn't offered any more stands aside until it is again.
+        board.features = ["pluginPanels"]
+        XCTAssertEqual(board.openTabs, [.files, added])
+        board.closeTab(added)
+        XCTAssertEqual(board.showing, .files)
+        board.closeTab(.files)
+        XCTAssertNil(board.showing)
+        XCTAssertEqual(board.tabs, [.terminal])
+    }
+
+    func testWhatIsShownOverPanelsBesideTheChatLeadsBackToThem() {
+        let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
+        board.beside = true
+        board.showing = .overview
+        board.showing = .commands
+        XCTAssertFalse(board.shownAsTabs)
+        board.leave()
+        XCTAssertEqual(board.showing, .overview)
+        board.leave()
+        XCTAssertNil(board.showing)
+        board.beside = false
+        board.showing = .overview; board.showing = .commands
+        board.leave()
+        XCTAssertNil(board.showing)
+    }
+
+    func testAPluginsPanelIsOpenedAtThePagesSizeAndWatchedAsATab() async throws {
+        XCTAssertEqual(PluginPanel.size(in: CGSize(width: 361.6, height: 90)).width, 361)
+        XCTAssertEqual(PluginPanel.size(in: CGSize(width: 361.6, height: 90)).height, 280)
+        let client = FakeEngineClient(scenario: .work)
+        let tab = try await client.host(.openPanel("mcp-board#board", of: "c3", width: 361, height: 560))
+        XCTAssertEqual(tab.title, "Task board")
+        XCTAssertEqual(tab.owner, .other)
+        XCTAssertEqual([tab.width, tab.height], [361, 560])
+        _ = try await client.watchTab(id: tab.id, on: nil)
+    }
+
     func testFailedCommandsComeFirstWithoutChangingTheLiveCount() async throws {
         let client = FakeEngineClient(scenario: .work)
         var index = try await client.work("c3")
@@ -277,7 +349,7 @@ final class SessionWorkTests: XCTestCase {
         t.receive(TerminalText("1mfirst\u{1b}[0m\u{1b}[3;2Habc\u{1b}[2D!\u{1b}[K"))
         XCTAssertTrue(t.alternate && t.applicationKeys)
         XCTAssertEqual(t.display, "first\n\n a!")
-        XCTAssertEqual(t.spans.first?.ink.foreground, 1)
+        XCTAssertEqual(t.spans.first?.ink.foreground, .palette(1))
         t.receive(TerminalText("\u{1b}[2J\u{1b}[Hnew\u{1b}]8;;hidden\u{1b}\\"))
         XCTAssertEqual(t.display, "new")
         t.receive(TerminalText("\u{1b}[?1l\u{1b}[?1049l"))
@@ -659,11 +731,11 @@ final class SessionWorkTests: XCTestCase {
         let (first, stream) = try await client.watchTerminal("c3", tab: tab)
         XCTAssertEqual(first.data, "$ ")
         try await client.terminalAction("c3", tab: tab, .resize(cols: 60, rows: 15))
-        try await client.terminalAction("c3", tab: tab, .write("hello", paste: false))
+        try await client.terminalAction("c3", tab: tab, .write("hello\r", paste: false))
         try await client.terminalAction("c3", tab: tab, .close)
         var output = ""
         for await part in stream { output += part.data }
-        XCTAssertEqual(output, "hello\n$ ")
+        XCTAssertEqual(output, "hello\r\n$ ")
         do {
             _ = try await client.watchTerminal("c3", tab: tab)
             XCTFail("Closed terminal was still available")
@@ -708,7 +780,7 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertNil(totals.groups.first?.costUsd)
         XCTAssertEqual(totals.groups.first?.outputTokens, 444_000)
         let own = try await client.usageTotals(on: nil, from: 0, to: SampleData.now, group: "kind", bot: "alpha")
-        XCTAssertEqual(own.groups.map(\.key), ["-", "own"])
+        XCTAssertEqual(own.groups.map(\.key), ["-", "own", "service:Voice"])
     }
 
     func testCompareAndMarkTheSameRevision() async throws {

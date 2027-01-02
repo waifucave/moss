@@ -59,7 +59,9 @@ actor GIFReader {
 }
 
 extension EnvironmentValues {
-    @Entry var gifFetch: (@MainActor (ChatReplyFile, ChatMessage) async -> URL?)? = nil
+    /// The conversation a row stands in, for what it fetches or asks for when it is pressed. Never a closure: one is made anew each time the screen is gone
+    /// through, and all that the rows are made of is looked through again for it.
+    @Entry var shownConversation: ConversationModel? = nil
     @Entry var gifMessage: ChatMessage? = nil
 }
 
@@ -109,17 +111,20 @@ struct ReplyGIF<Content: View>: View {
     let message: ChatMessage?
     var needsPoster = false
     @ViewBuilder let content: (UIImage?) -> Content
-    @Environment(\.gifFetch) private var fetch
+    @Environment(\.shownConversation) private var conversation
     @Environment(\.keptFiles) private var kept
 
     var body: some View {
+        #if DEBUG
+        let _ = CalmWatch.drew("gif")
+        #endif
         if GIFInput.matches(file.name) || file.preview?.hasPrefix("R0lGOD") == true {
             GIFFrames(id: "\(file.of ?? message?.id ?? "")/\(file.n)/\(file.name)", enabled: kept?.shut(file) != true, needsPoster: needsPoster, load: {
                 if let raw = file.preview, raw.hasPrefix("R0lGOD"), let data = Data(base64Encoded: raw) { return .bytes(data) }
-                guard let message, let fetch else { return nil }
+                guard let message, let conversation else { return nil }
                 if let id = file.file, let url = FetchedFiles.at(id) { return .file(url) }
                 if let kept, !Fetches.byItself(kept.size(file), metered: await kept.metered()) { return nil }
-                return await fetch(file, message).map(GIFInput.file)
+                return await conversation.fetchReplyFile(file, in: message).map(GIFInput.file)
             }, content: content)
         } else { content(nil) }
     }

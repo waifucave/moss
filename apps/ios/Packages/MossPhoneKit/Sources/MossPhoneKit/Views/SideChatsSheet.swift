@@ -10,7 +10,11 @@ struct SideChatsSheet: View {
     @Environment(SessionsListModel.self) private var sessions
     @Environment(\.dismiss) private var dismiss
     @State private var open: ConversationModel?
-
+    @State private var renaming = false
+    @State private var title = ""
+    @State private var deleting: SessionRow?
+    @State private var failed = false
+    @State private var refusal: String?
     private var chats: [SessionRow] { sessions.beside.of(session) }
     private var shown: SessionRow? { chats.first { $0.id == chat } }
 
@@ -24,6 +28,15 @@ struct SideChatsSheet: View {
                 Text(shown?.sideTitle ?? (chats.isEmpty && ask != nil ? phoneText("Side chat") : phoneText(SideAsk.menu))).font(.headline).fadesWhenLong(wrapLines: 1)
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier("side-chats-title")
                 Spacer(minLength: 8)
+                if let shown {
+                    Menu {
+                        Button(phoneText("Rename"), menu: .pencil) { title = shown.title ?? ""; renaming = true }.accessibilityIdentifier("side-chat-rename")
+                        if sessions.offersDeletion(shown) {
+                            Button(phoneText("Delete"), menu: .trash, role: .destructive) { deleting = shown }.accessibilityIdentifier("side-chat-delete")
+                        }
+                    } label: { MossGlyph(.more, size: 22).frame(width: 44, height: 44).contentShape(.rect) }
+                        .buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("side-chat-more")
+                }
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             }
             .padding(.leading, shown == nil ? 20 : 8).padding(.trailing, 20).padding(.vertical, 6)
@@ -34,16 +47,35 @@ struct SideChatsSheet: View {
             } else {
                 list
                 if let ask { AskBeside(ask: ask) { begun in
-                    sessions.unsent[begun.chat] = begun.unsent
+                    sessions.keepQuestion(begun.unsent, in: begun.chat)
                     if !sessions.beside.of(session).contains(where: { $0.id == begun.chat }) { await sessions.load() }
                     chat = begun.chat
                 } }
             }
         }
+        .alert(phoneText("Rename"), isPresented: $renaming) {
+            TextField("Title", text: $title)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                guard let id = shown?.id else { return }
+                let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                Task { do { try await sessions.organize(id, .title(name)) } catch { refusal = (error as? EnvironmentRefused)?.words; failed = true } }
+            }
+            .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.utf16.count > 200)
+        }
+        .modifier(ConfirmSessionDeletion(model: sessions, target: $deleting))
+        .alert("Couldn’t update the session", isPresented: $failed) { Button("OK") {} } message: {
+            if let refusal { Text(verbatim: refusal) }
+        }
         .tint(.primary)
         // Its words stand over a conversation, which doesn't shine through them (an iPad's sheet lets it).
         .presentationBackground(Color(uiColor: .systemBackground))
-        .onChange(of: shown?.id, initial: true) { _, id in open = id.flatMap { id in chats.first { $0.id == id } }.map(sessions.conversation) }
+        .onChange(of: shown?.id, initial: true) { _, id in
+            if let open { sessions.keepSideDraft(open) }
+            open = id.flatMap { id in chats.first { $0.id == id } }.map(sessions.conversation)
+        }
+        .onAppear { ask?.restore(from: sessions) }
+        .onDisappear { if let open { sessions.keepSideDraft(open) }; ask?.keep(in: sessions) }
     }
 
     @ViewBuilder private var list: some View {
@@ -59,13 +91,13 @@ struct SideChatsSheet: View {
                     HStack(spacing: 10) {
                         FadingLabel(row.sideTitle, moss: .chat, wrapLines: 2)
                         Spacer(minLength: 0)
-                        if row.badge == .needsYou { NeedsYouTag() } else if row.badge != .none { Text(row.badge.rawValue).font(.caption).foregroundStyle(Theme.subtle) }
+                        if row.badge == .needsYou { NeedsYouTag() } else if row.badge != .none { Text(phoneText(row.badge.rawValue)).font(.caption).foregroundStyle(Theme.subtle) }
                     }
                     .frame(minHeight: 44).contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-                .accessibilityLabel(row.sideTitle).accessibilityValue(row.badge.rawValue)
+                .accessibilityLabel(row.sideTitle).accessibilityValue(phoneText(row.badge.rawValue))
                 .accessibilityIdentifier("side-chat-" + row.id)
             } } header: { if ask != nil { Text(phoneText(SideAsk.earlier)) } } }
             .listStyle(.plain)
@@ -77,7 +109,7 @@ struct SideChatsSheet: View {
 struct AskBeside: View {
     @Bindable var ask: SideAsk
     /// The chat is there.
-    let begun: ((chat: String, unsent: String?)) async -> Void
+    let begun: ((chat: String, unsent: SideAsk.Pending?)) async -> Void
     @FocusState private var focused: Bool
 
     var body: some View {

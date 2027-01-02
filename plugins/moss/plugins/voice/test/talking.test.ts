@@ -6,19 +6,19 @@ import { Talking, type AnswerPiece, type Said, type TalkState } from "../src/tal
 
 const until = async (what: () => boolean): Promise<void> => { for (let i = 0; i < 400; i++) { if (what()) return; await Bun.sleep(5); } throw new Error(`it never came: ${what}`); };
 
-function talk(o: { words?: "agent" | "itself"; say?: (s: Said) => Promise<unknown>; now?: () => number; renewMs?: number; gone?: true } = {}) {
+function talk(o: { words?: "agent" | "itself"; say?: (s: Said) => Promise<unknown>; now?: () => number; renewMs?: number; gone?: true; takenUp?: true; stop?: (n: number) => Promise<unknown>; lastWordMs?: number; onlyAsked?: true } = {}) {
   const t = {
-    opened: [] as [string, boolean][], pieces: [] as (AnswerPiece & { of: string })[], heard: [] as number[], stopped: [] as string[], hushed: 0, said: [] as Said[], states: [] as TalkState[], sound: [] as Uint8Array[], over: [] as (string | undefined)[], log: [] as string[],
+    opened: [] as [string, boolean][], pieces: [] as (AnswerPiece & { of: string })[], heard: [] as number[], stopped: [] as string[], left: 0, hushed: 0, said: [] as Said[], states: [] as TalkState[], sound: [] as Uint8Array[], over: [] as (string | undefined)[], log: [] as string[],
     out: undefined as unknown as ReadableStreamDefaultController<Uint8Array>, session: (_: Record<string, unknown>): void => {}, hold: undefined as Promise<void> | undefined,
   };
   const event = (e: Record<string, unknown>): void => t.out.enqueue(frame(0, new TextEncoder().encode(JSON.stringify(e))));
   const talking = new Talking({
     provider: {
-      open: async (name, again) => { t.opened.push([name, again]); if (o.gone === true && again) return new ReadableStream<Uint8Array>({ start(c) { c.error(new Error("limit")); } }); const s = new ReadableStream<Uint8Array>({ start(c) { t.out = c; } }); if (!again) event({ type: "ready", words: o.words ?? "agent" }); return s; },
-      hear: async (_n, audio) => { t.heard.push(audio.length); await t.hold; }, answer: async (of, p) => { t.pieces.push({ ...p, of }); }, stop: async (n) => { t.stopped.push(n); }, hush: async () => { t.hushed++; },
+      open: async (name, again) => { t.opened.push([name, again]); if (o.gone === true && again) return new ReadableStream<Uint8Array>({ start(c) { c.error(new Error("limit")); } }); const s = new ReadableStream<Uint8Array>({ start(c) { t.out = c; }, cancel() { t.left++; } }); if (!again) event({ type: "ready", words: o.words ?? "agent" }); return s; },
+      hear: async (_n, audio) => { t.heard.push(audio.length); await t.hold; }, answer: async (of, p) => { t.pieces.push({ ...p, of }); }, stop: async (n) => { t.stopped.push(n); await o.stop?.(t.stopped.length); }, hush: async () => { t.hushed++; }, ...(o.onlyAsked ? { onlyAsked: () => true } : {}),
     },
     sound: (f) => t.sound.push(f), say: async (s) => { t.said.push(s); await o.say?.(s); }, state: (s) => t.states.push(s), over: (why) => t.over.push(why), language: "en", log: (l) => t.log.push(l),
-    follow: (l) => { t.session = l; return () => { t.session = () => {}; }; }, ...(o.now !== undefined ? { now: o.now } : {}), ...(o.renewMs !== undefined ? { renewMs: o.renewMs } : {}),
+    follow: (l) => { t.session = l; return () => { t.session = () => {}; }; }, ...(o.now !== undefined ? { now: o.now } : {}), ...(o.renewMs !== undefined ? { renewMs: o.renewMs } : {}), ...(o.takenUp ? { takenUp: true as const } : {}), ...(o.lastWordMs !== undefined ? { lastWordMs: o.lastWordMs } : {}), againMs: 5,
   });
   const done = talking.run();
   /** What an agent does with a message: it stands in the session, a turn begins, it writes, the turn ends. */
@@ -167,6 +167,37 @@ describe("a voice that talks by itself", () => {
   });
 });
 
+describe("a voice that says nothing but what it asked for", () => {
+  test("what the agent says by itself isn't given to it, and the next answer to an ask is", async () => {
+    const t = talk({ words: "itself", onlyAsked: true });
+    await t.ready();
+    t.agent(BEGAN, write("The build is done. "), ENDED);
+    await Bun.sleep(10);
+    expect([t.pieces, t.log, t.states.at(-1)!.phase]).toEqual([[], [], "listening"]);
+    t.event({ type: "ask", id: "w1", text: "Run the tests.", since: [] });
+    await until(() => t.said.length === 1);
+    t.agent(MESSAGE, BEGAN, write("All pass. "), ENDED);
+    await until(() => t.pieces.at(-1)?.end === true);
+    expect([t.pieces[0]!.ask, t.spoken().trim()]).toEqual(["w1", "All pass."]);
+    t.talking.stop();
+  });
+
+  test("an ask of a conversation that is over isn't answered in the next one", async () => {
+    let now = 0;
+    const t = talk({ words: "itself", onlyAsked: true, now: () => now });
+    await t.ready();
+    t.event({ type: "ask", id: "w1", text: "Run the tests.", since: [] });
+    await until(() => t.said.length === 1);
+    now = 30 * 60_000;
+    t.event({ type: "end", why: "time", seconds: 1_800, costUsd: 0.5 });
+    await until(() => t.opened.length === 2);
+    t.agent(MESSAGE, BEGAN, write("All pass. "), ENDED);
+    await Bun.sleep(10);
+    expect(t.pieces).toEqual([]);
+    t.talking.stop();
+  });
+});
+
 describe("the conversation", () => {
   test("a stream that ends before the conversation does is taken up; one that reached its provider's time is followed by another, which says what was left", async () => {
     let now = 0;
@@ -275,4 +306,154 @@ test("frames come out as they went in, however they were cut", async () => {
     for await (const f of frames(new ReadableStream<Uint8Array>({ start(c) { for (let i = 0; i < bytes.length; i += size) c.enqueue(bytes.slice(i, i + size)); c.close(); } }))) got.push([f.kind, f.body.length]);
     expect(got).toEqual([[0, 3], [2, 0], [1, 1_000]]);
   }
+});
+
+describe("around the opening of a conversation", () => {
+  /** A provider that opens when it is told to. */
+  function slow() {
+    const t = { heard: [] as number[], stopped: [] as string[], opens: [] as string[], outs: [] as ReadableStreamDefaultController<Uint8Array>[], go: [] as (() => void)[] };
+    const talking = new Talking({
+      provider: {
+        open: async (name) => { t.opens.push(name); await new Promise<void>((r) => { t.go.push(r); }); return new ReadableStream<Uint8Array>({ start(c) { t.outs.push(c); } }); },
+        hear: async (_n, audio) => { t.heard.push(audio.length); }, answer: async () => undefined, hush: async () => undefined, stop: async (n) => { t.stopped.push(n); },
+      },
+      sound: () => undefined, say: async () => undefined, follow: () => () => undefined, state: () => undefined, over: () => undefined, log: () => undefined,
+    });
+    const event = (e: Record<string, unknown>): void => t.outs.at(-1)!.enqueue(frame(0, new TextEncoder().encode(JSON.stringify(e))));
+    return Object.assign(t, { talking, done: talking.run(), event });
+  }
+
+  test("ended while it still opens: the provider is told once it is open, so that nobody pays for a conversation nobody hears", async () => {
+    const t = slow();
+    await until(() => t.go.length === 1);
+    t.talking.stop();
+    const before = t.stopped.length;
+    t.go[0]!();
+    await until(() => t.stopped.length > before);
+    expect(new Set(t.stopped)).toEqual(new Set(t.opens));
+    t.event({ type: "end", why: "stopped" });
+    await t.done;
+  });
+
+  test("what the person says while the next conversation takes over from one that reached its time is heard by it", async () => {
+    let clock = 0;
+    const real = Date.now;
+    Date.now = () => real() + clock;
+    try {
+      const t = slow();
+      await until(() => t.go.length === 1);
+      t.go[0]!();
+      await until(() => t.outs.length === 1);
+      t.event({ type: "ready", words: "agent" });
+      await Bun.sleep(5);
+      t.talking.hear(new Uint8Array(480));
+      await until(() => t.heard.length === 1);
+      clock = 60_000;
+      t.event({ type: "end", why: "time" });
+      await until(() => t.go.length === 2);
+      t.talking.hear(new Uint8Array(960));
+      t.go[1]!();
+      await until(() => t.outs.length === 2);
+      expect(t.heard).toEqual([480]);
+      t.event({ type: "ready", words: "agent" });
+      await until(() => t.heard.length === 2);
+      expect(t.heard).toEqual([480, 960]);
+      t.talking.stop();
+      t.event({ type: "end", why: "stopped" });
+      await t.done;
+    } finally { Date.now = real; }
+  });
+});
+
+describe("a microphone that is off", () => {
+  test("a talk taken up again begins with it off, and hears once it is known that it was on, or by a press", async () => {
+    for (const how of ["stays", "press"]) {
+      const t = talk({ takenUp: true });
+      await t.ready();
+      expect(t.states.every((s) => s.muted === true && s.unsure === true)).toBe(true);
+      t.talking.hear(new Uint8Array(480));
+      await Bun.sleep(5);
+      expect(t.heard).toEqual([]);
+      if (how === "stays") t.talking.stays(); else t.talking.mute(false);
+      expect([t.states.at(-1)!.muted, t.states.at(-1)!.unsure]).toEqual([undefined, undefined]);
+      t.talking.hear(new Uint8Array(960));
+      await until(() => t.heard.length === 1);
+      expect(t.heard).toEqual([960]);
+      t.talking.stop();
+    }
+  });
+
+  test("his press counts before what was: switched off meanwhile, it stays off", async () => {
+    const t = talk({ takenUp: true });
+    await t.ready();
+    t.talking.mute(true);
+    expect([t.states.at(-1)!.muted, t.states.at(-1)!.unsure]).toEqual([true, undefined]);
+    t.talking.stays();
+    expect(t.states.at(-1)!.muted).toBe(true);
+    t.talking.stop();
+  });
+
+  test("what was kept and not sent yet is forgotten when he switches it off", async () => {
+    const t = talk();
+    await t.ready();
+    let go!: () => void;
+    t.hold = new Promise((r) => { go = r; });
+    t.talking.hear(new Uint8Array(480));
+    await until(() => t.heard.length === 1);
+    t.talking.hear(new Uint8Array(960));
+    t.talking.mute(true);
+    go();
+    await Bun.sleep(10);
+    expect(t.heard).toEqual([480]);
+    t.talking.stop();
+  });
+});
+
+describe("a talk that is over is over at its provider", () => {
+  test("a session that can't be read any more: the provider is told", async () => {
+    const t = talk();
+    await t.ready();
+    t.agent({ type: "follow_ended" });
+    await until(() => t.stopped.length === 1);
+    expect(t.over).toEqual(["This session can't be read any more."]);
+  });
+
+  test("one that isn't told at once is told again", async () => {
+    const t = talk({ stop: async (n) => { if (n < 3) throw new Error("it didn't answer"); } });
+    await t.ready();
+    t.talking.stop();
+    await until(() => t.stopped.length === 3);
+    await Bun.sleep(20);
+    expect(t.stopped).toHaveLength(3);
+  });
+
+  test("its last word is waited for a moment, then nobody reads it any more, and it isn't taken up again", async () => {
+    const t = talk({ lastWordMs: 20, renewMs: 40, stop: () => new Promise(() => {}) });
+    await t.ready();
+    t.talking.stop();
+    await t.done;
+    expect(t.left).toBe(1);
+    await Bun.sleep(60);
+    expect(t.opened).toHaveLength(1);
+  });
+
+  test("the provider ends the original stream while a replacement is opening: both are released", async () => {
+    const t = talk({ renewMs: 20 });
+    const first = t.out;
+    await until(() => t.opened.length === 2);
+    first.enqueue(frame(0, new TextEncoder().encode(JSON.stringify({ type: "end", why: "done" }))));
+    await t.done;
+    await Bun.sleep(0);
+    expect(t.left).toBe(2);
+    expect(t.opened).toHaveLength(2);
+  });
+
+  test("one that is taken up anew as it ends is let go too", async () => {
+    const t = talk({ lastWordMs: 5, renewMs: 5 });
+    await t.ready();
+    await until(() => t.opened.length === 2);
+    t.talking.stop();
+    await t.done;
+    await until(() => t.left >= 1);
+  });
 });

@@ -62,8 +62,8 @@ export interface MessageContext {
   stepLabels?: import("./work-labels").StepLabels;
   /** Every step stands open at first (the view "all"). */
   stepsOpen?: boolean;
-  /** Which replies a new session can go on from: any that is finished (`before`: the message the running turn answers), or the last alone (`only`). */
-  branchable?: { before?: number; only?: number };
+  /** Which of the replies that end a turn a new session can go on from: all of them, or the last alone (`only`). */
+  branchable?: { only?: number };
   /** In a chat: which of the person's messages can be asked again or written anew, and which have versions. */
   asked?: import("./messages/asked").Asked;
   /** The message that was gone to by its number, from the search; `ask` tells one asking from the next. */

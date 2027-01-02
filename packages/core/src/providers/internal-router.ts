@@ -40,6 +40,8 @@ import {
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { familyOfModel, lightModelForJob } from "../runtime-sdk/model-plugins/light-model";
 import { wireModelIdFor } from "./internal-adapters";
+import { decisionDoorFor } from "./internal-decisions";
+import type { DecisionDoor } from "../agent/review-decision";
 import { buildInternalProvider, internalWireEffortFor } from "./internal-provider";
 import type { RoutedRenewal } from "./credential-store";
 import { INTERNAL_JOBS_LOGIN_HINT } from "./internal-login-hint";
@@ -166,6 +168,9 @@ export interface InternalRouter {
    *  typed double needn't grow it; absent, such a caller refuses rather than substituting another model. The effort
    *  is the titles role's (`lightEffort` when given, else the stored one for the tag), normalised onto its row. */
   resolveTag?(tag: ModelTag, settings: Settings | null | undefined, opts?: { lightEffort?: string }): InternalCall | InternalRefusal;
+  /** The decision model of a resolved call's own provider, ready to be asked, where the sign-in there is a key that model takes
+   *  (`internal-decisions.ts`). Never throws. Optional for the same doubles. */
+  decisionsOf?(call: Pick<InternalCall, "providerId" | "model">, settings: Settings | null | undefined): Promise<DecisionDoor | undefined>;
 }
 
 /**
@@ -234,7 +239,7 @@ function noteLightNotOffered(light: InternalCall, log: (m: string) => void, said
           const key = `not-offered|${inner.id}|${req.model}`;
           if (e.type === "error" && modelNotOffered(e) && !said.has(key)) {
             said.add(key);
-            log(`internal-provider: the light model ${inner.id}/${req.model} is not one this endpoint serves, so the jobs on it are not running; pin a model for them in Settings › Roles`);
+            log(`internal-provider: the light model ${inner.id}/${req.model} is not one this endpoint serves, so the jobs on it are not running; pin a model for them in Settings › Models`);
           }
           yield e;
         }
@@ -366,7 +371,7 @@ export function createInternalRouter(deps: {
     if (family === undefined) return undefined;
     const choice = lightModelForJob(catalog, providerId, family, role === "reviewer.model" ? "reviewer" : "light");
     if (choice === undefined) {
-      return { reason: "no-default-model", detail: `${providerDisplayName(providerId)} serves no light model of any family; pin a model for this job in Settings › Roles`, tag: null };
+      return { reason: "no-default-model", detail: `${providerDisplayName(providerId)} serves no light model of any family; pin a model for this job in Settings › Models`, tag: null };
     }
     const call = resolveTag(role, settings, choice.tag as ModelTag, choice.effort);
     return isInternalRefusal(call) ? call : noteLightNotOffered(call, log, said);
@@ -380,13 +385,13 @@ export function createInternalRouter(deps: {
       if (role === "reviewer.model") {
         return {
           reason: "no-default-model",
-          detail: `the default model's provider can't be used for the review${why.providerId === undefined ? "" : ` (${providerDisplayName(why.providerId)} is signed in)`}: pick a model for the reviewer in Settings › Roles`,
+          detail: `the default model's provider can't be used for the review${why.providerId === undefined ? "" : ` (${providerDisplayName(why.providerId)} is signed in)`}: pick a model for the reviewer in Settings › Models`,
           tag: null,
         };
       }
       return {
         reason: "no-default-model",
-        detail: `no light model of your default model's family can be had${why.providerId === undefined ? "" : ` (${providerDisplayName(why.providerId)} is signed in)`}: pick a model for this job in Settings › Roles`,
+        detail: `no light model of your default model's family can be had${why.providerId === undefined ? "" : ` (${providerDisplayName(why.providerId)} is signed in)`}: pick a model for this job in Settings › Models`,
         tag: null,
       };
     }
@@ -409,6 +414,7 @@ export function createInternalRouter(deps: {
       const r = resolveRole(role, settings, opts);
       return isInternalRefusal(r) ? sayOnce(role, r) : r;
     },
+    decisionsOf: (call, settings) => decisionDoorFor(call, { secrets: deps.secrets, settings, ...(deps.testBackendUrl === undefined ? {} : { testBackendUrl: deps.testBackendUrl }) }),
     resolveTag(tag, settings, opts) {
       // No `sayOnce`: this answers a caller that named the tag itself, which reports the refusal in its own answer.
       return resolveTag("titles.model", settings, tag, opts?.lightEffort);

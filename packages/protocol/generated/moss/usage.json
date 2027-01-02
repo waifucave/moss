@@ -152,6 +152,18 @@
                 "costUsd": {
                   "type": "number",
                   "minimum": 0
+                },
+                "estimate": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "reportedUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "inPlan": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -197,6 +209,10 @@
             "minLength": 1,
             "maxLength": 63,
             "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "opened": {
+            "type": "boolean",
+            "const": true
           }
         }
       },
@@ -321,6 +337,43 @@
               "minLength": 1,
               "maxLength": 64
             }
+          },
+          "waits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "why": {
+                  "type": "string",
+                  "enum": [
+                    "not-opened",
+                    "slow"
+                  ]
+                },
+                "nextAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "source",
+                "computer",
+                "why"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -330,7 +383,7 @@
       }
     },
     "usage.summary": {
-      "doc": "Totals over a period, grouped, for the island's Usage tab and the usage views.",
+      "doc": "Totals over a period, grouped, for the usage views.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -421,6 +474,37 @@
                 "costUsd": {
                   "type": "number",
                   "minimum": 0
+                },
+                "reportedUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "inPlan": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "speed": {
+                  "type": "object",
+                  "properties": {
+                    "tokensPerSecond": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "firstWordMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "answers": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "answers"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [

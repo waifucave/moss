@@ -57,7 +57,7 @@ export function remoteHost(endpoint: string | undefined): { host: string; port: 
 export const needsInternet = (endpoint: string | undefined): boolean => endpoint === undefined || remoteHost(endpoint) !== undefined;
 
 /** The proxy the providers' requests go through, when the environment names one: a direct connection would say nothing. */
-function proxyOf(env: Record<string, string | undefined>): { host: string; port: number } | undefined {
+export function proxyOf(env: Record<string, string | undefined>): { host: string; port: number } | undefined {
   const named = env.HTTPS_PROXY ?? env.https_proxy ?? env.HTTP_PROXY ?? env.http_proxy;
   if (named === undefined || named === "") return undefined;
   try {

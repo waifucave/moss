@@ -8,11 +8,11 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { join } from "node:path";
 import { ASKED_MAX, TREE_TRANSFER, type Level, type Os } from "@waifucave/moss-protocol";
 import { personReadRules } from "../../src/fence/person-reads";
-import { askedParam } from "../../src/tree/remote";
+import { askedParam, viaPeer } from "../../src/tree/remote";
 import { TREE_PEER_PARAMS } from "../../src/tree/service";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { peerOpenLevel } from "../../src/tree/peer-open";
-import { reviewInputFor } from "../../src/computers/node-parts";
+import { peerReviewer, reviewInputFor } from "../../src/computers/node-parts";
 import { REVIEWER_SILENT } from "../../src/contracts/approval-broker";
 import { answerNeeded, judgePeer, type NeedsAnswer, type PeerReviewer } from "../../src/tree/judge";
 import { Cluster } from "../tree/cluster-support";
@@ -46,8 +46,8 @@ async function pair(o: { studio?: Level; beta: Level; verdict?: "safe" | "risky"
   const project = join(beta.home, "Projects", "app");
   mkdirSync(join(project, ".git"), { recursive: true });
   let n = 0;
-  const run = async (command: string, level: Level = o.studio ?? "automatic") => {
-    const r = await studio.node.tools.run("Bash", { command: `cd home/Beta/Projects/app && ${command}` }, { session: "s_alpha", sessionKind: "bot", cwd: "home/Studio", callId: `c${++n}`, level });
+  const run = async (command: string, level: Level = o.studio ?? "automatic", sessionKind: "bot" | "coding" = "bot") => {
+    const r = await studio.node.tools.run("Bash", { command: `cd home/Beta/Projects/app && ${command}` }, { session: "s_alpha", sessionKind, cwd: "home/Studio", callId: `c${++n}`, level });
     return { isError: r.isError, text: JSON.stringify(r.output) };
   };
   const BOT = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
@@ -129,15 +129,39 @@ describe("a command on another environment", () => {
     expect((no as NeedsAnswer).card!.fields.reason).toBeUndefined();
   });
 
-  posixTest("the stricter level counts: ask on either side asks and stays held, read only refuses", async () => {
+  for (const beta of ["read-only", "ask", "accept-edits"] as const) {
+    posixTest(`a bot on a second environment saved at ${beta} uses its reviewer`, async () => {
+      const w = await pair({ beta, verdict: "safe" });
+      const result = await w.run("sh -c 'printf checked > reviewed.txt'");
+      expect(result.isError).toBe(false);
+      expect(readFileSync(join(w.project, "reviewed.txt"), "utf8")).toBe("checked");
+      expect(w.read).toHaveLength(1);
+      expect(w.phone.shown).toHaveLength(0);
+    });
+  }
+
+  test("the engine names the kind of session, and an older sender retains the original level", () => {
+    const peer = { kind: "peer", device: "desk0000000000000001", sessionId: "s_1" } as const;
+    expect(viaPeer({ as: { kind: "session", sessionId: "s_1", sessionKind: "bot" } }).actor).toBe("bot");
+    expect(viaPeer({ as: { kind: "session", sessionId: "s_1", sessionKind: "coding" } }).actor).toBe("coding");
+    expect(viaPeer({ as: peer }).actor).toBeUndefined();
+    for (const saved of ["ask", "read-only"] as const) {
+      expect(peerOpenLevel(peer, saved, "automatic", "linux", "bot")).toBe("ask-risky");
+      expect(peerOpenLevel(peer, saved, "automatic", "linux", "coding")).toBeUndefined();
+      expect(peerOpenLevel(peer, saved, "automatic", "linux")).toBeUndefined();
+      expect(peerOpenLevel(peer, undefined, "automatic", "linux", "bot")).toBeUndefined();
+    }
+  });
+
+  posixTest("a coding session keeps the stricter level: ask on either side asks and stays held, read only refuses", async () => {
     const strict = await pair({ beta: "ask" });
-    expect((await strict.run("printf x > x.txt")).text).toContain("held to its folder");
+    expect((await strict.run("printf x > x.txt", undefined, "coding")).text).toContain("held to its folder");
     expect(strict.phone.shown.length).toBe(1);
     const caller = await pair({ studio: "ask", beta: "automatic" });
-    expect((await caller.run("printf x > x.txt")).text).toContain("held to its folder");
+    expect((await caller.run("printf x > x.txt", undefined, "coding")).text).toContain("held to its folder");
     expect(caller.phone.shown.length).toBe(1);
     const looks = await pair({ beta: "read-only" });
-    const r = await looks.run("printf x > x.txt").then((x) => x.text, (e: Error) => e.message);
+    const r = await looks.run("printf x > x.txt", undefined, "coding").then((x) => x.text, (e: Error) => e.message);
     expect([existsSync(join(looks.project, "x.txt")), looks.phone.shown.length]).toEqual([false, 0]);
     expect(r).toContain("level");
   });
@@ -177,6 +201,18 @@ describe("a command on another environment", () => {
     expect(reviewInputFor({ computer: "Beta", method: "tool.run", params: { tool: "Bash", input: { command: "make" } }, as, open: { cwd: "/w" } }, ["~/private"]))
       .toMatchObject({ class: "bash", command: "make", open: true, cwd: "/w", rules: ["~/private"] });
     expect(reviewInputFor({ computer: "Beta", method: "tree.write", params: { path: "home/Beta/.zshrc" }, as, open: {} })).toMatchObject({ class: "fs", open: true });
+  });
+
+  test("the reviewer is shown every file of a patch and what happens to it, never its text; a patch of more than it can be shown is the person's", async () => {
+    const as = { kind: "peer", device: "desk0000000000000001", sessionId: "s_1" } as const;
+    const call = (changes: unknown[]) => ({ computer: "Beta", method: "tree.patch", params: { changes }, as, effect: "delete" as const });
+    const shown = reviewInputFor(call([{ path: "home/Beta/a", was: "x", now: "abc" }, { path: "home/Beta/b", was: null, now: "n", from: { path: "home/Beta/c", was: "n" } }, { path: "home/Beta/d", was: "gone", now: null }])) as { class: string; precis: string };
+    expect(shown.class).toBe("fs");
+    expect(shown.precis).toStartWith("tree.patch, all or none: change home/Beta/a (3 characters); move home/Beta/c to home/Beta/b (1 characters); remove home/Beta/d (Asked of Beta");
+    let read = 0;
+    const review = peerReviewer({ review: async () => { read++; return { verdict: "safe" } as never; } } as never);
+    const files = (n: number) => call(Array.from({ length: n }, (_, i) => ({ path: `home/Beta/${"long/".repeat(20)}${i}`, was: null, now: "x" })));
+    expect([await review(files(10)), read, await review(files(100)), read]).toEqual(["safe", 1, "unavailable", 1]);
   });
 });
 
@@ -248,8 +284,8 @@ describe("a file on another environment", () => {
     expect([w.read.length, w.phone.shown.length]).toEqual([0, 0]);
   });
 
-  posixTest("as a bot's file tools here: an ordinary file at once at accept edits, once the reviewer passed it at ask if risky; a place that runs later is read at both, else it asks on a card", async () => {
-    for (const [beta, reads] of [["accept-edits", 0], ["ask-risky", 1]] as const) {
+  posixTest("a bot uses Ask if risky for files at a former Accept edits level; a place that runs later is read at both, else it asks on a card", async () => {
+    for (const [beta, reads] of [["accept-edits", 1], ["ask-risky", 1]] as const) {
       const w = await pair({ beta, verdict: "safe" });
       expect([beta, await write(w, "home/Beta/notes.md", "automatic"), w.read.length]).toEqual([beta, "ok", reads]);
       expect([await write(w, "home/Beta/.zshrc", "automatic"), w.read.length, w.phone.shown.length]).toEqual(["ok", reads + 1, 0]);

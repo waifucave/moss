@@ -234,11 +234,20 @@ fi
 CLI='/opt/${sanitizedProductName}/resources/daemon/moss-core'
 
 if type update-alternatives >/dev/null 2>&1; then
-    # Remove a previous link that doesn't use update-alternatives
-    if [ -L '/usr/bin/moss' -a -e '/usr/bin/moss' -a "`readlink '/usr/bin/moss'`" != '/etc/alternatives/moss' ]; then
-        rm -f '/usr/bin/moss'
+    # A plain link of ours from before the alternatives goes. A link to any other program is that package's: left as it is, and said.
+    OTHERS_LINK=
+    if [ -L '/usr/bin/moss' -a -e '/usr/bin/moss' ]; then
+        case "$(readlink '/usr/bin/moss')" in
+            '/etc/alternatives/moss') ;;
+            /opt/moss-code/resources/daemon/moss-core|/opt/moss/resources/daemon/moss-core) rm -f '/usr/bin/moss' ;;
+            *) OTHERS_LINK=1 ;;
+        esac
     fi
-    update-alternatives --install '/usr/bin/moss' 'moss' "$CLI" 100 || { [ -e '/usr/bin/moss' ] || ln -sf "$CLI" '/usr/bin/moss'; }
+    if [ -n "$OTHERS_LINK" ]; then
+        echo "/usr/bin/moss is another program's link ($(readlink '/usr/bin/moss')) and is left as it is. MOSS's command is at $CLI"
+    else
+        update-alternatives --install '/usr/bin/moss' 'moss' "$CLI" 100 || { [ -e '/usr/bin/moss' ] || ln -sf "$CLI" '/usr/bin/moss'; }
+    fi
 else
     # Never over another package's link: MOSS and MOSS Code are two packages, each with this script, and `moss` is one command
     # (the same daemon in both, one release). The first to install owns the plain link; removing it leaves the other's.
@@ -300,3 +309,32 @@ fi
 
 bwrap_profile_reconcile
 browser_profile_reconcile
+
+# ---- One copy of what both apps carry -------------------------------------------------------------------------------------------
+# MOSS and MOSS Code carry the same engine, plugins and Electron. Where both are installed, each large file of this package that
+# is the other's byte for byte, with the same rights, owner and time (so either package's own check still reads the same),
+# becomes a second name of it: about 2.5 GB once instead of twice. A package manager replaces a file and never writes into one,
+# so updating or removing either app leaves the other's file as it was. What can't be linked (another disk) stays a
+# copy. MOSS's background host (resources/host) is MOSS Code's own app, so its files are looked for at the top of MOSS Code's.
+# --- one_copy begin
+one_copy() { # <this app's folder> <the other app's>
+  local mine="$1" other="$2" list f a b
+  [ -d "$mine" ] && [ -d "$other" ] && [ ! -L "$mine" ] && [ ! -L "$other" ] || return 0
+  list="$(mktemp)" || return 0
+  (cd "$mine" && find . -type f -size +16383c ! -name chrome-sandbox) > "$list" 2>/dev/null
+  while IFS= read -r f; do
+    a="$mine/$f" b="$other/$f"
+    case "$f" in ./resources/host/*) [ -f "$b" ] || b="$other/$(printf '%s' "$f" | sed 's|^\./resources/host/||')" ;; esac
+    [ -f "$b" ] && [ ! -L "$b" ] && ! [ "$a" -ef "$b" ] || continue
+    [ "$(stat -c '%s %a %u %g %Y' "$a")" = "$(stat -c '%s %a %u %g %Y' "$b")" ] || continue
+    [ "$(sha256sum < "$a")" = "$(sha256sum < "$b")" ] || continue
+    ln "$b" "$a.moss-one" 2>/dev/null || break
+    mv -f "$a.moss-one" "$a" || rm -f "$a.moss-one"
+  done < "$list"
+  rm -f "$list"
+}
+# --- one_copy end
+case '${sanitizedProductName}' in
+  moss) one_copy '/opt/moss' '/opt/moss-code' || true ;;
+  moss-code) one_copy '/opt/moss-code' '/opt/moss' || true ;;
+esac

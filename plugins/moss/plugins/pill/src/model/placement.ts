@@ -3,7 +3,7 @@
 // work area. Its window is only ever the pill's canvas (the pill, what floats above it, and the shadow's margin), and
 // it takes clicks only on the pill itself; every other click passes through. Wayland gives no window always-on-top
 // and lets none place itself, so there the pill is a normal window the user moves, without the shadow's margin. Pure:
-// the surface host (lane E) supplies the display and applies the window and the regions, as it does the island's.
+// the surface host (lane E) supplies the display and applies the window and the regions.
 
 import type { Rect, SurfaceEnvironment, SurfaceWindowSpec } from "../surface/window";
 import { PILL, type Size } from "./metrics";

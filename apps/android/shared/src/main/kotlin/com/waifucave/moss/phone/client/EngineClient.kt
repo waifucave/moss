@@ -67,12 +67,12 @@ interface EngineClient {
         return page.messages to if (page.hasMore) page.messages.firstOrNull()?.at else null
     }
     suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing
-    /** What a bot did by itself (`bot.looks`), by its conversation's session. */
-    suspend fun looks(session: String): com.waifucave.moss.phone.model.OwnWorkListing = throw MessageBoxNotOffered()
     /** What a bot remembers, read only: its files, and the words of one. */
     suspend fun memory(bot: String): List<com.waifucave.moss.phone.model.BotMemoryFile> = emptyList()
     suspend fun memoryText(bot: String, path: String): String = ""
     suspend fun botActivity(): List<BotActivity> = emptyList()
+    /** Activity already received before the session tabs subscribed. */
+    fun sessionActivity(): List<BotActivity> = emptyList()
     suspend fun bots(): List<Bot>
     suspend fun botSummaries(): List<BotSummary>
     /** `bot.conversation`: a page of the bot's one conversation, newest last. */
@@ -92,6 +92,7 @@ interface EngineClient {
 
     /** `session.list`. */
     suspend fun pendingSecrets(): List<SecretPrompt> = emptyList()
+    suspend fun refuseSecret(prompt: SecretPrompt): Boolean = throw UnsupportedOperationException()
     suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean = throw UnsupportedOperationException()
 
     suspend fun organizeSession(id: String, edit: SessionEdit) { throw UnsupportedOperationException() }
@@ -105,11 +106,15 @@ interface EngineClient {
     suspend fun labels(id: String, of: List<String>, make: Boolean): WorkLabels = throw UnsupportedOperationException()
     suspend fun stopTask(id: String, task: String?): Int = throw UnsupportedOperationException()
     suspend fun clearTasks(id: String): Unit = throw UnsupportedOperationException()
+    /** `session.putAway`: the card an agent left as its turn ended goes; nothing is sent. */
+    suspend fun putAway(id: String, card: String): Unit = throw UnsupportedOperationException()
     suspend fun answerProposal(id: String, proposal: String, start: Boolean): String? = throw UnsupportedOperationException()
     suspend fun outputs(id: String): SessionOutputs = throw UnsupportedOperationException()
     suspend fun pins(id: String): List<AnswerPin> = throw UnsupportedOperationException()
     suspend fun pin(id: String, seq: Long, on: Boolean): Unit = throw UnsupportedOperationException()
     suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage = throw UnsupportedOperationException()
+    /** `session.saveFile`. [was]: the file as it was opened; null replaces what is there now, which only the person may choose. */
+    suspend fun saveSessionFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved = throw UnsupportedOperationException()
     suspend fun codeDirectory(): CodeDirectory
     /** How a session's move stands; `null` when none was begun. */
     suspend fun moveStand(session: String): MoveStand?
@@ -152,7 +157,7 @@ interface EngineClient {
     suspend fun answer(card: Card, option: CardOption, children: List<String> = emptyList())
     /** A screen's password goes once through the core's private call, before the signed answer. Null from enter means accepted. */
     suspend fun unlockAbout(card: String): UnlockAbout?
-    suspend fun unlockEnter(card: String, about: UnlockAbout, password: String, keep: Boolean): String?
+    suspend fun unlockEnter(card: String, about: UnlockAbout, password: String): String?
     /** The engine's answer to which cards this app shows: a setting of the client's answer, never a split the screens hard-code. */
     suspend fun shows(card: Card, app: PhoneApp): Boolean
 
@@ -213,7 +218,12 @@ interface EngineClient {
      * its name; it is shown through that one, and never another one's in its place ([com.waifucave.moss.phone.model.ScreenRefused] says why it can't be).
      */
     suspend fun watchableTabs(on: String? = null): List<ViewableTab>
-    /** Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time. */
+    /**
+     * The newest picture of a tab (`browser.picture`), `null` where it is the one numbered [after] or there is none yet: what is seen of a tab that is only
+     * watched. Nothing is streamed for it. Throws [TabGone], or [TabPicturesNotOffered] for an older engine.
+     */
+    suspend fun tabPicture(id: String, after: Long? = null, on: String? = null): TabStill? = throw TabPicturesNotOffered()
+    /** Starts the stream of a tab the person takes over (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time. */
     suspend fun watchTab(id: String, on: String? = null): TabWatching
     /** The same as whole pictures, never video: for a phone with no decoder for the video. */
     suspend fun watchTabPictures(id: String, on: String? = null): TabWatching = watchTab(id, on)
@@ -230,8 +240,12 @@ interface EngineClient {
 
     /** What a bot does on an environment's screen ([on] as above), its picture only where it isn't the one numbered [after]; `null`: it uses nothing there. */
     suspend fun botScreen(bot: String, after: Long? = null, on: String? = null): BotScreenNow? = null
-    /** The bot has the screen again that this phone took over ([ScreenWatching.takeFrom]), and goes on. */
-    suspend fun giveBackScreen(bot: String, on: String? = null) {}
+    /** Every bot and coding session at a computer now, on any of the person's environments, the newest use first; an older environment tells of none. */
+    suspend fun screenWorks(): List<ScreenWork> = emptyList()
+    /** What one of them does on an environment, its picture only where it isn't the one numbered [after]; `null`: it uses nothing there. */
+    suspend fun screenWork(worker: ScreenWorker, after: Long? = null, on: String? = null): ScreenWorkNow? = null
+    /** It has the screen again that this phone took over ([ScreenWatching.takeFrom]), and goes on. */
+    suspend fun giveBackScreen(worker: ScreenWorker, on: String? = null) {}
 
     /** `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none. */
     suspend fun notices(): List<EngineNotice> = emptyList()
@@ -242,8 +256,12 @@ interface EngineClient {
 
     /** `settings.list`: every environment's settings (or one environment's). Throws [SettingsNotOffered] on an older MOSS. */
     suspend fun settingsList(computer: String? = null): List<SettingsComputerList> { throw SettingsNotOffered() }
+    /** The same for a page of settings that is open: an environment whose list is long is asked for all of it, and [EngineEvent.SettingsChanged] says when it is in. */
+    suspend fun settingsLook(): List<SettingsComputerList> = settingsList(null)
+    /** The environment this phone is with, alone: for what isn't a page of settings. */
+    suspend fun ownSettings(): SettingsComputerList? = settingsList(null).firstOrNull { it.isSelf }
     /** `settings.choices`: a long choice list (`choicesFrom`) from [computer]. */
-    suspend fun settingsChoices(computer: String, list: String): List<SettingChoice> { throw SettingsNotOffered() }
+    suspend fun settingsChoices(computer: String, list: String): SettingChoices { throw SettingsNotOffered() }
     /** `settings.set`: changes one setting on [computer] and returns the updated entry. Throws [SettingsRefused] on refusal. */
     suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean = false): SettingsEntry { throw SettingsNotOffered() }
     /** What Settings does on the paired environment beside the list ([HostCalls]). Throws [HostSettingsNotOffered] on an older MOSS. */
@@ -258,9 +276,12 @@ interface EngineClient {
     /** The same with no key: the environment takes over the one it already has for another provider. */
     suspend fun useSavedKey(plugin: String, index: Int) { throw NotSaved() }
 
+    /** The MOSS version of the environment this phone is linked to; `null` while it isn't known. */
+    suspend fun environmentVersion(): String? = null
+
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState
-    suspend fun unpair()
+    suspend fun unpair(pressed: String? = null)
 
     /** `events.subscribe`: what happens next, until the collector stops. */
     fun events(): Flow<EngineEvent>
@@ -284,6 +305,9 @@ interface EngineClient {
      */
     suspend fun networkChanged() {}
 
+    /** When the environment in use doesn't answer, or can't be used, and another one of this phone's does: the app goes to that one, which is returned.
+     *  Null: nothing changed. One that is still being tried, as after a choice by hand, is left alone. */
+    suspend fun goToOneThatAnswers(): PairedComputer? = null
     /** How it stands with reaching the environment now. A client that can't tell more says only whether it is connected. */
     suspend fun linkReach(): LinkReach = if (connectionState() == ConnectionState.Connected) LinkReach.Up else LinkReach.CantReach
 

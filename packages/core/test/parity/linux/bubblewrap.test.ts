@@ -34,6 +34,7 @@ describe.skipIf(!linux)("linux parity: bubblewrap", () => {
     const missing = await w.run(spawner);
     expect(missing.kind).toBe("refused");
     script(bwrap, "exit 0");
+    await spawner.look!();
     const available = spawner.available;
     const after = await w.run(spawner);
     const still = after.kind === "refused" && /isn't installed|can't make its namespaces/.test(after.reason);
@@ -49,18 +50,21 @@ describe.skipIf(!linux)("linux parity: bubblewrap", () => {
     script(bwrap, `echo x >> '${probes}'\necho 'bwrap: loopback: RTM_NEWADDR: Operation not permitted' >&2\nexit 1`);
     let now = 1_000_000;
     const spawner = fencedSpawner({ fence: w.fence, bwrap, now: () => now });
+    await spawner.look!();
     expect(spawner.available).toBe(false);
+    await spawner.look!();
     expect(spawner.available).toBe(false);
     const inside = readFileSync(probes, "utf8").split("\n").filter(Boolean).length;
     script(bwrap, "exit 0");
     now += 31_000;
+    await spawner.look!();
     const later = spawner.available;
     console.log(`PARITY bubblewrap-failure-expires: probesWithin30s=${inside} availableAfter31s=${later}`);
     expect(inside).toBe(1);
     expect(later).toBe(true);
   }, 60_000);
 
-  test("bubblewrap at /usr/local/bin is found", () => {
+  test("bubblewrap at /usr/local/bin is found", async () => {
     const w = world();
     const wanted = ["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"];
     const listed = BWRAP_PATHS;
@@ -70,6 +74,7 @@ describe.skipIf(!linux)("linux parity: bubblewrap", () => {
     const marker = join(w.root, "ran-third");
     script(join(dirs[2]!, "bwrap"), `echo ran > '${marker}'\nexit 0`);
     const spawner = fencedSpawner({ fence: w.fence, bwrapPaths: dirs.map((d) => join(d, "bwrap")) });
+    await spawner.look!();
     const available = spawner.available;
     console.log(`PARITY bubblewrap-usr-local-bin: list=${JSON.stringify(listed)} availableWithOnlyTheThirdPlace=${available} thirdRan=${existsSync(marker)}`);
     expect(listed).toEqual(wanted);

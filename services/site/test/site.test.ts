@@ -5,14 +5,17 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildSite, type BuildResult } from "../src/build";
 import { checkSite, pairingProblems, placeholderProblems } from "../src/check";
+import { keptOnceHad } from "../src/client/once";
 import { configProblem, readConfig, REPO_ROOT, SITE_DIR, withSwitches } from "../src/config";
 import { docFile, readOutline, sourcePath } from "../src/docs";
 import { appleAppSiteAssociation, AASA_PATH, ASSETLINKS_PATH, assetLinks, PAIR_HOST, PHONE_APPS, placeholdersIn } from "../src/pairing";
 import { PAIR_APPS, PAIR_LINK_BASE } from "../../../apps/moss/src/window/settings/pair-link";
 import { serveSite } from "../src/serve";
+import { talkMakersSaid } from "../src/talk-makers";
 import { connectorList, partList, setUpList } from "../../../packages/core/src/registry/connector-list";
 import { MOSS_TEAM_ID } from "../../../packages/core/src/bundled-identities";
-import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
+import { allInstallerNames, downloads, releaseUrl, withoutSize } from "../src/downloads";
+import { androidApkName } from "../../../scripts/release/artifacts";
 import { pngSize } from "../src/pictures";
 import { pendingMarks, PENDING_KINDS, renderDoc } from "../src/markdown";
 import { templateFiles } from "../../../packages/plugin-sdk/src/templates/index";
@@ -33,7 +36,9 @@ import { ThemeSchema } from "../../../packages/plugin-sdk/src/formats/theme";
 
 const root = mkdtempSync(join(tmpdir(), "moss-site-test-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
-const base = readConfig();
+// Without the contact's file, whatever this computer's environment names: a failing row prints pages.
+const base = readConfig(undefined, null);
+const RELEASED_PHONES = { state: "released", apple: { moss: "https://testflight.apple.com/join/sample1", code: "" }, play: { moss: "", code: "" } } as const;
 const built = new Map<string, BuildResult>();
 async function build(key: string, change: Parameters<typeof withSwitches>[1]): Promise<BuildResult> {
   const have = built.get(key);
@@ -53,6 +58,18 @@ function allText(dir: string): string {
   }
   return out;
 }
+
+/** A contact file as the owner keeps one, made up. */
+const SAMPLE = { name: "Example Maker Ltd", address: "1 Sample Street\nSampletown", email: "privacy@example.com", since: "2030-01-02", number: "SAMPLE-0042" };
+/** The build as a person starts it, with the contact in a file outside the repository, and all it said. */
+async function buildWith(contact: object, ...args: string[]): Promise<{ code: number; said: string }> {
+  const file = join(root, "contact.json");
+  writeFileSync(file, JSON.stringify(contact));
+  const p = Bun.spawn([process.execPath, join(SITE_DIR, "src", "build.ts"), ...args], { env: { ...process.env, MOSS_SITE_CONTACT: file }, stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  return { code, said: out + err };
+}
+const refusal = (f: () => unknown): string => { try { f(); } catch (e) { return String(e) + String((e as Error).stack) + String((e as Error).cause ?? ""); } return ""; };
 
 describe("the built site", () => {
   for (const [key, change] of [
@@ -92,6 +109,42 @@ describe("the built site", () => {
     expect(page).toContain("winget install waifucave.MOSS");
   }, 60_000);
 
+  test("a released page says that it is a beta and what each file weighs; the finished version says neither word, and an unknown size is left out", async () => {
+    const version = base.release.version, [dmg, exe] = [`MOSS-${version}.dmg`, `MOSS-Code-Setup-${version}.exe`];
+    const sizes = { [dmg]: 612_400_000, [exe]: 1_249_000_000 };
+    const beta = read(await build("beta", { state: "released", beta: true, sizes }), "/"), full = read(await build("full", { state: "released", beta: false, sizes: {} }), "/");
+    expect(beta).toContain(`Download MOSS ${version} beta`);
+    expect(beta).toContain("It finds the next beta by itself");
+    expect([...beta.matchAll(/data-file="([^"]+)">[^<]*<span class="dl__size">([^<]+)</g)].map((m) => [m[1], m[2]])).toEqual([[dmg, "612 MB"], [exe, "1.2 GB"]]);
+    expect(full).not.toMatch(/\bbeta\b|dl__size/);
+    expect(withoutSize(version, base.repository, sizes, { desktop: true, phones: true })).toHaveLength(16 - 2 + 2);
+    expect(withoutSize(version, base.repository, {}, { desktop: false, phones: false })).toEqual([]);
+  }, 60_000);
+
+  test("once released no page says that MOSS isn't out, and the terms say the licence", async () => {
+    const r = await build("all-out", { state: "released", phones: RELEASED_PHONES, contact: { name: "Example Maker", address: "", email: "privacy@example.com", since: "2030-01-02" } });
+    for (const page of r.pages) expect([page, /isn['’]t released|not released yet|aren['’]t released|in development\b|come with the first release|still being built|when the phone apps are out/i.exec(read(r, page).replace(/<[^>]+>/g, " "))?.[0]]).toEqual([page, undefined]);
+    expect(read(r, "/terms/")).toContain("Apache License 2.0");
+  }, 60_000);
+
+  test("the computers' apps out before the phones': the overview says that the phone apps are still being built, and only until they are out", async () => {
+    const r = await build("computers-first", { state: "released", phones: { ...base.phones, state: "unreleased" }, contact: { name: "Example Maker", address: "", email: "privacy@example.com", since: "2030-01-02" } });
+    const words = read(r, "/docs/overview/").replace(/<[^>]+>/g, "");
+    expect(words).toContain("for iPhone, iPad and Android, are still being built.");
+    expect(words).not.toContain("use both apps from");
+    const out = read(await build("phones-too", { phones: RELEASED_PHONES, contact: { name: "Example Maker", address: "", email: "privacy@example.com", since: "2030-01-02" } }), "/docs/overview/").replace(/<[^>]+>/g, "");
+    expect(out).toContain("You can use both apps from iPhone, iPad and Android");
+    expect(out).not.toContain("Android, are still being built.");
+  }, 60_000);
+
+  test("every page that tells of webhook routines says that the forwarder isn't running yet", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    for (const path of ["/", "/docs/first-bot/", "/docs/overview/", "/docs/privacy/", "/docs/routines/"]) {
+      const words = read(r, path).replace(/<[^>]+>/g, "").replace(/&#39;/g, "'");
+      expect([path, /forwarder[^.]*isn't running yet/.test(words)]).toEqual([path, true]);
+    }
+  }, 60_000);
+
   test("the package managers' lines show only once they are switched on", async () => {
     const r = await build("released-plain", { state: "released", homebrew: false, winget: false });
     const page = read(r, "/");
@@ -108,13 +161,168 @@ describe("the built site", () => {
     expect(bots).toContain("data-tryname");
   }, 60_000);
 
-  test("Privacy and Terms: in every page's foot, each a placeholder until the first release", async () => {
+  test("Privacy and Terms are in every page's foot; the terms name the licence", async () => {
     const r = await build("unreleased", { state: "unreleased" });
     for (const path of ["/", "/docs/", "/docs/install/"]) {
       expect(read(r, path)).toContain('href="/privacy/"');
+      expect(read(r, path)).toContain('href="/support/"');
       expect(read(r, path)).toContain('href="/terms/"');
     }
-    for (const path of ["/privacy/", "/terms/"]) expect(read(r, path)).toContain("coming with the first release");
+    expect(read(r, "/terms/")).toContain("Apache License 2.0");
+  }, 60_000);
+
+  test("the privacy policy is a draft until a release, and then says who answers for it and from when", async () => {
+    const draft = await build("unreleased", { state: "unreleased" });
+    expect(read(draft, "/privacy/")).toContain("A draft.");
+    expect(read(draft, "/privacy/")).toContain("will stand here before the first release");
+    const contact = { name: "Example Maker", address: "1 Sample Street, Sampletown", email: "privacy@example.com", since: "2030-01-02" };
+    const out = await build("phones", { phones: RELEASED_PHONES, contact });
+    for (const path of ["/privacy/", "/delete-account/", "/support/"]) {
+      expect(read(out, path)).toContain('href="mailto:privacy@example.com"');
+      expect(read(out, path)).not.toContain("will stand here");
+    }
+    expect(read(out, "/privacy/")).toContain("In force from 2 January 2030.");
+    expect(read(out, "/privacy/")).not.toContain("A draft.");
+    // The site itself is refused as released while nobody answers for the policy.
+    expect(configProblem(withSwitches(base, { state: "released", contact: { name: "", address: "", email: "", since: "" } }))).toContain("contact.name");
+    expect(configProblem(withSwitches(base, { phones: RELEASED_PHONES, contact: { name: "", address: "", email: "", since: "" } }))).toContain("contact.name");
+    expect(configProblem(withSwitches(base, { phones: RELEASED_PHONES, contact }))).toBeUndefined();
+  }, 60_000);
+
+  test("who answers is never in the repository: site.json's fields are empty, and one that isn't is refused", () => {
+    const text = readFileSync(join(SITE_DIR, "site.json"), "utf8"), site = JSON.parse(text) as { contact: object };
+    expect(site.contact).toEqual({ name: "", address: "", email: "", since: "" });
+    const file = join(root, "filled-site.json");
+    writeFileSync(file, JSON.stringify({ ...site, contact: { ...site.contact, name: SAMPLE.name } }));
+    const said = refusal(() => readConfig(file, null));
+    expect(said).toContain("contact stays empty here");
+    expect(said).not.toContain(SAMPLE.name);
+  });
+
+  test("who answers comes from the file outside the repository: the company, its address, its number and a day in each language, and the build says none of it", async () => {
+    const out = join(root, "contact"), r = await buildWith(SAMPLE, "--state", "released", "--deploy", "--out", out);
+    expect([r.code, r.said]).toEqual([0, expect.stringContaining("is in it")]);
+    const page = (path: string) => readFileSync(join(out, path, "index.html"), "utf8");
+    for (const path of ["privacy", "ja/privacy", "delete-account", "ja/delete-account", "support", "ja/support"]) {
+      expect(page(path)).toContain("Example Maker Ltd<br>1 Sample Street<br>Sampletown<br>");
+      expect(page(path)).toContain('<a href="mailto:privacy@example.com">');
+      expect(page(path)).toContain("SAMPLE-0042");
+    }
+    expect(page("privacy")).toContain("is responsible for the personal data");
+    expect(page("privacy")).toContain("Company number: SAMPLE-0042");
+    expect(page("privacy")).toContain("In force from 2 January 2030.");
+    expect(page("privacy")).toContain("complain to the data protection authority of your country");
+    expect(page("ja/privacy")).toContain("会社の登録番号：SAMPLE-0042");
+    expect(page("ja/privacy")).toContain("2030年1月2日から有効です。");
+    const checked = Bun.spawnSync([process.execPath, join(SITE_DIR, "src", "check.ts"), out]), saidByCheck = checked.stdout.toString() + checked.stderr.toString();
+    expect([checked.exitCode, saidByCheck.includes("mailto: (the contact's)")]).toEqual([0, true]);
+    for (const said of [r.said, saidByCheck]) for (const value of Object.values(SAMPLE).flatMap((v) => v.split("\n"))) expect(said).not.toContain(value);
+    // The number is optional.
+    const { number: _, ...plain } = SAMPLE;
+    await buildWith(plain, "--out", out);
+    expect(page("privacy")).not.toContain("Company number");
+  }, 60_000);
+
+  test("a site that is released or goes online without a name, an email or the day is refused by the field's name, and what is wrong in the file is said without a value", async () => {
+    for (const field of ["name", "email", "since"] as const) for (const flags of [["--state", "released"], ["--deploy"]]) {
+      const r = await buildWith({ ...SAMPLE, [field]: "" }, ...flags, "--out", join(root, "refused"));
+      expect([field, r.code, r.said.includes(`needs contact.${field},`)]).toEqual([field, 1, true]);
+      for (const value of Object.values(SAMPLE)) expect(r.said).not.toContain(value.split("\n")[0]!);
+    }
+    const file = join(root, "wrong.json");
+    for (const [text, why] of [
+      ['{"name": "Example Maker Ltd", oops', "is not JSON"], ['"Example Maker Ltd"', "contact is not an object"], ['{"Example Maker Ltd": ""}', "has a field that isn't"],
+      ['{"email": "Example Maker Ltd"}', "contact.email is not an email address"], ['{"since": "Example Maker Ltd"}', "contact.since is not a day"], ['{"since": "2030-02-31"}', "contact.since is not a day"], ['{"name": ["Example Maker Ltd"]}', "contact.name is not a text"],
+    ] as const) {
+      writeFileSync(file, text);
+      const said = refusal(() => readConfig(undefined, file));
+      expect([text, said.includes(why), said.includes("Example"), said.includes(file)]).toEqual([text, true, false, false]);
+    }
+    expect(refusal(() => readConfig(undefined, join(root, "nowhere.json")))).toContain("can't be read");
+    expect(refusal(() => readConfig(undefined, join(SITE_DIR, "package.json")))).toContain("inside this repository");
+  }, 60_000);
+
+  test("the privacy policy, the page on deleting an account and the support page stand in Japanese too, each leading to the other language, section for section", async () => {
+    const contact = { name: "Example Maker", address: "", email: "privacy@example.com", since: "2030-01-02" };
+    const draft = await build("unreleased", { state: "unreleased" }), out = await build("phones", { phones: RELEASED_PHONES, contact });
+    for (const slug of ["privacy", "delete-account", "support"]) {
+      const [en, ja] = [read(draft, `/${slug}/`), read(draft, `/ja/${slug}/`)];
+      expect(en).toContain(`href="/ja/${slug}/"`);
+      expect(ja).toContain(`href="/${slug}/"`);
+      // Bold that ends in a full stop right before Japanese text isn't read as bold, and its stars stay.
+      for (const text of [en, ja]) expect(text).not.toContain("**");
+      expect(ja).toContain('tabindex="-1" lang="ja"');
+      for (const part of [/<h2/g, /<h3/g, /<strong>/g, /<li>/g]) if (slug === "privacy" || String(part) !== "/<strong>/g") expect([slug, String(part), ja.match(part)?.length]).toEqual([slug, String(part), en.match(part)?.length]);
+      expect(ja).toContain("最初のリリース");
+      expect(read(out, `/ja/${slug}/`)).toContain('href="mailto:privacy@example.com"');
+    }
+    expect(read(out, "/ja/privacy/")).toContain("2030年1月2日から有効です。");
+    expect(read(out, "/ja/privacy/")).not.toContain("下書きです。");
+  }, 60_000);
+
+  test("the support page sends a person to places the apps have, by the apps' own words in both languages, and keeps keys and private conversations out of public reports", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const words = (path: string) => JSON.parse(readFileSync(join(REPO_ROOT, path), "utf8")) as Record<string, string>;
+    const flat = (o: object): Record<string, string> => Object.fromEntries(Object.entries(o).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : Object.entries(flat(v as object)))));
+    const settings = "plugins/moss/plugins/settings/locales";
+    for (const [lang, path] of [["en", "/support/"], ["ja", "/ja/support/"]] as const) {
+      const page = read(r, path), own = flat(words(`${settings}/${lang}.json`));
+      for (const key of ["section.account", "section.keys", "section.devices", "setupGuide", "pairBegin", "eraseEverything"]) expect([key, own[`moss.settings.${key}`] !== undefined && page.includes(own[`moss.settings.${key}`]!)]).toEqual([key, true]);
+      const menu = flat(words(`plugins/moss/plugins/sidebar/locales/${lang}.json`)), card = flat(words(`packages/app-release/src/locales/${lang}.json`));
+      // (On a computer the menu says "Give feedback", on a phone "Feedback".)
+      for (const word of [own["moss.settings.section.account"]!, menu["moss.sidebar.help"]!, card["moss.card.details"]!]) expect([word, page.includes(`<strong>${word}</strong>`)]).toEqual([word, true]);
+      const feedback = /<strong>(Feedback|フィードバック)<\/strong>/.exec(page)?.[1]?.toLowerCase();
+      expect(menu["moss.sidebar.feedback"]!.toLowerCase()).toContain(feedback ?? "no feedback on the page");
+      expect(page).toContain(`href="${base.repository}/issues"`);
+      expect(page).toContain(`href="${base.repository}/security/advisories/new"`);
+    }
+    expect(read(r, "/support/")).toContain("Never post a key, a password or a private conversation");
+    expect(read(r, "/ja/support/")).toContain("絶対に載せないでください");
+  }, 60_000);
+
+  test("whoever a person can talk through live is named on the privacy page in both languages, from the plugins that offer it, a new one too", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const fills = [...new Bun.Glob("plugins/**/moss.json").scanSync({ cwd: REPO_ROOT })].filter((f) => !f.includes("node_modules")).flatMap((f) => {
+      const points = (JSON.parse(readFileSync(join(REPO_ROOT, f), "utf8")) as { contributes?: Record<string, { name: string }[]> }).contributes;
+      return points?.["moss.voice.conversations"] ?? [];
+    });
+    expect(fills.length).toBeGreaterThanOrEqual(4);
+    for (const [path, lang] of [["/privacy/", "en"], ["/ja/privacy/", "ja"], ["/docs/voice/", "en"]] as const) {
+      const text = read(r, path);
+      expect(text).toContain(talkMakersSaid(lang));
+      expect(text).not.toContain("{{");
+      for (const { name } of fills) expect([path, name, talkMakersSaid(lang).includes(name)]).toEqual([path, name, true]);
+    }
+    const root2 = join(root, "makers");
+    for (const [id, name] of [["one", "Zeta Voice"], ["two", "Alpha Voice"], ["three", "Beta Voice"]] as const) {
+      mkdirSync(join(root2, "plugins", "moss", "plugins", id), { recursive: true });
+      writeFileSync(join(root2, "plugins", "moss", "plugins", id, "moss.json"), JSON.stringify({ contributes: { "moss.voice.conversations": [{ id, name }] } }));
+    }
+    expect([talkMakersSaid("en", root2), talkMakersSaid("ja", root2)]).toEqual(["Alpha Voice, Beta Voice or Zeta Voice", "Alpha Voice、Beta Voice、Zeta Voice"]);
+    expect(read(r, "/privacy/")).toContain("the company whose image model does it");
+    expect(read(r, "/ja/privacy/")).toContain("その画像モデルの会社に送られます");
+  }, 60_000);
+
+  test("the phone apps: not out yet, or a button for each place they are got", async () => {
+    const soon = read(await build("unreleased", { state: "unreleased" }), "/");
+    expect(soon).toContain('id="phones"');
+    expect(soon).not.toContain("-android.apk");
+    expect(soon).toContain("aren't released yet");
+    const contact = { name: "Example Maker", address: "", email: "privacy@example.com", since: "2030-01-02" };
+    const r = await build("phones", { phones: RELEASED_PHONES, contact });
+    const page = read(r, "/");
+    expect(checkSite(r.out).problems).toEqual([]);
+    for (const app of ["moss", "code"] as const) expect(page).toContain(`href="${releaseUrl(base.repository, base.release.version, androidApkName(app, base.release.version))}"`);
+    expect(page).toContain(`href="${releaseUrl(base.repository, base.release.version, "SHA256SUMS-android.txt")}"`);
+    expect(page).toContain('href="https://testflight.apple.com/join/sample1"');
+    // MOSS Code has no address yet, and says so.
+    expect(page).toContain("Not out yet");
+    expect(page).toContain("Join on TestFlight");
+    expect(page).not.toContain("Google Play");
+    // The names are the ones the signing script writes.
+    const sign = readFileSync(join(REPO_ROOT, "apps", "android", "scripts", "sign-release.sh"), "utf8");
+    expect(sign).toContain("SHA256SUMS-android.txt");
+    expect(sign).toContain("-android.apk");
   }, 60_000);
 
   test("today's facts are said plainly: searches go to Exa, updates can't be turned off, a small model is downloaded once, 13 and older", async () => {
@@ -399,7 +607,7 @@ describe("the macOS floor", () => {
 
 describe("pairing links: the files a phone's Camera needs", () => {
   const REAL = "AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89";
-  const filled = { ...base, phones: { appleTeamId: MOSS_TEAM_ID, androidSha256: [REAL] } };
+  const filled = { ...base, phones: { ...base.phones, appleTeamId: MOSS_TEAM_ID, androidSha256: [REAL] } };
 
   test("the Apple file is JSON that gives each iPhone app its own path and no other", async () => {
     const r = await build("unreleased", { state: "unreleased" });
@@ -510,7 +718,7 @@ describe("pairing links: the files a phone's Camera needs", () => {
   }, 60_000);
 
   test("a value that isn't real never ships: a placeholder is left out of the files, and the check fails if one is in a file", async () => {
-    const stand = { ...base, phones: { appleTeamId: "REPLACE_WITH_APPLE_TEAM_ID", androidSha256: ["REPLACE_WITH_ANDROID_SIGNING_SHA256"] } };
+    const stand = { ...base, phones: { ...base.phones, appleTeamId: "REPLACE_WITH_APPLE_TEAM_ID", androidSha256: ["REPLACE_WITH_ANDROID_SIGNING_SHA256"] } };
     expect(configProblem(stand)).toBeUndefined();
     expect(placeholdersIn(stand).length).toBe(2);
     // Both files name no app; a released build passes, and the Camera opens the /pair/ page on each phone.
@@ -543,9 +751,34 @@ describe("pairing links: the files a phone's Camera needs", () => {
 
 describe("site.json", () => {
   test("the committed switches are valid, and a wrong one is named", () => {
-    expect(configProblem(JSON.parse(readFileSync(join(SITE_DIR, "site.json"), "utf8")))).toBeUndefined();
+    expect(configProblem(base)).toBeUndefined();
+    // The version is the repository's own; site.json holds none.
+    expect(base.release.version).toBe(readFileSync(join(REPO_ROOT, "VERSION"), "utf8").trim());
+    expect(readFileSync(join(SITE_DIR, "site.json"), "utf8")).not.toContain('"version"');
     expect(configProblem({ ...base, release: { ...base.release, state: "soon" } })).toContain("release.state");
     expect(configProblem({ ...base, repository: "https://example.com/x" })).toContain("repository");
+  });
+});
+
+describe("the docs' search index in the page", () => {
+  test("is fetched once and kept; a fetch that failed is made again at the next search", async () => {
+    let asked = 0;
+    const answers: (() => Promise<string[]>)[] = [async () => { throw new Error("offline"); }, async () => ["install"], async () => ["never asked"]];
+    const index = keptOnceHad(() => answers[asked++]!());
+    expect(await index()).toBeUndefined();
+    expect(await index()).toEqual(["install"]);
+    expect(await index()).toEqual(["install"]);
+    expect(asked).toBe(2);
+    // Two searches typed at once share one request.
+    let both = 0;
+    const shared = keptOnceHad(async () => ++both);
+    expect(await Promise.all([shared(), shared()])).toEqual([1, 1]);
+  });
+
+  test("the page's script uses it, and takes an answer that isn't the index for a failure", () => {
+    const script = readFileSync(join(SITE_DIR, "src", "client", "main.ts"), "utf8");
+    expect(script).toContain("keptOnceHad(async () => {");
+    expect(script).not.toContain(".catch(() => { index = []; })");
   });
 });
 
@@ -626,11 +859,32 @@ describe("removing MOSS, as the page says", () => {
     expect(archiving).toContain("after you type DELETE");
   });
 
+  test("what the pages say of bots, routines and agents is what the engine and the plugins do", () => {
+    const doc = (name: string) => readFileSync(join(SITE_DIR, "content", "docs", `${name}.md`), "utf8");
+    const repo = (...parts: string[]) => readFileSync(join(REPO_ROOT, ...parts), "utf8");
+    // Among bots only MOSS changes settings: no page offers that choice for another bot.
+    expect(repo("packages", "core", "src", "settings-list", "bot-tools.ts")).toContain("No other bot can be given that access.");
+    expect(doc("first-bot")).not.toContain("choose whether it can");
+    expect(doc("first-bot")).toContain("no other bot can be given that");
+    // A routine's level is never above the environment's: a higher one in its file is ignored, as the routines page says.
+    expect(repo("packages", "core", "src", "routines", "engine.ts")).toContain("return want === undefined || levelAbove(want, computer) ? computer : want;");
+    expect(doc("first-bot")).not.toContain("A higher level needs your approval");
+    expect(doc("first-bot")).toContain("a higher one is ignored");
+    // The manifest printed as OpenCode's is the one that ships, and each agent's program is started as its plugin starts it.
+    const shipped = (agent: string) => JSON.parse(repo("plugins", "moss", "plugins", `agent-${agent}`, "moss.json")) as { description: string; contributes: { agentBackends: { command: string; args: string[] }[] } };
+    expect(doc("moss-code")).toContain(`"description": ${JSON.stringify(shipped("opencode").description)},`);
+    const agy = shipped("antigravity").contributes.agentBackends[0]!;
+    expect(doc("moss-code")).toContain(`| Antigravity CLI | \`${[agy.command, ...agy.args].join(" ")}\` |`);
+    // The button that adds a folder, by the name MOSS Code gives it.
+    const label = (JSON.parse(repo("plugins", "moss", "plugins", "plugin-index", "locales", "en.json")) as { strings: Record<string, string> }).strings["moss.plugin-index.addFrom.folder"];
+    expect(doc("wrapping")).toContain(`**Add**, **${label}**, as`);
+  });
+
   test("a bot's settings by tab, as the first-bot page says them", () => {
     const panel = readFileSync(join(REPO_ROOT, "apps", "moss", "src", "window", "bots", "BotPanel.tsx"), "utf8");
     const page = readFileSync(join(SITE_DIR, "content", "docs", "first-bot.md"), "utf8");
-    expect(panel).toContain('export const BOT_TABS = ["model", "visual-answers", "own-work", "instructions", "memory", "archive"] as const;');
-    const titles = { model: "Model", "visual-answers": "Visual answers", "own-work": "On its own", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" };
+    expect(panel).toContain('export const BOT_TABS = ["model", "visual-answers", "routines", "local-network", "instructions", "memory", "archive"] as const;');
+    const titles = { model: "Model", "visual-answers": "Visual answers", routines: "Routines", "local-network": "Local network", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" };
     for (const [tab, title] of Object.entries(titles)) {
       const key = `moss.bots.bot_tab_titles.${tab}`;
       expect(panel).toContain(`get ${tab.includes("-") ? JSON.stringify(tab) : tab}() { return windowText("${key}"); }`);
@@ -639,7 +893,7 @@ describe("removing MOSS, as the page says", () => {
     // The look and the name are a page of their own since the design of 2026-12-24.
     expect(page).toContain("Press the bot's name at the top of its conversation to change its [look](/docs/faces/) and its name.");
     expect(page).toContain("Each open starts on **Model**");
-    expect(page).toContain("**Model**, **Visual answers**, **On its own**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own");
+    expect(page).toContain("**Model**, **Visual answers**, **Routines**, **Local network**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own");
     expect(readFileSync(join(SITE_DIR, "content", "docs", "archiving.md"), "utf8")).toContain("the **Archive and delete** tab");
   });
 

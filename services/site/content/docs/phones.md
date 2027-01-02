@@ -24,6 +24,10 @@ While **Connecting** is on screen, the app is reaching your environment. If it c
 
 The connection is encrypted end to end, even through a [relay](/docs/relays/).
 
+Before your first message each app says where your messages go: to your environment, and from there to the AI company you chose on it. Tap **Agree and continue**. It asks once on each phone.
+
+To look around first, tap **Try a demo** at the bottom of the welcome screen. It needs no environment, everything in it is made up, and nothing of it is kept.
+
 ## Your environments
 
 **Settings** → **This phone** → **Environments** lists the environments the phone can connect to. Tap a name to connect through that one. MOSS Code shows the coding sessions of all of them, whichever one the phone is connected to. **Add an environment** scans the code of one that isn't paired with your other devices yet.
@@ -42,7 +46,7 @@ Open a session and tap **Session actions** at the top.
 
 ## Private chats
 
-In MOSS Code on iPhone, tap the lock above the session list. On Android, start a session, tap the folder or **Chat** above the message box and choose **Private chat**.
+In MOSS Code on iPhone, tap the lock at the top of the page where you start a session. On Android, start a session, tap the folder or **Chat** above the message box and choose **Private chat**.
 
 Save any files you need before choosing **Close and delete**. MOSS also deletes the chat and its files if the phone stays disconnected for one minute or the engine restarts. Your [model provider](/docs/privacy/#your-model-provider) still receives what you send.
 
@@ -54,7 +58,7 @@ Save any files you need before choosing **Close and delete**. MOSS also deletes 
 
 Open **Settings** and search for a setting by name. Each app shows the settings the engine lists for it. If several environments are available, check **Environment** before making a change. Some rows only show a value. Others tell you to make the change on the environment itself. You can change the [approval level](/docs/approvals/) from the phone. Choosing **Fully automatic** asks for confirmation on the phone.
 
-- In MOSS, press and hold the face at the top of a conversation to [change the bot’s look](/docs/faces/).
+- In MOSS, tap the face at the top of a conversation to [change the bot’s look](/docs/faces/). Press and hold it for the bot's settings.
 - In MOSS Code on iPhone or Android, open **Settings** → **Shard** to [edit your shard](/docs/shard/).
 - Send up to ten files in a message, up to 50 MiB each.
 - In either app, open [files in replies](/docs/reply-files/) and answer [approval cards](/docs/where-cards-show/). Scroll to the end of a long card to answer it.
@@ -93,11 +97,15 @@ The environment can also be a Windows or a Linux one. What it needs:
 
 **From outside your home** the picture comes straight from the environment when it can. When it has to go through a relay it has less detail, and the screen says so. A minute through a relay is at most about 4.5 MB.
 
-**The buttons beside the screen.** **Clipboard** has **Copy**, which brings what is marked there onto the phone, and **Paste**, which sends what is on the phone: text and pictures, with the limits below. The phone's clipboard is read only when you paste. **Sound** lets you hear the environment on the phone; it is off each time you open a screen, stops when you unplug your headphones, and is heard even when the phone is on silent, because you turned it on. **More** has the other displays, **Direct touch**, and how the connection runs. A button is there only when that environment offers it: one with an older MOSS, or Linux with Wayland, has no **Clipboard**. The phone stays awake while you watch.
+**The buttons beside the screen.** **Clipboard** has **Copy**, which brings what is marked there onto the phone, and **Paste**, which sends what is on the phone: text and pictures, with the limits below. The phone's clipboard is read only when you paste. **Sound** lets you hear the environment on the phone; it is off each time you open a screen, stops when you unplug your headphones, and is heard even when the phone is on silent, because you turned it on. On a Mac with the current MOSS, **Sound** opens a list: **All sound**, **Only the app in front**, or one of the apps that play something right now. Your choice is for this screen, until you close it. If that app is closed there, you hear nothing until it is opened again or you choose something else. **More** has the other displays, **Direct touch**, and how the connection runs. A button is there only when that environment offers it: one with an older MOSS, or Linux with Wayland, has no **Clipboard**. The phone stays awake while you watch.
 
 **From another environment** you can watch and control a screen in the same way: **Environment** in the strip on the right of MOSS, and the **Screen** tab of the side panel in MOSS Code. Between two Macs, what you copy there can be pasted here and the other way round while you control it: text and pictures, up to 8 MB. Through a relay it is text alone, up to 256 KB. Files, and formatting in text, don't go this way.
 
 On a Windows or Linux environment, holding ⌘ on a hardware keyboard sends Ctrl, so ⌘C copies there. On Linux, an environment with no H.264 encoder shows still pictures instead of video. Nobody has to be signed in at a Mac or a Windows environment's screen for it to be listed, but on Linux someone has to be signed in to a desktop.
+
+## A newer version of the phone app
+
+On an iPhone or iPad, TestFlight or the App Store brings it. An Android app that you got from the website says so at the top of its **Settings** when the environment it is connected to runs a later version. Tap **Look for a newer version**: if there is one on the website, install it over the old one. Your pairings stay.
 
 ## If you lose a phone
 

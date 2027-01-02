@@ -18,18 +18,18 @@ fn step(text: Value) -> ItemKind {
 #[test]
 fn the_protocols_turn_step_fixture_is_its_words() {
     let i = engine::session_item(&fixture("turn_step")).expect("turn_step decodes");
-    assert_eq!(i.kind, ItemKind::TurnStep { text: Some("Listing OpenCode's models".into()) });
+    assert_eq!(i.kind, ItemKind::TurnStep { text: Some("Listing OpenCode's models".into()), told: None });
 }
 
 #[test]
 fn an_answered_turn_has_no_step() {
-    assert_eq!(step(Value::Null), ItemKind::TurnStep { text: None });
+    assert_eq!(step(Value::Null), ItemKind::TurnStep { text: None, told: None });
 }
 
 #[test]
 fn a_step_is_one_line_of_the_protocols_length() {
-    assert_eq!(step(json!("Reading\na  page")), ItemKind::TurnStep { text: Some("Reading a page".into()) });
-    let ItemKind::TurnStep { text: Some(long) } = step(json!("x".repeat(500))) else { panic!("a step") };
+    assert_eq!(step(json!("Reading\na  page")), ItemKind::TurnStep { text: Some("Reading a page".into()), told: None });
+    let ItemKind::TurnStep { text: Some(long), .. } = step(json!("x".repeat(500))) else { panic!("a step") };
     assert_eq!(long.chars().count(), 80);
 }
 

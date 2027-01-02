@@ -96,7 +96,7 @@ File `README.md`:
 
 A tool. Its MCP server, `tools`, is in `host/index.ts`, with one tool, `hello`; list each tool you add under `contributes.mcpServers.tools` in `moss.json`. It asks for no network and no files: add `network` or a capability to the manifest only when a tool needs one, and the OK card will say so.
 
-Check it with `moss plugin validate`, and try it on this computer with `moss plugin dev .`.
+Check it with `moss plugin validate`, and try it on this environment with `moss plugin dev .`.
 ```
 
 ### Example: A settings section (a component in a spot) (`ex-settings`)
@@ -147,7 +147,7 @@ File `README.md`:
 
 A UI part: a section of Settings, drawn by the component in `client/index.ts`. Its `ui` entry in `moss.json` says which spot it fills; the catalog lists the spots.
 
-Check it with `moss plugin validate`, and try it on this computer with `moss plugin dev .`.
+Check it with `moss plugin validate`, and try it on this environment with `moss plugin dev .`.
 ```
 
 ### Example: A theme (`ex-theme`)
@@ -202,7 +202,7 @@ File `README.md`:
 
 A theme. Its tokens are in `theme.json`: any of the catalog's tokens, each with a light value and, under `dark`, a dark one where it differs.
 
-Check it with `moss plugin validate`, and try it on this computer with `moss plugin dev .`.
+Check it with `moss plugin validate`, and try it on this environment with `moss plugin dev .`.
 ```
 
 ### Example: A bot (`ex-bot`)
@@ -239,7 +239,7 @@ File `README.md`:
 
 A bot. Its instructions are in `bot/instructions.md`; its manifest, `moss.json`, can also give it a model and a theme, and a default voice on MOSS Voice's point `moss.voice.defaults` (the user's own choice wins). What it adds to the UI is inside the bot (only its own tab, and only what Bots offers there) unless an entry says `"app": true`: that part is beside the bot, shows anywhere, and comes under a switch of its own. A tool, skill or command with `"scope": "own-bot"` is this bot's alone.
 
-Check it with `moss plugin validate`, and try it on this computer with `moss plugin dev .`.
+Check it with `moss plugin validate`, and try it on this environment with `moss plugin dev .`.
 ```
 
 ### Example: A model provider (a compatible endpoint, no code) (`ex-model`)
@@ -347,7 +347,7 @@ Each row of `catalog.json` is one model, and every field in the example is requi
 
 The last four are evidence: `{ "value": …, "source": "official-doc", "confidence": "declared" }` says the provider's own documentation states it. Optional fields (`contextWindow`, `maxOutputTokens`, `pricing`, `reasoning`) take the same shape.
 
-Check it with `moss plugin validate`, and try it on this computer with `moss plugin dev .`.
+Check it with `moss plugin validate`, and try it on this environment with `moss plugin dev .`.
 ```
 
 ### Example: A trigger for routine files (`ex-trigger`)
@@ -438,7 +438,7 @@ File `README.md`:
 
 A trigger. A routine file uses it as `- ex-trigger: { every: 30 }`; its handler is in `host/index.ts`.
 
-Check it with `moss plugin validate`, and try it on this computer with `moss plugin dev .`.
+Check it with `moss plugin validate`, and try it on this environment with `moss plugin dev .`.
 ```
 
 ### Example: A point other plugins fill (data) (`ex-point`)
@@ -522,7 +522,7 @@ File `README.md`:
 
 A point, `ex-point.items`: other plugins add entries to it under `contributes` in their own manifests (`"ex-point.items": [{ "id": "…", "title": "…" }]`), and this plugin's Settings section lists them.
 
-Check it with `moss plugin validate`, and try it on this computer with `moss plugin dev .`.
+Check it with `moss plugin validate`, and try it on this environment with `moss plugin dev .`.
 ```
 
 ### Example: A status-bar entry (a component in one of the shell's spots) (`ex-status`)
@@ -701,7 +701,7 @@ export function Hello({ props }: { props: { size?: string } }) {
 ### Example: A bot, and parts beside it (`ex-buddy`)
 
 A plugin with a bot gives MOSS a bot (its `bot` entry); a bot has no tab in MOSS Code's window, so what the plugin draws
-is beside the bot. A part for anywhere (a Settings section, the status bar, an island tab) is beside the bot: here the Settings section is the
+is beside the bot. A part for anywhere (a Settings section, the status bar, a sidebar button) is beside the bot: here the Settings section is the
 same plugin's entry marked `"app": true`, which follows the app's rules, gets a line of its own on the OK card and comes
 under one switch with every other part beside the bot. A child plugin in `plugins/<folder>/` is the other way, with a
 switch of its own; here the status-bar line is one. One OK covers the folder.

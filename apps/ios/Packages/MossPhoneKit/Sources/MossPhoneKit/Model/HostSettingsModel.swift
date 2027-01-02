@@ -9,6 +9,8 @@ public final class HostSettingsModel {
     public private(set) var checked = false
     /// The environment serves these pages to a phone. An older one keeps the settings list's own tabs.
     public private(set) var offered = false
+    /// The pages were asked for and never read since, by an environment that isn't too old for them: they are missing, and nothing else says so.
+    private(set) var unread = false
     public private(set) var plugins: [HostPlugin] = []
     public private(set) var devices: [HostDevice] = []
     public private(set) var rules: [ReadRule] = []
@@ -21,13 +23,31 @@ public final class HostSettingsModel {
     public private(set) var signIns: [String: [ServiceSignIn]] = [:]
     public private(set) var providers: [KeylessProvider]?
     public private(set) var bots: [String: String] = [:]
+    private(set) var archivedBots: [ArchivedBot] = []
+    /// What this environment's MOSS lets a phone do beyond the lists above (`session.phoneFeatures`).
+    private(set) var features: Set<String> = []
+    /// Who is signed in, by the environment's name; "" for the one this phone is with.
+    private(set) var accounts: [String: HostAccount] = [:]
+    /// The environments a sign-in waits for in their browsers.
+    private(set) var signingIn: Set<String> = []
+    private(set) var onePicks: [OnePick]?
     public private(set) var busy: Set<String> = []
     public private(set) var notes: [String: String] = [:]
+    private(set) var readNotes: [String: String] = [:]
+    private var providerRead = 0
+
+    private func reason(_ error: Error) -> String {
+        if let said = error as? SettingsRefused, !said.words.isEmpty { return engineWords(said.words) }
+        return phoneText("Couldn’t load this list. Check the linked environment.")
+    }
     /// The engine's card for the last change, until it is answered or put away.
     public var raisedCard: String?
+    /// The rows whose line says to look for the card.
+    @ObservationIgnored private var cardRows: Set<String> = []
 
     public static let cardNote = "Look for the card to confirm."
-    public static func notChanged(_ what: String) -> String { "\(what) wasn't changed. Try again." }
+    /// (A time-out, or a link lost after sending: it may have been kept.)
+    public static func notChanged(_ what: String) -> String { phoneText("{0} may not have been changed. Look before you try again.", phoneText(what)) }
 
     @ObservationIgnored private let client: EngineClient
     @ObservationIgnored let app: PhoneApp
@@ -44,10 +64,12 @@ public final class HostSettingsModel {
 
     func reset() {
         turn += 1
-        checked = false; offered = false
-        plugins = []; devices = []; rules = []; bots = [:]
+        readNotes = [:]
+        checked = false; offered = false; unread = false
+        features = []; accounts = [:]; signingIn = []; onePicks = nil
+        plugins = []; devices = []; rules = []; bots = [:]; archivedBots = []
         muted = nil; tools = nil; waitingTools = []; secrets = nil; providers = nil; signIns = [:]
-        busy = []; notes = [:]; raisedCard = nil
+        busy = []; notes = [:]; cardRows = []; raisedCard = nil
     }
 
     // MARK: Reading
@@ -57,7 +79,7 @@ public final class HostSettingsModel {
         let mine = turn
         if let there {
             // Of another environment only its plugins are looked at from here.
-            if let read = try? await client.host(.plugins(there: there)), mine == turn { plugins = read }
+            await read(.plugins(there: there), row: "pages") { plugins = $0 }
             if mine == turn { checked = true }
             return
         }
@@ -68,57 +90,121 @@ public final class HostSettingsModel {
             let read = try await (list, paired, kept)
             guard mine == turn else { return }
             (plugins, devices, rules) = read
-            offered = true
+            readNotes["pages"] = nil
+            offered = true; unread = false
         } catch is HostSettingsNotOffered {
             guard mine == turn else { return }
-            offered = false
+            offered = false; unread = false
+            readNotes["pages"] = phoneText(HostSettingsNotOffered.line)
         } catch {
+            guard mine == turn, !Task.isCancelled else { return }
+            readNotes["pages"] = reason(error)
+            unread = !offered
             // Offline or reconnecting: the last read stays.
         }
         guard mine == turn else { return }
         checked = true
         guard offered else { return }
+        if app == .moss { await read(.archivedBots) { archivedBots = $0 } }
+        features = Set((try? await client.phoneControls())?.features ?? [])
+        guard mine == turn else { return }
+        if offers("account") { for environment in Set(accounts.keys).union([""]) { await loadAccount(environment) } }
+        if onePicks != nil { await loadOnePicks() }
         if muted != nil { await loadMuted() }
         if tools != nil { await loadTools() }
         if secrets != nil { await loadSecrets() }
         if providers != nil { await loadProviders() }
     }
 
-    private func read<A>(_ request: HostRequest<A>, _ keep: (A) -> Void) async {
+    /// Asked for in this order; an answer that comes after a later one's would put back what was changed in between.
+    @ObservationIgnored private var asked = 0
+    @ObservationIgnored private var kept: [String: Int] = [:]
+    private func read<A>(_ request: HostRequest<A>, row: String? = nil, _ keep: (A) -> Void) async {
         let mine = turn
-        guard let answer = try? await client.host(request), mine == turn else { return }
-        keep(answer)
+        asked += 1
+        let order = asked
+        do {
+            let answer = try await client.host(request)
+            guard mine == turn, !Task.isCancelled else { return }
+            if let row {
+                guard order > kept[row] ?? 0 else { return }
+                kept[row] = order
+                readNotes[row] = nil
+            }
+            keep(answer)
+        } catch {
+            guard mine == turn, !Task.isCancelled, let row, order > kept[row] ?? 0 else { return }
+            readNotes[row] = reason(error)
+        }
     }
-    public func loadMuted() async { await read(.muted) { muted = $0 } }
+    func offers(_ feature: String) -> Bool { features.contains(feature) }
+
+    func loadAccount(_ environment: String) async {
+        await read(.account(on: environment.isEmpty ? nil : environment), row: "account:" + environment) {
+            accounts[environment] = $0
+            if $0.signedIn { signingIn.remove(environment) }
+        }
+    }
+    /// The page to sign in opens in that environment's browser, and its MOSS hears when it is done.
+    func signIn(_ service: HostAccount.Service, _ environment: String) async {
+        let done = await change("account:" + environment, "Account") { try await client.host(.signIn(service, on: environment.isEmpty ? nil : environment)); return .applied }
+        if done { signingIn.insert(environment) }
+        else if notes["account:" + environment] == Self.notChanged("Account") { notes["account:" + environment] = phoneText("MOSS couldn’t sign you in. Try signing in again.") }
+    }
+    func signOut(_ environment: String) async {
+        let done = await change("account:" + environment, "Account") { try await client.host(.signOut(on: environment.isEmpty ? nil : environment)); return .applied }
+        if !done, notes["account:" + environment] == Self.notChanged("Account") { notes["account:" + environment] = phoneText("MOSS couldn’t confirm sign-out. Check your account in Settings.") }
+        await loadAccount(environment)
+    }
+
+    func loadOnePicks() async { await read(.onePicks) { onePicks = $0 } }
+    func choose(_ filler: OnePick.Filler, for pick: OnePick) async {
+        guard filler.id != pick.active else { return }
+        await change("pick:" + pick.id, pick.title) { try await client.host(.setOnePick(pick.id, filler)); return .applied }
+        await loadOnePicks()
+    }
+
+    public func loadMuted() async { await read(.muted, row: "muted") { muted = $0 } }
     public func loadTools() async {
-        await read(.tools) { tools = $0.filter { !$0.waits }; waitingTools = $0.filter(\.waits) }
+        await read(.tools, row: "tools") { tools = $0.filter { !$0.waits }; waitingTools = $0.filter(\.waits) }
         // A kept rule names its bot by its id; MOSS shows the bot's name.
         if app == .moss, let list = try? await client.bots() { bots = Dictionary(list.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
     }
-    public func loadSignIns(_ plugin: String) async { await read(.serviceSignIns(plugin, there: there)) { signIns[plugin] = $0 } }
-    public func loadSecrets() async { if app == .moss { await read(.secrets) { secrets = $0 } } }
+    public func loadSignIns(_ plugin: String) async { await read(.serviceSignIns(plugin, there: there), row: "signIn:" + plugin) { signIns[plugin] = $0 } }
+    public func loadSecrets() async { if app == .moss { await read(.secrets, row: "secrets") { secrets = $0 } } }
 
     /// Every provider that takes a key and has none: each plugin that is on says its own sign-ins, a few at a time.
     public func loadProviders() async {
         let mine = turn
         let client = self.client
+        providerRead += 1
+        let read = providerRead
         let on = plugins.filter(\.enabled)
+        var problem: String?
         var found: [KeylessProvider] = []
         for start in stride(from: 0, to: on.count, by: 8) {
             let some = Array(on[start..<min(start + 8, on.count)])
-            await withTaskGroup(of: [KeylessProvider].self) { group in
+            await withTaskGroup(of: Result<[KeylessProvider], Error>.self) { group in
                 for p in some {
                     group.addTask {
-                        guard let signIns = try? await client.host(HostRequest.signIns(p.id)) else { return [] }
-                        return signIns.filter { !$0.stored }.map { s in
-                            KeylessProvider(plugin: p.id, index: s.index, name: signIns.count > 1 && s.secret != nil ? "\(p.name) · \(s.secret!)" : p.name, onComputer: s.onComputer, saved: s.saved)
-                        }
+                        do {
+                            let signIns = try await client.host(HostRequest.signIns(p.id))
+                            return .success(signIns.filter { !$0.stored }.map { s in
+                                KeylessProvider(plugin: p.id, index: s.index, name: signIns.count > 1 && s.secret != nil ? "\(p.name) · \(s.secret!)" : p.name, onComputer: s.onComputer, saved: s.saved)
+                            })
+                        } catch { return .failure(error) }
                     }
                 }
-                for await rows in group { found += rows }
+                for await result in group {
+                    switch result {
+                    case .success(let rows): found += rows
+                    case .failure(let error): if problem == nil { problem = reason(error) }
+                    }
+                }
             }
-            guard mine == turn, !Task.isCancelled else { return }
+            guard mine == turn, read == providerRead, !Task.isCancelled else { return }
         }
+        readNotes["providers"] = problem
         providers = found.sorted { ($0.name.lowercased(), $0.id) < ($1.name.lowercased(), $1.id) }
     }
 
@@ -138,16 +224,17 @@ public final class HostSettingsModel {
         let mine = turn
         busy.insert(row)
         notes[row] = nil
+        cardRows.remove(row)
         do {
             let outcome = try await work()
             guard mine == turn else { return false }
             busy.remove(row)
-            if case .card(let id) = outcome { notes[row] = Self.cardNote; raisedCard = id }
+            if case .card(let id) = outcome { notes[row] = phoneText(Self.cardNote); cardRows.insert(row); raisedCard = id }
             return true
         } catch {
             guard mine == turn else { return false }
             busy.remove(row)
-            notes[row] = (error as? SettingsRefused)?.words ?? Self.notChanged(what)
+            notes[row] = (error as? SettingsRefused).map { engineWords($0.words) } ?? (error is HostSettingsNotOffered ? phoneText(HostSettingsNotOffered.line) : Self.notChanged(what))
             return false
         }
     }
@@ -169,6 +256,18 @@ public final class HostSettingsModel {
         }
     }
     /// The engine asks on its own card; nothing goes before the person's answer there.
+    func archive(_ bot: Bot) async -> Bool {
+        let row = "archive:" + bot.id
+        let sent = await change(row, bot.name) { try await client.host(.archiveBot(bot.id)) }
+        return sent && notes[row] == nil
+    }
+    func restore(_ bot: ArchivedBot) async {
+        let row = "restore:" + bot.id
+        if await change(row, bot.name, { try await client.host(.restoreBot(bot.id)) }), notes[row] == nil {
+            archivedBots.removeAll { $0.id == bot.id }
+        }
+    }
+
     public func remove(_ plugin: HostPlugin) async {
         if await change("remove:" + plugin.id, plugin.name, { try await client.host(.removePlugin(plugin.id)) }), notes["remove:" + plugin.id] == nil { await refresh() }
     }
@@ -222,9 +321,7 @@ public final class HostSettingsModel {
     public func addPrivate(_ place: String) async -> Bool {
         let typed = place.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty else { return false }
-        let done = await change("reads.add", "Private files") { rules = try await client.host(.denyRead(typed)); return .applied }
-        if !done { notes["reads.add"] = "Type a folder or file, like ~/Private." }
-        return done
+        return await change("reads.add", "Private files") { rules = try await client.host(.denyRead(typed)); return .applied }
     }
     public func removePrivate(_ rule: ReadRule) async {
         await change("reads:" + rule.rule, "Private files") { rules = try await client.host(.allowRead(rule.rule)); return .applied }
@@ -233,7 +330,7 @@ public final class HostSettingsModel {
     /// Sends a typed secret once. Neither this model nor its line ever holds it.
     public func saveSecret(name: String, purpose: String, value: String) async -> Bool {
         let done = await change("secret", "Saved secrets") { try await client.saveSecret(name: name, purpose: purpose, value: value); return .applied }
-        if done { await loadSecrets() } else { notes["secret"] = "The secret wasn't saved. Try again." }
+        if done { await loadSecrets() } else { unsure("secret", "Saved secrets", phoneText("The secret may not have been saved. Look before you try again.")) }
         return done
     }
     public func removeSecret(_ name: String) async -> Bool {
@@ -243,7 +340,8 @@ public final class HostSettingsModel {
     public func saveKey(_ provider: KeylessProvider, key: String) async -> Bool {
         var taken = false
         let done = await change("key", provider.name) { taken = try await client.saveProviderKey(plugin: provider.plugin, index: provider.index, key: key); return .applied }
-        guard done, taken else { notes["key"] = "The key wasn't taken."; return false }
+        guard done else { unsure("key", provider.name, phoneText("The key may not have been saved. Look before you try again.")); return false }
+        guard taken else { notes["key"] = phoneText("The key wasn't taken."); return false }
         providers?.removeAll { $0.id == provider.id }
         return true
     }
@@ -251,13 +349,18 @@ public final class HostSettingsModel {
     public func useSavedKey(_ provider: KeylessProvider) async -> Bool {
         guard let saved = provider.saved else { return false }
         let done = await change("key", provider.name) { _ = try await client.providerBrowser(plugin: provider.plugin, index: saved); return .applied }
-        guard done else { notes["key"] = "The key wasn't taken."; return false }
+        guard done else { unsure("key", provider.name, phoneText("The key may not have been saved. Look before you try again.")); return false }
         providers?.removeAll { $0.id == provider.id }
         return true
     }
+    /// A save that went unanswered is named for what was typed. A reason the environment gave, and a line that stands already, stay.
+    private func unsure(_ row: String, _ what: String, _ line: String) {
+        if notes[row] == Self.notChanged(what) { notes[row] = line }
+    }
     func cardSettled() {
         raisedCard = nil
-        notes = notes.filter { $0.value != Self.cardNote }
+        for row in cardRows { notes[row] = nil }
+        cardRows = []
     }
     public func clearNote(_ row: String) { notes[row] = nil }
 
