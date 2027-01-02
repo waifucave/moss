@@ -195,6 +195,7 @@ export function fdLink(fd: number, maxLine?: number): { lines: AsyncIterable<str
     gone = true;
     try { void Promise.resolve(sink.end()).catch(() => {}); } catch { /* the other end is gone */ }
   };
+  const heard = (step: unknown): void => { if (step instanceof Promise) step.catch(over); };
   async function* lines(): AsyncGenerator<string> {
     try {
       yield* linesOf(Bun.file(fd).stream() as unknown as AsyncIterable<Uint8Array>, maxLine);
@@ -207,7 +208,8 @@ export function fdLink(fd: number, maxLine?: number): { lines: AsyncIterable<str
       try {
         // A promise while it waits for room: what comes meanwhile goes behind it. One that fails means the other end is gone: the
         // reader's close ends the link.
-        for (const step of [sink.write(line), sink.flush()]) if (step instanceof Promise) step.catch(over);
+        heard(sink.write(line));
+        heard(sink.flush());
       } catch { over(); }
     },
   };
