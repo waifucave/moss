@@ -5,14 +5,8 @@ import SwiftUI
 struct MovesWhileSeen<Content: View>: View {
     @ViewBuilder let content: (_ seen: Bool) -> Content
     @State private var seen = true
-    #if DEBUG
-    /// To compare with (`-movesUnseen`): as if it were always seen.
-    private static var always: Bool { ProcessInfo.processInfo.arguments.contains("-movesUnseen") }
-    #else
-    private static var always: Bool { false }
-    #endif
     var body: some View {
-        content(seen || Self.always).onScrollVisibilityChange(threshold: 0.01) { seen = $0 }
+        content(seen).onScrollVisibilityChange(threshold: 0.01) { seen = $0 }
     }
 }
 

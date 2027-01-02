@@ -21,11 +21,10 @@ final class FrameCount: NSObject {
     var whole = false
     /// The longest frame by what was done in it.
     private(set) var longest: [String: Double] = [:]
-    private(set) var all: [String] = []
     func start() {
         link?.invalidate()
         (before, took, dropped, rows, mostRows, draws, mostDraws) = (nil, [], 0, 0, 0, 0, 0)
-        (whole, longest, all) = (false, [:], [])
+        (whole, longest) = (false, [:])
         let l = CADisplayLink(target: self, selector: #selector(frame))
         l.add(to: .main, forMode: .common)
         link = l
@@ -40,7 +39,6 @@ final class FrameCount: NSObject {
         guard let before, l.duration > 0 else { return }
         took.append(l.timestamp - before)
         longest[work, default: 0] = max(longest[work, default: 0], l.timestamp - before)
-        all.append("\(work.prefix(1))\(Int((l.timestamp - before) * 1000))")
         dropped += max(0, Int(((l.timestamp - before) / l.duration).rounded()) - 1)
     }
     var said: String { "\(dropped) of \(took.count + dropped) frames dropped, the longest \(Int((took.max() ?? 0) * 1000)) ms" }
@@ -58,10 +56,8 @@ final class PageTimes {
     private var blocks = (down: 0, again: 0)
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     func asks() { asked = now; came = nil; frames.start() }
-    func arrives(_ sight: BlockSight) { came = now; marks = []; drawn = 0; blocks = sight.changes }
-    func draws() { drawn += 1; frames.whole = true; mark("body") }
-    private var marks: [String] = []
-    func mark(_ what: String) { if let came { marks.append("\(what) \(Int((now - came) * 1000))") } }
+    func arrives(_ sight: BlockSight) { came = now; drawn = 0; blocks = sight.changes }
+    func draws() { drawn += 1; frames.whole = true }
     func comes(rows: Int) { frames.rows += rows }
     func drawsRow() { frames.draws += 1 }
     func stands(of messages: Int, _ sight: BlockSight) {
@@ -71,7 +67,7 @@ final class PageTimes {
             try? await Task.sleep(for: .seconds(1))
             guard asked == self.asked else { return }
             frames.stop()
-            let said = "earlier messages: read in \(Int((came - asked) * 1000)) ms, on the screen \(Int((stands - came) * 1000)) ms later, \(messages) there now; drawn anew \(drawn) times, blocks taken down \(sight.changes.down - blocks.down), drawn again \(sight.changes.again - blocks.again), most rows that came in for one picture \(frames.mostRows), drawn in one \(frames.mostDraws); \(frames.said): " + frames.longest.sorted { $0.key < $1.key }.map { "with \($0.key) \(Int($0.value * 1000))" }.joined(separator: ", ") + " (\(marks.prefix(12).joined(separator: ", ")))" + " [" + frames.all.joined(separator: " ") + "]"
+            let said = "earlier messages: read in \(Int((came - asked) * 1000)) ms, on the screen \(Int((stands - came) * 1000)) ms later, \(messages) there now; drawn anew \(drawn) times, blocks taken down \(sight.changes.down - blocks.down), drawn again \(sight.changes.again - blocks.again), most rows that came in for one picture \(frames.mostRows), drawn in one \(frames.mostDraws); \(frames.said): " + frames.longest.sorted { $0.key < $1.key }.map { "with \($0.key) \(Int($0.value * 1000))" }.joined(separator: ", ")
             chatLog.notice("\(said, privacy: .public)")
             guard let file = UserDefaults.standard.string(forKey: "pageTimesFile") else { return }
             lines.append(said)

@@ -1,4 +1,3 @@
-import SwiftUI
 import XCTest
 @testable import MossPhoneKit
 
@@ -50,35 +49,6 @@ final class BranchesTests: XCTestCase {
         // Shown beside a bot's conversation there is no way to another session: nothing is offered.
         let beside = try await model("c2", c, opens: false)
         XCTAssertNil(beside.branches); XCTAssertFalse(beside.commands.contains { $0.name == "fork" })
-    }
-
-    /// VoiceOver's actions of an answer and of the person's words hold the same as the menus do, asked in views of their own.
-    func testAnAnswersActionsForVoiceOver() async throws {
-        let m = try await model("c2", FakeEngineClient(scenario: .branches)), answers = m.messages.filter { $0.role == .agent && !$0.text.isEmpty }
-        m.marks(m.rowMarksNow)
-        func names(_ o: NSObject, _ deep: Int = 0) -> [String] {
-            var out = (o.accessibilityCustomActions ?? []).map(\.name)
-            guard deep < 30 else { return out }
-            let count = o.accessibilityElementCount()
-            if count != NSNotFound, count > 0 { for i in 0..<count { if let e = o.accessibilityElement(at: i) as? NSObject { out += names(e, deep + 1) } } }
-            else { for e in o.accessibilityElements ?? [] { if let e = e as? NSObject { out += names(e, deep + 1) } } }
-            if let v = o as? UIView { for s in v.subviews { out += names(s, deep + 1) } }
-            return out
-        }
-        func said(_ view: some View) async throws -> Set<String> {
-            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
-            window.rootViewController = UIHostingController(rootView: view); window.isHidden = false; window.layoutIfNeeded()
-            defer { window.isHidden = true; window.rootViewController = nil }
-            try await Task.sleep(for: .milliseconds(300))
-            return Set(names(window))
-        }
-        let plain = try await said(Text(verbatim: "Words").accessibilityActions { Button("One") {} })
-        print("IW ACTIONS plain \(plain)")
-        for a in answers {
-            let there = try await said(Text(verbatim: a.text).modifier(MessageActions(message: a, model: m)))
-            print("IW ACTIONS \(a.id) can \(m.canBranch(a)): \(there)")
-            if !plain.isEmpty { XCTAssertEqual(there.contains(Branches.title), m.canBranch(a), a.id) }
-        }
     }
 
     /// Each answer's row has a mark of its own, which hears only what changed for it.

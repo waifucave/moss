@@ -76,41 +76,23 @@ import UIKit
                 await model.loadEarlier()
                 try await Task.sleep(for: .seconds(2))
             }
-            print("IW RESTING a page before \(there): \(drawn)")
             #expect(model.messages.count == there + 60)
             // (The first row of what was there begins anew: it isn't the first any more.)
             for what in ["row", "actions"] { #expect((60...70).contains(drawn[what, default: 0]), "\(what) with \(there) there: \(drawn)") }
         }
+    }
+    /// What every row is handed to call is the very same each time it is asked for: another one has all that the rows are made of looked through again.
+    @Test func theRowsAreHandedTheSameDoors() {
+        let model = ConversationModel(source: .bot(SampleData.bots[0]), client: FakeEngineClient(scenario: .quiet))
+        func bits<F>(_ f: F) -> [UInt8] { withUnsafeBytes(of: f) { Array($0) } }
+        #expect(bits(model.doors.gif) == bits(model.doors.gif))
+        #expect(bits(model.doors.page) == bits(model.doors.page))
     }
     /// The slow clock: every step of it once, from the one that is on, and one picture while it rests.
     @Test func theSlowClockStepsEvenly() {
         let start = Date(timeIntervalSinceReferenceDate: 1000.1)
         #expect(FewPictures(every: 0.25).entries(from: start, mode: .normal).prefix(4).map(\.timeIntervalSinceReferenceDate) == [1000, 1000.25, 1000.5, 1000.75])
         #expect(Array(FewPictures(every: 0.25, paused: true).entries(from: start, mode: .normal)) == [start])
-    }
-
-    /// Temporary: how often each clock wakes the app.
-    @Test func whatAClockCosts() async throws {
-        func said(_ d: Date) -> some View { Text(verbatim: "\(Int(d.timeIntervalSinceReferenceDate * 4) % 10)") }
-        let clocks: [(String, AnyView)] = [
-            ("none", AnyView(Text(verbatim: "1"))), ("animation", AnyView(TimelineView(.animation(minimumInterval: 0.25)) { said($0.date) })),
-            ("few", AnyView(TimelineView(FewPictures(every: 0.25)) { said($0.date) })), ("periodic", AnyView(TimelineView(.periodic(from: .now, by: 0.25)) { said($0.date) })),
-            ("few, still", AnyView(TimelineView(FewPictures(every: 0.25, paused: true)) { said($0.date) })),
-            ("few, canvas", AnyView(TimelineView(FewPictures(every: 0.25)) { t in Canvas { c, s in c.fill(Path(CGRect(x: 0, y: 0, width: t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 20, height: 9)), with: .color(.red)) }.frame(width: 30, height: 30) })),
-            ("shard", AnyView(SessionShard(working: false, size: 26))), ("shard at work", AnyView(SessionShard(working: true, size: 26))),
-        ]
-        for (name, clock) in clocks {
-            let host = UIHostingController(rootView: clock), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
-            window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
-            try await Task.sleep(for: .seconds(2))
-            nonisolated(unsafe) var turns = 0
-            let seen = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, 0) { _, _ in turns += 1 }
-            CFRunLoopAddObserver(CFRunLoopGetMain(), seen, .commonModes)
-            try await Task.sleep(for: .seconds(2))
-            CFRunLoopRemoveObserver(CFRunLoopGetMain(), seen, .commonModes)
-            print("IW CLOCK \(name): \(turns / 2) turns a second")
-            window.isHidden = true; window.rootViewController = nil
-        }
     }
 
     private func conversation(_ scenario: FakeEngineClient.Scenario, _ id: String, code: Bool, draft: String = "") async throws -> (ConversationModel, CardsModel) {

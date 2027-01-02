@@ -239,12 +239,7 @@ public struct ConversationScreen: View {
     }
     /// The page before what is shown is read; `here` once it is.
     private func reads(here: () -> Void = {}) async {
-        await model.loadEarlier(arriving: { here(); goesInAbove() }) {
-            PageTimes.shared.mark("held")
-            if oneByOne { sight.comes(rows.of(model.messages, whole: topBot == nil)) }
-            PageTimes.shared.mark("cut")
-        }
-        PageTimes.shared.mark("loaded")
+        await model.loadEarlier(arriving: { here(); goesInAbove() }) { if oneByOne { sight.comes(rows.of(model.messages, whole: topBot == nil)) } }
         await stands()
     }
     /// What was read comes in, a block of rows at a time, and up to four of them where the phone was done with the last ones at once.
@@ -288,7 +283,6 @@ public struct ConversationScreen: View {
         let portrait = topBot.map { Portrait(look: BotFaceView.look(name: $0.name, face: $0.face), dark: scheme == .dark) }
         #if DEBUG
         let _ = PageTimes.shared.draws()
-        let _ = CalmWatch.drew("conversation")
         #endif
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
@@ -737,7 +731,7 @@ public struct ConversationScreen: View {
         .onChange(of: freshLook, initial: true) { _, now in
             model.fresh?.look(model.messages, hasEarlier: now.earlier, running: now.running, here: now.here, atEnd: now.atEnd)
         }
-        .onChange(of: model.rowMarksNow, initial: true) { _, now in PageTimes.shared.mark("marks"); model.marks(now); PageTimes.shared.mark("marked") }
+        .onChange(of: model.rowMarksNow, initial: true) { _, now in model.marks(now) }
         // The list was read again after a gap: what another device saw meanwhile.
         .onChange(of: sessionControls?.row.seen) { _, upTo in model.fresh?.saw(upTo) }
         .onDisappear { model.fresh?.leaves() }
