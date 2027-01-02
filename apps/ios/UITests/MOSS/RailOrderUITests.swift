@@ -77,6 +77,7 @@ final class RailOrderUITests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(began), 45, "it never rested while the menu was open")
         Thread.sleep(forTimeInterval: 8)
         let said = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").suffix(3)
+        print("IW REST menu of a held bot: " + said.map { String($0.prefix(110)) }.joined(separator: " | "))
         XCTAssertTrue(pin.exists, "the menu is open")
         XCTAssertEqual(said.count, 3)
         for second in said { XCTAssertTrue(second.contains(" open=0"), String(second.prefix(300))) }
