@@ -6,6 +6,8 @@ import SwiftUI
 @MainActor
 final class RowBlocks {
     static let size = 8
+    /// The same for an earlier page, whose blocks come in one after the other (`BlockSight.comes`): each is a picture's work while the person may be reading on.
+    static let early = 4
     struct Block: Identifiable, Equatable {
         /// Its first row.
         let id: String
@@ -47,7 +49,7 @@ final class RowBlocks {
         if messages.isEmpty { cuts = [] } else if whole, cuts.isEmpty { cuts = [0] } else {
             // Before the first known block (earlier messages were loaded), and after the last one.
             let first = cuts.first ?? messages.count
-            cuts.insert(contentsOf: Array(stride(from: 0, to: first, by: Self.size)), at: 0)
+            cuts.insert(contentsOf: Array(stride(from: 0, to: first, by: cuts.isEmpty ? Self.size : Self.early)), at: 0)
             while !whole, let last = cuts.last, messages.count - last > Self.size { cuts.append(last + Self.size) }
         }
         starts = Set(cuts.map { messages[$0].rowID })
@@ -171,7 +173,11 @@ final class BlockSight {
     #endif
 
     /// A block of an earlier page on its way in: until it is its turn nothing of it is drawn, and it takes no room.
-    @MainActor @Observable final class Turn { fileprivate(set) var came = false }
+    @MainActor @Observable final class Turn {
+        fileprivate(set) var came = false
+        @ObservationIgnored fileprivate let rows: Int
+        init(rows: Int) { self.rows = rows }
+    }
     @ObservationIgnored private var turns: [String: Turn] = [:]
     /// The blocks that wait for their turn, the nearest to what is read last.
     @ObservationIgnored private var ahead: [String] = []
@@ -181,12 +187,18 @@ final class BlockSight {
     func comes(_ blocks: [RowBlocks.Block]) {
         let there = Set(order)
         guard !there.isEmpty else { return }
-        let new = blocks.prefix { !there.contains($0.id) && turns[$0.id] == nil }.map(\.id)
-        for id in new { turns[id] = Turn() }
-        ahead.insert(contentsOf: new, at: 0)
+        let new = blocks.prefix { !there.contains($0.id) && turns[$0.id] == nil }
+        for b in new { turns[b.id] = Turn(rows: b.rows.count) }
+        ahead.insert(contentsOf: new.map(\.id), at: 0)
     }
     /// The next block comes in.
-    func brings() { if let next = ahead.popLast() { turns[next]?.came = true } }
+    func brings() {
+        guard let next = ahead.popLast(), let turn = turns[next] else { return }
+        turn.came = true
+        #if DEBUG
+        PageTimes.shared.comes(rows: turn.rows)
+        #endif
+    }
     func waits(_ id: String) -> Bool { turns[id].map { !$0.came } ?? false }
 
     /// The blocks there are now, in order.
@@ -333,7 +345,7 @@ struct ConversationRows: View, Equatable {
     }
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.room != nil && a.room === b.room && a.model === b.model && a.speaker == b.speaker && a.seenID == b.seenID && a.lastAnswer == b.lastAnswer
+        a.room === b.room && a.model === b.model && a.speaker == b.speaker && a.seenID == b.seenID && a.lastAnswer == b.lastAnswer
             && a.open?.callId == b.open?.callId && a.now == b.now && a.day == b.day && a.places.count == b.places.count
             && a.places.allSatisfy { id, p in b.places[id].map { $0.end == p.end && $0.top == p.top } ?? false }
             && a.block.id == b.block.id && a.block.version == b.block.version

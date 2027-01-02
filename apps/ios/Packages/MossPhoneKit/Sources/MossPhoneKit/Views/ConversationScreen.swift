@@ -1157,9 +1157,9 @@ struct MessageRow: View, Equatable {
         p.below = below
         return p
     }
-    /// A row of a bot's conversation is drawn anew only when something of it changed, however long the conversation is.
+    /// A row is drawn anew only when something of it changed, however long the conversation is.
     nonisolated static func == (a: MessageRow, b: MessageRow) -> Bool {
-        a.room != nil && a.room === b.room && a.place == b.place && a.message == b.message && a.botName == b.botName && a.mark == b.mark && a.answered == b.answered && a.replied == b.replied
+        a.room === b.room && a.place == b.place && a.message == b.message && a.botName == b.botName && a.mark == b.mark && a.answered == b.answered && a.replied == b.replied
     }
 
     /// How many bubbles and components a message stands as.
@@ -1246,7 +1246,6 @@ struct MessageRow: View, Equatable {
     var body: some View {
         #if DEBUG
         let _ = CalmWatch.drew("row")
-        let _ = PageTimes.shared.drawsRow()
         #endif
         if let room, !(message.role == .bot && visual != nil && pieces != nil) {
             // One bubble, or a row that is none: it moves as a whole.

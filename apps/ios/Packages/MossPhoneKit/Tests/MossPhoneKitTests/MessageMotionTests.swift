@@ -76,7 +76,7 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertEqual(Array(more.prefix(2)), Array(first.prefix(2)), "what stood stays")
         XCTAssertEqual(more[2].id, first[2].id)
         let earlier = blocks.of(said(70..<100) + all, whole: false)
-        let before = stride(from: 70, to: 100, by: size).map { "m\($0)" }
+        let before = stride(from: 70, to: 100, by: RowBlocks.early).map { "m\($0)" }
         XCTAssertEqual(earlier.map(\.id), before + first.map(\.id))
         XCTAssertEqual(earlier.flatMap(\.rows), said(70..<100) + all)
         XCTAssertEqual(earlier[before.count + 1], first[1])
@@ -170,7 +170,7 @@ final class MessageMotionTests: XCTestCase {
             XCTAssertFalse(sight.someWait, "a conversation that opens is there at once")
             sight.holds(old)
             let all = rows.of(said(0..<120), whole: whole), new = all.prefix { $0.id != old[0].id }
-            XCTAssertEqual(new.map(\.rows.count), Array(repeating: RowBlocks.size, count: 60 / RowBlocks.size) + [60 % RowBlocks.size], "whole: \(whole)")
+            XCTAssertEqual(new.map(\.rows.count), Array(repeating: RowBlocks.early, count: 60 / RowBlocks.early), "whole: \(whole)")
             XCTAssertEqual(all.map(\.id).suffix(old.count), old.map(\.id)[...], "what was there stays")
             sight.comes(all)
             sight.comes(all)
