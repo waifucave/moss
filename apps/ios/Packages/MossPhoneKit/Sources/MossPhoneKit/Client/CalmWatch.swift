@@ -15,7 +15,7 @@ final class CalmWatch: NSObject, @unchecked Sendable {
         var turns = 0
         var layouts: [String: Int] = [:], changes: [String: Int] = [:], asks: [String: Int] = [:], adds: [String: Int] = [:], drew: [String: Int] = [:]
     }
-    struct Open { var count: Int; let what: String; let since: Double }
+    struct Open { var count: Int; let what: String; let since: Double; var from: [NSNumber] = []; var told = false }
     private let tally = OSAllocatedUnfairLock(initialState: Tally())
     fileprivate let open = OSAllocatedUnfairLock(initialState: [ObjectIdentifier: Open]())
     private let notes = OSAllocatedUnfairLock(initialState: [String]())
@@ -62,6 +62,12 @@ final class CalmWatch: NSObject, @unchecked Sendable {
         let now = Self.now, cpu = Self.processor()
         let t = tally.withLock { t in defer { t = Tally() }; return t }
         let waiting = open.withLock { Array($0.values) }
+        // Temporary: one that has gone on for ten seconds says where it came from.
+        let long = open.withLock { o in o.filter { !$0.value.told && now - $0.value.since > 10 }.map { id, one in o[id]?.told = true; return one } }
+        if !long.isEmpty {
+            for one in long.prefix(3) { Self.note("long: \(one.what) x\(one.count) from " + Self.names(one.from)) }
+            DispatchQueue.main.async { Self.note("long: " + Self.shared.carriers()); Self.samples("long-\(Int(now))") }
+        }
         func all(_ d: [String: Int]) -> String { "\(d.values.reduce(0, +))" }
         func most(_ d: [String: Int], _ n: Int) -> String { d.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(n).map { "\($0.key)x\($0.value)" }.joined(separator: ",") }
         var line = String(format: "t=%.0f cpu=%.1f ", now - began, (cpu - used) * 100) + "turns=\(t.turns) layouts=\(all(t.layouts)) changes=\(all(t.changes)) asks=\(all(t.asks)) adds=\(all(t.adds)) open=\(waiting.reduce(0) { $0 + $1.count })"
@@ -77,6 +83,17 @@ final class CalmWatch: NSObject, @unchecked Sendable {
         lines?.write(Data((line + "\n").utf8))
     }
 
+    private static func names(_ all: [NSNumber]) -> String {
+        var out: [String] = []
+        for a in all {
+            var i = Dl_info()
+            guard let p = UnsafeRawPointer(bitPattern: a.uintValue), dladdr(p, &i) != 0 else { continue }
+            let lib = i.dli_fname.map { String(cString: $0).split(separator: "/").last.map(String.init) ?? "" } ?? "", fn = i.dli_sname.map { String(cString: $0) } ?? ""
+            let said = fn.isEmpty || fn.contains("redacted") ? lib : String(fn.prefix(70))
+            if out.last != said { out.append(said) }
+        }
+        return out.prefix(40).joined(separator: " < ")
+    }
     /// The app's own processor time, in seconds.
     static func processor() -> Double {
         var r = rusage()
@@ -112,14 +129,14 @@ final class CalmWatch: NSObject, @unchecked Sendable {
     private func begins(_ state: AnyObject, _ a: CAAnimation?) {
         // (The system's own engine of moving parts, which an open menu runs on, names no animation.)
         let what = a == nil ? "the system's engine" : ((a as? CAPropertyAnimation)?.keyPath ?? "?") + String(format: "/%.1fs", a!.duration) + (a!.repeatCount > 0 || a!.repeatDuration > 0 ? "/repeats" : "") + (a!.isRemovedOnCompletion ? "" : "/kept")
-        let now = Self.now
-        open.withLockUnchecked { o in if let was = o[ObjectIdentifier(state)] { o[ObjectIdentifier(state)] = Open(count: was.count + 1, what: was.what, since: was.since) } else { o[ObjectIdentifier(state)] = Open(count: 1, what: what, since: now) } }
+        let now = Self.now, from = Thread.callStackReturnAddresses
+        open.withLockUnchecked { o in if let was = o[ObjectIdentifier(state)] { o[ObjectIdentifier(state)]?.count = was.count + 1 } else { o[ObjectIdentifier(state)] = Open(count: 1, what: what, since: now, from: from) } }
     }
     private func ends(_ state: AnyObject) {
         let id = ObjectIdentifier(state)
         open.withLock { o in
             guard let was = o[id] else { return }
-            o[id] = was.count > 1 ? Open(count: was.count - 1, what: was.what, since: was.since) : nil
+            if was.count > 1 { o[id]?.count = was.count - 1 } else { o[id] = nil }
         }
     }
     /// The layers that still carry one of the animations that are waited for, and whose they are. One that no layer carries has nothing to draw.

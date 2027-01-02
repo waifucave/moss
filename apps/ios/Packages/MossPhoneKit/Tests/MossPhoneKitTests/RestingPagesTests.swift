@@ -32,7 +32,7 @@ import UIKit
     private struct ToAndFro: View {
         @State private var height: CGFloat = 50
         var body: some View {
-            Color.clear.frame(height: height).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 > 50.1 ? 50 : 50.4 }
+            Color.clear.frame(height: height).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { now in Task { height = now > 50.1 ? 50 : 50.4 } }
         }
     }
     @Test func aPageThatIsPushedToAndFroIsSeen() async throws {

@@ -482,7 +482,7 @@ jobs:
             local scheme="$1" log="$2" bundle="$3"; shift 3
             echo "== $scheme: $*"
             set +e
-            python3 -I Scripts/simulator.py test -xctestrun "$(find "$RUNNER_TEMP/built" -maxdepth 1 -name "${scheme}_*.xctestrun")" $RETRY $TIMEOUTS "$@" -resultBundlePath "$bundle" | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |AUDIT|WIDTH |EDGES |notification not received/ { print substr($0, 1, 400); fflush() }'
+            python3 -I Scripts/simulator.py test -xctestrun "$(find "$RUNNER_TEMP/built" -maxdepth 1 -name "${scheme}_*.xctestrun")" $RETRY $TIMEOUTS "$@" -resultBundlePath "$bundle" | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |AUDIT|WIDTH |EDGES |notification not received/ { print substr($0, 1, 1800); fflush() }'
             local rc=$?
             set -e
             if [ "$rc" -ne 0 ]; then return "$rc"; fi

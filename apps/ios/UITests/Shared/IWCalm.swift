@@ -19,7 +19,7 @@ final class IWCalm: XCTestCase {
         let file = start(name, arguments + ["-menuByItself", "\(times)"])
         for _ in 0..<(30 + times * 14) where !(lines(file).last { $0.contains("note") }?.contains("menus done") ?? false) { Thread.sleep(forTimeInterval: 1) }
         app.terminate()
-        for line in lines(file) { print("IW CALM menu \(name) \(line.prefix(360))") }
+        for line in lines(file) { print("IW CALM menu \(name) \(line.prefix(line.contains("note") ? 1600 : 360))") }
     }
     private let connector = ["-screen", "settings", "-scenario", "quiet", "-settingsTab", "plugins|mcp-notes", "-stillMotion"]
     func testMenuConnector() { byItself("connector", connector + ["-menuNamed", "Search"]) }
@@ -44,10 +44,13 @@ final class IWCalm: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
         }
         app.terminate()
-        for line in lines(file) { print("IW CALM touch \(name) \(line.prefix(300))") }
+        for line in lines(file) { print("IW CALM touch \(name) \(line.prefix(line.contains("note") ? 1600 : 300))") }
     }
     func testTouchConnector() { touched("connector", connector, button: "Search", choice: "Ask") }
     func testTouchPicker() { touched("picker", ["-emptyPage", "-menuPart", "picker"], button: "Pick", choice: "Two") }
+    func testTouchTitled() { touched("titled", ["-emptyPage", "-menuPart", "picker-titled"], button: "Pick", choice: "Two") }
+    func testTouchBarGlyph() { touched("barglyph", ["-emptyPage", "-menuPart", "glyph"], button: "empty-menu", choice: "Two") }
+    func testTouchBarLabel() { touched("barlabel", ["-emptyPage", "-menuPart", "label"], button: "empty-menu", choice: "Two") }
     func testTouchSwift() { touched("swift", ["-emptyPage", "-menuPart", "picker-menu"], button: "Pick", choice: "Two") }
 
     // MARK: pages
