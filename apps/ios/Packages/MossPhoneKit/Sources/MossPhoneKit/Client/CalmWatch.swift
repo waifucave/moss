@@ -21,6 +21,7 @@ final class CalmWatch: NSObject, @unchecked Sendable {
     private let notes = OSAllocatedUnfairLock(initialState: [String]())
     private var timer: DispatchSourceTimer?
     private var observer: CFRunLoopObserver?
+    private var asks = 0
     private var used = 0.0, began = 0.0, lines: FileHandle?
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
@@ -75,6 +76,7 @@ final class CalmWatch: NSObject, @unchecked Sendable {
             for one in long.prefix(3) { Self.note("long: \(one.what) x\(one.count) from " + Self.names(one.from)) }
             DispatchQueue.main.async { Self.note("long: " + Self.shared.carriers()); Self.samples("long-\(Int(now))") }
         }
+        if (cpu - used) > 0.4, t.turns < 200, now - began > 7, asks < 3 { asks += 1; Self.samples("busy-\(asks)") }
         func all(_ d: [String: Int]) -> String { "\(d.values.reduce(0, +))" }
         func most(_ d: [String: Int], _ n: Int) -> String { d.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(n).map { "\($0.key)x\($0.value)" }.joined(separator: ",") }
         var line = String(format: "t=%.0f cpu=%.1f ", now - began, (cpu - used) * 100) + "turns=\(t.turns) layouts=\(all(t.layouts)) changes=\(all(t.changes)) asks=\(all(t.asks)) adds=\(all(t.adds)) open=\(waiting.reduce(0) { $0 + $1.count })"

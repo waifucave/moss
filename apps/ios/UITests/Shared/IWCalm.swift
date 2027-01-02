@@ -144,6 +144,17 @@ final class IWCalm: XCTestCase {
         }
     }
 
+    /// What works after the start, apart from the main thread.
+    func testBusy() {
+        for (name, arguments) in code ? [("home", ["-screen", "home", "-scenario", "chats"]), ("session", ["-screen", "session", "-open", "c2", "-scenario", "quiet"])]
+            : [("chat", ["-screen", "conversation", "-open", "alpha", "-scenario", "quiet"]), ("chat-still", ["-screen", "conversation", "-open", "ember"])] {
+            let file = start("busy-" + name, arguments + (name == "chat" ? [] : ["-stillMotion"]))
+            Thread.sleep(forTimeInterval: 30)
+            app.terminate()
+            print("IW BUSY \(code ? "code" : "moss") \(name) " + lines(file).filter { $0.contains("open=") }.map { l in l.split(separator: " ").prefix(3).joined(separator: "/") }.joined(separator: " "))
+        }
+    }
+
     /// The demo, written in, as `ShopPictures.testTheListing` does.
     private func listing(_ part: Int) {
         executionTimeAllowance = 600

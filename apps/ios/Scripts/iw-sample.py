@@ -3,11 +3,35 @@ import collections, glob, os, re, subprocess, sys, time
 DIR = "/tmp/iw-sample"
 LINE = re.compile(r"^(\s*[+!:| ]*)(\d+) (.+?)\s+\(in ([^)]*)\)")
 OWN = ("MOSS.debug.dylib", "MOSS Code.debug.dylib", "MOSS", "MOSS Code")
+IDLE = ("mach_msg", "workq_kernreturn", "cvwait", "semaphore_", "kevent", "select", "ulock_wait", "__sigwait", "nanosleep", "mutexwait", "__read", "start_wqthread")
+def others(name, text):
+    blocks, now = [], None
+    for line in text.splitlines():
+        if line.startswith("Total number"): break
+        if re.match(r"^\s+\d+ Thread_", line):
+            now = [line.strip(), int(line.split()[0]), []]; blocks.append(now)
+        elif now is not None:
+            m = LINE.match(line)
+            if m: now[2].append((len(m[1]), int(m[2]), m[3], m[4]))
+    for title, total, rows in blocks:
+        top, inc, stack = collections.Counter(), collections.Counter(), []
+        for depth, n, fn, lib in rows:
+            while stack and stack[-1][0] >= depth: stack.pop()
+            if stack: top[stack[-1][1]] -= n
+            key = (fn[:110], lib)
+            if key not in [s[1] for s in stack]: inc[key] += n
+            top[key] += n; stack.append((depth, key))
+        busy = sum(n for (fn, lib), n in top.items() if not any(i in fn for i in IDLE))
+        if busy * 20 < total: continue
+        print(f"IWS {name} THREAD {title[:120]}: {busy} of {total} at work", flush=True)
+        for what, c, most in (("in", inc, 40), ("self", top, 10)):
+            for (fn, lib), n in c.most_common(most):
+                if n * 20 > busy: print(f"IWS {name}   {what} {n} {fn} ({lib})", flush=True)
 def says(name, text):
     main = False; stack = []; inc = collections.Counter(); own = collections.Counter(); top = collections.Counter(); total = 0; tree = []
     for line in text.splitlines():
         if re.match(r"^\s+\d+ Thread_", line):
-            main = "main-thread" in line
+            main = total == 0
             stack = []
             if main: total = int(line.split()[0])
             continue
@@ -38,5 +62,6 @@ while True:
         name = os.path.basename(ask)[:-4]
         r = subprocess.run(["sample", pid, "4" if "page" in name else "2", "1", "-mayDie"], capture_output=True, text=True)
         print(f"IWS ran {name} pid {pid} rc {r.returncode} out {len(r.stdout)} err {r.stderr[:300]!r} head {r.stdout[:200]!r}", flush=True)
-        says(name, r.stdout)
+        if "busy" in name: others(name, r.stdout)
+        else: says(name, r.stdout)
     time.sleep(0.1)
