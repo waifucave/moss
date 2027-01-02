@@ -88,7 +88,7 @@ private struct TrialPicker: View {
                     }.accessibilityLabel(Text(verbatim: "Pick"))
                 case "picker-clear":
                     Text(chosen).frame(minWidth: 44, minHeight: 44).accessibilityHidden(true).overlay {
-                        Menu { ForEach(options) { o in Toggle(o.title, isOn: Binding(get: { o.selected }, set: { _ in chosen = o.id })) } } label: { Color.clear.contentShape(.rect) }
+                        Menu { ForEach(options) { o in Toggle(o.title, isOn: Binding(get: { o.selected }, set: { _ in chosen = o.id })) } } label: { Color.clear.contentShape(.rect) }.menuStyle(.button).buttonStyle(.plain)
                             .accessibilityLabel(Text(verbatim: "Pick")).accessibilityValue(Text(chosen))
                     }
                 default: Text(chosen).frame(minWidth: 44, minHeight: 44).accessibilityHidden(true).overlay { TrialButton(way: way, options: options) { chosen = $0 } }

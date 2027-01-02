@@ -77,6 +77,44 @@ final class IWCalm: XCTestCase {
     func testFirstGlyph() { first("glyph", ["-emptyPage", "-menuPart", "glyph"], button: "empty-menu") }
     func testFirstLabel() { first("label", ["-emptyPage", "-menuPart", "label"], button: "empty-menu") }
 
+    /// The open menu of a row as a button of UIKit's opens it and as SwiftUI's does: the same picture?
+    func testLooks() {
+        executionTimeAllowance = 600
+        func pixels(_ i: CGImage) -> [UInt8] {
+            var out = [UInt8](repeating: 0, count: i.width * i.height * 4)
+            out.withUnsafeMutableBytes { b in
+                let c = CGContext(data: b.baseAddress, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                c?.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+            }
+            return out
+        }
+        for dark in [false, true] {
+            var seen: [(String, CGImage, CGRect)] = []
+            for way in ["picker-plain", "picker-clear", "picker-plain", "picker-clear"] {
+                _ = start("looks", ["-emptyPage", "-menuPart", way] + (dark ? ["-dark"] : []))
+                let open = app.buttons["Pick"].firstMatch
+                XCTAssertTrue(open.waitForExistence(timeout: 40))
+                print("IW LOOKS \(way) button \(open.frame) value \(open.value as? String ?? "-")")
+                open.tap()
+                Thread.sleep(forTimeInterval: 5)
+                let shot = XCUIScreen.main.screenshot().image.cgImage!
+                seen.append((way, shot, app.buttons["Two"].firstMatch.frame))
+                app.terminate()
+            }
+            for n in 1..<seen.count {
+                let a = pixels(seen[0].1), b = pixels(seen[n].1), width = seen[0].1.width
+                var far = 0, most = 0, box = (Int.max, Int.max, 0, 0)
+                // (Without the clock.)
+                for i in stride(from: width * 4 * 180, to: min(a.count, b.count), by: 4) {
+                    let d = max(abs(Int(a[i]) - Int(b[i])), abs(Int(a[i + 1]) - Int(b[i + 1])), abs(Int(a[i + 2]) - Int(b[i + 2])))
+                    most = max(most, d)
+                    if d > 8 { far += 1; let x = i / 4 % width, y = i / 4 / width; box = (min(box.0, x), min(box.1, y), max(box.2, x), max(box.3, y)) }
+                }
+                print("IW LOOKS dark \(dark) \(seen[0].0) and \(seen[n].0): \(far) pixels differ, the most by \(most), within \(box); choice at \(seen[0].2) and \(seen[n].2)")
+            }
+        }
+    }
+
     /// The demo, written in, as `ShopPictures.testTheListing` does.
     private func listing(_ part: Int) {
         executionTimeAllowance = 600

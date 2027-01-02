@@ -1066,7 +1066,7 @@ struct MenuOption: Identifiable, Equatable {
     let selected: Bool
 }
 
-/// Draws a fading trailing value (never an ellipsis) backed by a native UIKit system menu button
+/// Draws a fading trailing value (never an ellipsis) under the system's own menu button,
 /// whose `accessibilityLabel` and `accessibilityValue` are explicitly set.
 struct FadingMenuPicker: View {
     let accessibilityLabel: String
@@ -1114,47 +1114,19 @@ struct FadingMenuPicker: View {
     }
 }
 
-private struct SystemMenuOverlay: UIViewRepresentable {
+/// The system's menu over the value, with nothing of its own to see. SwiftUI's and not a `UIButton`'s: the first menu that one opens in a launch keeps the
+/// system's own animations going for as long as it stands open, at every picture of the display.
+private struct SystemMenuOverlay: View {
     let accessibilityLabel: String
     let accessibilityValue: String
     let options: [MenuOption]
     let onSelect: (String) -> Void
-
-    final class Coordinator {
-        var onSelect: (String) -> Void
-        /// What the menu was made of: it is made anew only for other choices, never under the finger of who has it open.
-        var options: [MenuOption]?
-        init(onSelect: @escaping (String) -> Void) { self.onSelect = onSelect }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(onSelect: onSelect) }
-
-    func makeUIView(context: Context) -> UIButton {
-        let button = UIButton(type: .custom)
-        button.backgroundColor = .clear
-        button.showsMenuAsPrimaryAction = true
-        button.isAccessibilityElement = true
-        button.accessibilityTraits = .button
-        apply(to: button, coordinator: context.coordinator)
-        return button
-    }
-
-    func updateUIView(_ button: UIButton, context: Context) {
-        context.coordinator.onSelect = onSelect
-        apply(to: button, coordinator: context.coordinator)
-    }
-
-    private func apply(to button: UIButton, coordinator: Coordinator) {
-        button.accessibilityLabel = accessibilityLabel
-        button.accessibilityValue = accessibilityValue
-        guard coordinator.options != options else { return }
-        coordinator.options = options
-        let actions = options.map { option in
-            UIAction(title: option.title, state: option.selected ? .on : .off) { _ in
-                coordinator.onSelect(option.id)
-            }
-        }
-        button.menu = UIMenu(children: actions)
+    var body: some View {
+        Menu {
+            ForEach(options) { option in Toggle(option.title, isOn: Binding(get: { option.selected }, set: { _ in onSelect(option.id) })) }
+        } label: { Color.clear.contentShape(.rect) }
+            .menuStyle(.button).buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: accessibilityLabel)).accessibilityValue(Text(verbatim: accessibilityValue))
     }
 }
 
