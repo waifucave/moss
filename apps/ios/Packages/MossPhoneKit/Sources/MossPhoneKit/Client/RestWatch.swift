@@ -86,6 +86,7 @@ private struct TrialPicker: View {
                     Menu { ForEach(options) { o in Button(o.title) { chosen = o.id } } } label: {
                         HStack(spacing: 4) { Text(chosen).fadesWhenLong(wrapLines: 2); MossGlyph(.chevronsVertical, size: 14) }.frame(minWidth: 44, minHeight: 44)
                     }.accessibilityLabel(Text(verbatim: "Pick"))
+                case "picker-system": Picker("Pick", selection: $chosen) { ForEach(options) { Text($0.title).tag($0.id) } }.pickerStyle(.menu)
                 case "picker-clear":
                     Text(chosen).frame(minWidth: 44, minHeight: 44).accessibilityHidden(true).overlay {
                         Menu { ForEach(options) { o in Toggle(o.title, isOn: Binding(get: { o.selected }, set: { _ in chosen = o.id })) } } label: { Color.clear.contentShape(.rect) }.menuStyle(.button).buttonStyle(.plain)

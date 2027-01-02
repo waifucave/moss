@@ -77,6 +77,35 @@ final class IWCalm: XCTestCase {
     func testFirstGlyph() { first("glyph", ["-emptyPage", "-menuPart", "glyph"], button: "empty-menu") }
     func testFirstLabel() { first("label", ["-emptyPage", "-menuPart", "label"], button: "empty-menu") }
 
+    /// The other menus of the apps, each as the first of a launch.
+    func testFirstOthers() {
+        executionTimeAllowance = 600
+        let all: [(String, [String], [String])] = code ? [
+            ("permission chip", ["-screen", "home", "-scenario", "chats"], ["Permission mode"]), ("list", ["-screen", "sessions", "-scenario", "quiet"], ["sessions-more"]),
+            ("plus", ["-screen", "session", "-open", "c2", "-scenario", "composerControls"], ["Add to message"]), ("library", ["-screen", "sessions", "-scenario", "keptFiles", "-everyPlace"], ["open-library", "library-filter"]),
+            ("screen sound", ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio"], ["screen-sound"]), ("system picker", ["-emptyPage", "-menuPart", "picker-system"], ["Pick"]),
+        ] : [
+            ("plus", ["-screen", "conversation", "-open", "ember"], ["Add to message"]), ("library", ["-screen", "conversation", "-open", "alpha", "-scenario", "keptFiles"], ["Library", "library-filter"]),
+            ("screen more", ["-screen", "home", "-scenario", "screenShare", "-environmentScreen", "Studio"], ["screen-more"]), ("system picker", ["-emptyPage", "-menuPart", "picker-system"], ["Pick"]),
+            ("shard mood", ["-screen", "settings", "-settingsTab", "shard"], ["shard-mood"]),
+        ]
+        for (name, arguments, buttons) in all {
+            for n in 1...2 {
+                let file = start("others", arguments + ["-stillMotion"])
+                var took = 0.0, there = true
+                for b in buttons {
+                    let one = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR (label BEGINSWITH %@ AND elementType == %d)", b, b, XCUIElement.ElementType.button.rawValue)).firstMatch
+                    guard one.waitForExistence(timeout: 20) else { there = false; break }
+                    let began = Date(); one.tap(); took = Date().timeIntervalSince(began)
+                }
+                Thread.sleep(forTimeInterval: 5)
+                app.terminate()
+                let all = lines(file).filter { $0.contains("open=") }.suffix(3).map { String($0.prefix(150)) }
+                print("IW CALM others \(code ? "code" : "moss") \(name) \(n): found \(there), the press took \(String(format: "%.1f", took)) s; \(all.joined(separator: " | "))")
+            }
+        }
+    }
+
     /// The open menu of a row as a button of UIKit's opens it and as SwiftUI's does: the same picture?
     func testLooks() {
         executionTimeAllowance = 600
