@@ -7,6 +7,8 @@ import android.util.Base64
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.IOException
+import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.KeyStore
 import java.util.concurrent.ConcurrentHashMap
@@ -114,18 +116,21 @@ class PhoneCoreTest {
         }
     }
 
-    private fun fromRunner(port: Int): String = Socket("10.0.2.2", port).use { it.getInputStream().readBytes().decodeToString() }
+    /** Ends by itself and says what it waited for: a blocking read hears nothing of the test's own limit (`withTimeout`). */
+    private fun fromRunner(port: Int, what: String): String = try {
+        Socket().use { it.connect(InetSocketAddress("10.0.2.2", port), 60_000); it.soTimeout = 60_000; it.getInputStream().readBytes().decodeToString() }
+    } catch (e: IOException) { throw AssertionError("$what, asked of the runner's engine at port $port: $e", e) }
 
     @Test
     fun pairsWithTheEngineAndAnswersTheCardItShows() = runBlocking {
         withTimeout(300_000) {
             // The runner's engine hands its QR over a socket on the host: never on a command line or in a log.
-            val qr = fromRunner(8787)
+            val qr = fromRunner(8787, "the QR")
             val core = PhoneCore(MemStorage(), config("Android test phone"))
             Log.i(tag, "bound at ${core.start()}")
             val pairing = core.beginPairing(qr, PhoneApp.MOSS)
             // The person compares the four words: these are the ones the engine's person read on its add card.
-            val engineWords = fromRunner(8788).split(" ")
+            val engineWords = fromRunner(8788, "the four words on its add card").split(" ")
             assertEquals(engineWords, pairing.words())
             Log.i(tag, "the four words match; confirming")
             val computer = pairing.confirm()

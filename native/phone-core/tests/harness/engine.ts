@@ -44,6 +44,9 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-pc-engine-")));
 const home = join(root, "home");
 const daemon = await startDaemon({
   home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none",
+  // The app is this very process: a runner that stands still for seconds at a time while a simulator or an emulator starts would have the engine end
+  // itself after a real one's 15 s, and the phone's test finds nobody at the port. (As the phones' other test engines; packages/core/test/ipc/moss-connections.test.ts holds the limit.)
+  heartbeatTimeoutMs: 60_000,
   links: {
     binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: opt("--bind") ?? "127.0.0.1:0" }, handshake: null, publicTime: null,
     mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: opt("--name") ?? "Studio", os: "linux" },
