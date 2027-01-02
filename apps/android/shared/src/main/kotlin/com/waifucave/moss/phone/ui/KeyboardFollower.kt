@@ -17,6 +17,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.imeNestedScroll
+import androidx.compose.ui.materialize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -29,9 +31,14 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The keyboard follows a finger that pulls it down (Android 11 and newer), while it is up (`open`). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun Modifier.keyboardFollowsFinger(open: Boolean): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return this
+    when (System.getProperty("moss.keyboard")) {
+        "none" -> return this
+        "compose" -> { val follows = androidx.compose.runtime.currentComposer.materialize(Modifier.imeNestedScroll()); return if (open) then(follows) else this }
+    }
     val view = LocalView.current
     val density = LocalDensity.current
     val follower = remember(view, density) {

@@ -27,7 +27,7 @@ on:
         type: boolean
         default: false
       only:
-        description: "screen: only the row in which the phone watches and drives the runner's screen, in both apps; long-chat: only MOSS's walk, with the long chat read back under a bot's character in it (no other run has that); empty: everything"
+        description: "screen: only the row in which the phone watches and drives the runner's screen, in both apps; long-chat: only MOSS's walk, with the long chat read back under a bot's character in it (no other run has that); keyboard: only the keyboard pulled about, on both Androids; empty: everything"
         type: string
         default: ""
 
@@ -52,6 +52,7 @@ env:
 jobs:
   emulator:
     name: android apps · real engine · emulator
+    if: inputs.only != 'keyboard'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -259,6 +260,7 @@ jobs:
           pre-emulator-launch-script: |
             E="$ANDROID_HOME/emulator/emulator"; [ -e "$E.real" ] || { sudo mv "$E" "$E.real"; printf '#!/bin/sh\n"%s.real" "$@"; c=$?; echo "$(date -u +%%T) the emulator ($1 $2) ended with $c" >> "%s/emulator-end.txt"; exit $c\n' "$E" "$RUNNER_TEMP" | sudo tee "$E" > /dev/null; sudo chmod 755 "$E"; }
             nohup sh -c 'while sleep 10; do echo "$(date -u +%T) free $(free -m | sed -n 2p | tr -s " ") emulator $(ps -eo rss=,comm= | grep qemu | tr -s " " | tr "\n" " ")"; done' > "$RUNNER_TEMP/memory.txt" 2>&1 &
+            nohup sh -c 'while sleep 5; do echo "$(date -u +%T) $(sed -n 1p /proc/stat) load $(cut -d" " -f1-3 /proc/loadavg) $(ps -eo comm=,pcpu= --sort=-pcpu | head -4 | tr -s " " | tr "\n" ";")"; done' > "$RUNNER_TEMP/load.txt" 2>&1 &
           working-directory: apps/android
           # (The long chat has a run of its own: with SwiftShader's own OpenGL the emulator ended with 139, a fault in itself, in three of five runs as the app
           # opened for it, with 8 GB of the runner's memory to be had, and took every row after it along.)
@@ -398,6 +400,7 @@ jobs:
           # (Android starts an app's window again when the phone's settings change under it; what stood open there is gone then.)
           echo "--- windows started again"; cat "$RUNNER_TEMP/restarts.txt" || true
           echo "--- logcat"; cat "$RUNNER_TEMP/logcat.txt" || true
+          echo "--- the runner"; lscpu | grep -E "Model name|^CPU\(s\)|MHz|Hypervisor|L3" || true; free -m; cat "$RUNNER_TEMP/load.txt" || true
           [ "${{ inputs.only }}" = screen ] && { echo "--- as it came"; tail -400 "$RUNNER_TEMP/logcat-live.txt"; } || true
           # An emulator that went away leaves no log of its own to ask for: what it said until then, and whether the runner ended it.
           [ -s "$RUNNER_TEMP/logcat.txt" ] || { echo "--- as it came, until the emulator went"; tail -400 "$RUNNER_TEMP/logcat-live.txt"; echo "--- all it said at the end"; tail -300 "$RUNNER_TEMP/logcat-all.txt"; free -m; echo "--- the runner's memory (MB: whole, used, free, shared, cache, to be had; the emulator's KB)"; tail -90 "$RUNNER_TEMP/memory.txt"; cat "$RUNNER_TEMP/emulator-end.txt"; sudo dmesg | grep -iE "out of memory|killed process|segfault|traps:" | tail -20; } || true
@@ -441,13 +444,15 @@ jobs:
   # The keyboard pulled about many times over (apps/android/scripts/keyboard-pulls.sh), on an emulator of its own: one that draws in
   # software can give up under it, and takes no other row with it. The fake apps, so no engine is built.
   keyboard:
-    name: android apps · keyboard pulls and a killed process · ${{ matrix.name }}
-    if: inputs.only == ''
+    name: android apps · keyboard pulls and a killed process · ${{ matrix.name }} · ${{ matrix.by }}
+    if: inputs.only == '' || inputs.only == 'keyboard'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
+        by: [ours, compose, none]
+        name: [android-17, android-11]
         # (Android 11 is where the keyboard began to follow the finger.)
         include:
           - { name: android-17, api: 34, image: "37.2", target: google_atd }
@@ -485,5 +490,4 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: apps/android
           script: |
-            bash scripts/keyboard-pulls.sh 60
-            bash scripts/kept-after-kill.sh
+            bash scripts/keyboard-measure.sh ${{ matrix.by }} ${{ github.run_number }}

@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.WindowRecomposerFactory
@@ -150,7 +152,20 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         val size = Regex("(\\d+)x(\\d+)").findAll(String(shell("wm size"))).last().destructured.let { (w, h) -> w.toInt() to h.toInt() }
         val middle = size.first / 2; val high = size.second * 2 / 5; val low = size.second * 7 / 10
         fun step(what: String) { Log.i("MossE2E", "long chat, step: $what") }
-        fun back(times: Int, ms: Int = 120) = repeat(times) { shell("input swipe $middle $high $middle $low $ms"); SystemClock.sleep(250) }
+        var byFinger = false
+        /** A swipe as a touch screen gives it: a place every 8 ms on the clock, whether the app is ready for it or not. */
+        fun finger(ms: Int) {
+            val down = SystemClock.uptimeMillis()
+            fun touch(action: Int, at: Long, y: Float) { val e = MotionEvent.obtain(down, at, action, middle.toFloat(), y, 0); e.source = InputDevice.SOURCE_TOUCHSCREEN; ui.injectInputEvent(e, false); e.recycle() }
+            touch(MotionEvent.ACTION_DOWN, down, high.toFloat())
+            while (true) {
+                SystemClock.sleep(8)
+                val now = SystemClock.uptimeMillis(); val gone = ((now - down).toFloat() / ms).coerceAtMost(1f)
+                touch(MotionEvent.ACTION_MOVE, now, high + (low - high) * gone)
+                if (gone == 1f) { touch(MotionEvent.ACTION_UP, now, low.toFloat()); return }
+            }
+        }
+        fun back(times: Int, ms: Int = 120) = repeat(times) { if (byFinger) finger(ms) else shell("input swipe $middle $high $middle $low $ms"); SystemClock.sleep(250) }
         fun head() = find("the top of the chat") { it.contentDescription?.toString() == name || it.text?.toString() == name }
         fun stands(says: String?, at: String) { if (says != null) find("her at the top, $at ($says)", 120_000) { it.stateDescription?.toString() == says } }
         /** What the system counts while the chat is read back: the middle frame's time in ms, and how many there were. It counts the pauses between the swipes too, where she
@@ -167,7 +182,22 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
          *  to be opened after `ScrollSteps.hears` is set. */
         val seen = java.util.concurrent.ConcurrentLinkedQueue<Triple<Double, Int, Int>>()
         fun steps(block: () -> Unit): List<Pair<Double, Double>> {
+            val w = ChatWatch.front()
             seen.clear(); block()
+            val all = seen.toList().zipWithNext().filter { (a, b) -> a.second != b.second || a.third != b.third }.map { (a, b) -> a.first to b.first }
+            SystemClock.sleep(100)
+            val touches = w.touches.toList()
+            val downs = touches.filter { it.action == MotionEvent.ACTION_DOWN }
+            downs.forEachIndexed { i, d ->
+                val next = downs.getOrNull(i + 1)?.made ?: Long.MAX_VALUE
+                val its = touches.filter { it.made >= d.made && it.made < next }; val up = its.firstOrNull { it.action == MotionEvent.ACTION_UP } ?: return@forEachIndexed
+                val moves = its.filter { it.action == MotionEvent.ACTION_MOVE }
+                val mine = all.filter { (_, b) -> b >= d.made && b < next }; val after = mine.filter { (_, b) -> b > up.came + 17 }
+                val last = mine.lastOrNull()?.second ?: up.came.toDouble()
+                Log.i("MossE2E", "swipe ${i + 1}${if (byFinger) " by a finger" else ""}: up after ${up.made - d.made} ms, ${moves.size} moves with ${moves.sumOf { it.places }} places at ${moves.joinToString(",") { "${it.made - d.made}" }}, came ${its.maxOf { it.came - it.made }} ms late at most; " +
+                    "${mine.size - after.size} steps under it, ${after.size} after it for ${if (after.isEmpty()) 0 else (last - up.came).toInt()} ms, the longest ${mine.maxOfOrNull { (a, b) -> b - a }?.toInt()} ms; " + w.between(d.made.toDouble(), maxOf(last, up.came.toDouble()) + 20))
+            }
+            w.end()
             return seen.toList().zipWithNext().filter { (a, b) -> a.second != b.second || a.third != b.third }.map { (a, b) -> a.first to b.first }
         }
         fun List<Pair<Double, Double>>.middleStep(): Int = map { (a, b) -> b - a }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2].toInt() }
@@ -290,6 +320,19 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                     stands(k.says, "read back")
                 }
             } }
+            // (Measured beside it: the same read back with a finger's touches.)
+            byFinger = true
+            repeat(2) { for (k in kinds) {
+                System.setProperty("moss.character.scrolled", if (k.on) "moves" else "")
+                opened(k.figure) {
+                    stands(k.says, "before")
+                    val from = SystemClock.uptimeMillis(); var all = 0 to 0
+                    val went = steps { all = frames(called(k)) }; val stood = held(from)
+                    val inPicture = went.filter { (a, b) -> stood.any { (since, until) -> a >= since && b <= until } }
+                    Log.i("MossE2E", "by a finger, ${called(k)}: the list went ${went.size} steps, middle ${went.middleStep()} ms, ${went.aSecond()} a second; ${inPicture.size} in her picture, ${inPicture.aSecond()} a second, it came ${stood.size} times | over the whole time ${all.second} frames, middle ${all.first} ms")
+                }
+            } }
+            byFinger = false
             System.clearProperty("moss.character.scrolled")
             fun middle(k: Kind) = took.getValue(k).sorted()[1]
             fun pictures(k: Kind) = drawn.getValue(k).sorted()[1]
