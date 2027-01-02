@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "output: a command running on another environment; page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window (both without the screen's own checks); screen: only the screen, watched and driven from the panel; relay: only that, through the relay; away: only the display asleep and the screen locked, with nobody at the Mac; stop: none of these, but Stop pressed while a script clicks in a window (the browser unit with MOSS Screen); pointer: that unit with the attached pointers and their switch, and the packaged plugin on Linux and Windows; looks: from the press to a screen that moves, four times, both ways; videos: H.264 Baseline, High and HEVC watched in turns on one Mac, and how each does; start: none of these, but what MOSS's own programs use after a start with nobody there; start-profile: that, and where the engine and the app spend it; start-packaged: the same of the engine as the release lays it out"
+        description: "output: a command running on another environment; page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window (both without the screen's own checks); screen: only the screen, watched and driven from the panel; relay: only that, through the relay; away: only the display asleep and the screen locked, with nobody at the Mac; stop: none of these, but Stop pressed while a script clicks in a window (the browser unit with MOSS Screen); pointer: that unit with the attached pointers and their switch, and the packaged plugin on Linux and Windows; looks: from the press to a screen that moves, four times, both ways; videos: H.264 Baseline and High watched in turns on one Mac, and how each does; start: none of these, but what MOSS's own programs use after a start with nobody there; start-profile: that, and where the engine and the app spend it; start-packaged: the same of the engine as the release lays it out"
         type: string
         default: ""
 
@@ -315,10 +315,10 @@ jobs:
           done
       - name: Each video in turns, in the panel
         if: ${{ inputs.only == 'videos' }}
-        timeout-minutes: 30
+        timeout-minutes: 25
         run: |
           mkdir -p /private/tmp/sv && export TMPDIR=/private/tmp/sv
-          for turn in 1 2; do for video in h264 h264-high hevc; do
+          for turn in 1 2; do for video in h264 h264-high; do
             JOINED_LOGS="$RUNNER_TEMP/joined-video-$video-$turn-logs" bun scripts/acceptance/screen-joined.ts --video $video --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
           done; done
       - name: The same through the relay, with no direct way

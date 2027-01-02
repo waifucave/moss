@@ -50,7 +50,7 @@ const arg = (name: string): string => {
 };
 const RELAY = process.argv.includes("--relay"), PAGE = process.argv.includes("--page"), SESSIONS = process.argv.includes("--sessions"), LOOKS = process.argv.includes("--looks");
 const OUTPUT = process.argv.includes("--output");
-// `--video h264|h264-high|hevc`: only that video is watched and measured, as a window whose decoder takes no better one, to compare them on one Mac.
+// `--video h264|h264-high`: only that video is watched and measured, as a window whose decoder takes no better one, to compare them on one Mac.
 const VIDEO = process.argv.includes("--video") ? process.argv[process.argv.indexOf("--video") + 1] : undefined;
 if (RELAY && process.env.GITHUB_ACTIONS !== "true") throw new Error("--relay sends pictures through a public relay: a runner only");
 const HELPER = arg("helper"), HARNESS = arg("harness"), LINK = arg("link");
@@ -940,7 +940,7 @@ async function main(): Promise<void> {
       await look("in_the_app_begun_anew", again);
       return;
     }
-    if (VIDEO !== undefined) await cdp.evaluate(page, `(() => { const V = VideoDecoder, ask = V.isConfigSupported.bind(V), most = ${J(["h264", "h264-high", "hevc"].indexOf(VIDEO))}; V.isConfigSupported = (c) => ((c.codec.startsWith("hev1") ? 2 : c.codec.startsWith("avc1.64") ? 1 : 0) > most ? Promise.resolve({ supported: false, config: c }) : ask(c)); return true; })()`);
+    if (VIDEO === "h264") await cdp.evaluate(page, `(() => { const V = VideoDecoder, ask = V.isConfigSupported.bind(V); V.isConfigSupported = (c) => (c.codec.startsWith("avc1.64") ? Promise.resolve({ supported: false, config: c }) : ask(c)); return true; })()`);
     // Watch: live from the first second, and no press reaches the card before the person takes over.
     await press("Beta in the picker", "[data-computer=Beta]");
     await until("the first picture", 30_000, () => docWith("[data-screen-view][data-phase=live]"));
@@ -951,9 +951,9 @@ async function main(): Promise<void> {
     await sleep(6_000);
     const seen = await take(page), watchedSizes = seen.sizes;
     const watched = pictureRows("watch", seen, 6);
-    // The best video the panel's own decoder says it takes at the size of a large display is the one it is sent: HEVC, High, else Baseline.
-    const best = (await cdp.evaluate(page, `Promise.all(["hev1.1.6.L153.B0", "avc1.640034"].map((codec) => VideoDecoder.isConfigSupported({ codec, codedWidth: 3840, codedHeight: 2160 }).then((r) => r.supported === true, () => false))).then(([hevc, high]) => ({ hevc, high, came: window.__joined.codec ?? "none" }))`)) as { hevc: boolean; high: boolean; came: string };
-    check("watch_best_video_it_can_decode", best.came.startsWith(best.hevc ? "hev1." : best.high ? "avc1.64" : "avc1.42"), J(best));
+    // High where the panel's own decoder says it takes it at the size of a large display, else Baseline.
+    const best = (await cdp.evaluate(page, `VideoDecoder.isConfigSupported({ codec: "avc1.640034", codedWidth: 3840, codedHeight: 2160 }).then((r) => r.supported === true, () => false).then((high) => ({ high, came: window.__joined.codec ?? "none" }))`)) as { high: boolean; came: string };
+    check("watch_best_video_it_can_decode", best.came.startsWith(best.high ? "avc1.64" : "avc1.42"), J(best));
     row("watch_processor_seconds_of_6", `${busiest(before, roots)} (${cpus().length} cores)`);
     row("watch_plugins_started", startedSince([alpha, beta], watchedFrom));
     row("watch_panel_says", await numbersOf(page));

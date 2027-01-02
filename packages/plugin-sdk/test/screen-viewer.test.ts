@@ -2,7 +2,7 @@
 // and stills, the key table, pointer points, release on hide, and stop on close. Fakes stand for the decoders, the draw and the uplink.
 import { cursorTransform } from "../src/screen-viewer/point";
 import { describe, expect, test } from "bun:test";
-import { SCREEN_CLIP_MAX, SCREEN_CLIP_PART, SCREEN_CLIP_RELAY_MAX, SCREEN_CODECS, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_FRAME_SOUND, SCREEN_RELAY_NOTICE, SCREEN_SOUND_APPS_MAX, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
+import { SCREEN_CLIP_MAX, SCREEN_CLIP_PART, SCREEN_CLIP_RELAY_MAX, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_FRAME_SOUND, SCREEN_RELAY_NOTICE, SCREEN_SOUND_APPS_MAX, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
 import {
   CLIP_MAX, CLIP_PART, CLIP_RELAY_MAX, decodable, displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, limitLine, numbersLine, pastedOf, Playhead, RELAY_NOTICE, SOUND_APPS_MAX, SOUND_IN_HAND_S, SOUND_LAG_MAX_S, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, OWN_CLIPBOARD, ScreenViewer, wheelPixels,
   type Decoders, type Picture, type SoundOut, type ViewerOptions, type ViewerNumbers, type ViewerState,
@@ -115,12 +115,12 @@ describe("better video", () => {
   const HEVC = better("hevc", "hev1.1.6.L153.B0"), HIGH = better("h264", "avc1.640034"), PLAIN = better("h264", "avc1.420034");
   const broken = (): never => { throw Object.assign(new Error("no"), { name: "NotSupportedError" }); };
 
-  test("what the window's own decoder says it can show is named, and nothing else", async () => {
+  test("High is named where the window's own decoder says it can show it, and HEVC never", async () => {
     const asked: string[] = [];
     const V = (can: (codec: string) => boolean): Decoders => ({ decodeImage: async () => broken(), VideoDecoder: { isConfigSupported: async (c: { codec: string }) => { asked.push(c.codec); return { supported: can(c.codec) }; } } as unknown as typeof VideoDecoder });
-    expect(await decodable(V(() => true))).toEqual([...SCREEN_CODECS]);
-    expect(asked).toEqual(["hev1.1.6.L153.B0", "avc1.640034"]);
-    expect(await decodable(V((c) => c.startsWith("avc1")))).toEqual(["h264-high"]);
+    expect(await decodable(V(() => true))).toEqual(["h264-high"]);
+    expect(asked).toEqual(["avc1.640034"]);
+    expect(await decodable(V(() => false))).toEqual([]);
     expect(await decodable(V(() => broken()))).toEqual([]);
     expect(await decodable({ decodeImage: async () => broken() })).toEqual([]);
   });

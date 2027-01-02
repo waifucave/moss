@@ -132,6 +132,8 @@ HEVC is made in hardware or not at all. The session's own encoder (`com.apple.vi
 
 The encoder may leave out any picture to stay within the bitrate, a keyframe that was asked for too. That one is asked for again with the next picture, then after twice as long each time, up to 100 ms, until one has come.
 
+Who names what: an iPhone or iPad HEVC and High, MOSS's windows and Android High, each where its own system says it can decode them.
+
 `screen-harness codecs` has the rows; it runs in `spike-screen.yml` (`only=codecs`, with an older MOSS on either side).
 
 ## What it may touch
