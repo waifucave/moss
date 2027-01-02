@@ -30,7 +30,7 @@ import { apiChannel } from "./api-channel";
 import { InvocationTable } from "./invocations";
 import type { RpcPeer } from "./link";
 import type { StartParams, VerifiedFiles } from "./runtime";
-import { blocking } from "../loop-watch";
+import { during } from "../loop-watch";
 
 /** What the core knows of a plugin it may start: its install record and where its built host half is. */
 export interface HostedRecord extends InstallRecord {
@@ -143,8 +143,8 @@ export class CorePluginHost implements PluginHost {
       await prev;
       await this.#turn();
       if (h.peer !== undefined && !h.peer.closed) return h.peer;
-      const connected = blocking("plugin host: connect", () => this.#o.connect(h.process, pluginId));
-      const peer = connected instanceof Promise ? await connected : connected;
+      // (What of it runs on the loop is named by itself: daemon-host.ts.)
+      const peer = await during("plugin host: connect", async () => this.#o.connect(h.process, pluginId));
       h.peer = peer;
       if (!this.#wired.has(peer)) {
         this.#wired.add(peer);
