@@ -8,7 +8,7 @@ import type { ToolCaller } from "@waifucave/moss-plugin-sdk";
 import { APPS, appForFile, appNamed, baseName, extOf, samePath, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
-import { lastWrite, readWhole, sameFile, writeDocument, type FileCalls, type SaveGuards } from "./files";
+import { span, spans, lastWrite, readWhole, sameFile, writeDocument, type FileCalls, type SaveGuards } from "./files";
 import { RELAY_TIMEOUT_MS, type Frame, type Frames } from "./frames";
 import { isRefusalText } from "../shared/save-guard";
 import type { Copy, Headless } from "./headless";
@@ -408,20 +408,22 @@ async function open(d: Served, args: Record<string, unknown>): Promise<string> {
   const path = typeof args.path === "string" ? args.path : refuse("OfficeOpen needs a path");
   const app = typeof args.app === "string" && args.app !== "" ? appOf(args) : appForFile(path) ?? refuse(`${baseName(path)}: no Office editor opens .${extOf(path) || "(no extension)"} files`);
   if (![...app.writes, ...app.importOnly].includes(extOf(path))) refuse(`${app.title} doesn't open .${extOf(path) || "(no extension)"} files`);
-  const bytes = await readWhole(d.files, path);
+  spans.length = 0;
+  const bytes = await span("read", () => readWhole(d.files, path));
   // What the file holds is read now; it is kept as the document's baseline only once the panel has taken the open (a
   // refused open leaves the open document's own baseline alone).
-  const prep = await d.guards.prepare(path, bytes);
+  const prep = await span("manifest", () => d.guards.prepare(path, bytes));
   const { notes: found, blocked } = prep.opened;
   const frame = await chosen(d, app);
-  const r = await d.frames.open(app, { name: baseName(path), path, bytes, ...(d.me !== undefined && args.show !== true ? { by: d.me } : {}), ...(found.length > 0 ? { notes: found } : {}), ...(blocked !== undefined ? { blocked } : {}), guard: { id: prep.id, accept: prep.accept } }, frame, args.discard === true);
+  const r = await span("to the panel and its editor", () => d.frames.open(app, { name: baseName(path), path, bytes, ...(d.me !== undefined && args.show !== true ? { by: d.me } : {}), ...(found.length > 0 ? { notes: found } : {}), ...(blocked !== undefined ? { blocked } : {}), guard: { id: prep.id, accept: prep.accept } }, frame, args.discard === true));
   const notes = `${app.importOnly.includes(extOf(path)) ? ` ${app.title} can't write .${extOf(path)}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}${found.length > 0 ? ` ${found.join(" ")}` : ""}`;
   if (r.delivered) {
+    const opening = spans.join(", ");
     // The panel round-trips the opened document through the editor, unchanged, to see what it fails to take in: said here once it has.
-    const waiting = d.guards.has(path) && !(await d.guards.settled(path, d.checkWaitMs ?? CHECK_WAIT_MS));
+    const waiting = d.guards.has(path) && !(await span("round trip", () => d.guards.settled(path, d.checkWaitMs ?? CHECK_WAIT_MS)));
     const said = d.guards.notes(path);
     const late = said.filter((n) => !found.includes(n));
-    return `Opened ${baseName(path)} in ${mine(d, r.frame) ? app.title : panelOf(d, app, r.frame)}.${notes}${late.length > 0 ? ` ${late.join(" ")}` : ""}${waiting ? ` ${app.title} is still checking what the editor keeps of it; OfficeStatus lists what it found.` : ""}`;
+    return `Opened ${baseName(path)} in ${mine(d, r.frame) ? app.title : panelOf(d, app, r.frame)}.${notes}${late.length > 0 ? ` ${late.join(" ")}` : ""}${waiting ? ` ${app.title} is still checking what the editor keeps of it; OfficeStatus lists what it found.` : ""} MEASURED ms: ${opening}, ${spans.at(-1)}`;
   }
   if ("refused" in r) return refuse(`${baseName(path)} wasn't opened: ${r.refused}. Save it first, or pass discard: true to replace it.`);
   // The editor didn't show the file as a document of its own: the panel's open document and its save target are as they were.
@@ -481,7 +483,7 @@ async function save(d: Served, args: Record<string, unknown>): Promise<string> {
     return `Saved ${baseName(path)} (${got.bytes!.length} bytes) at ${path}${whose}.${after}`;
   }
   const answer = (await relay(d, frame, { op: "save", ...(replace ? { replace } : {}) }, d.saveTimeoutMs ?? SAVE_RELAY_MS)).msg as SaveAnswer;
-  if (answer?.saved === true) return `Saved ${answer.name} to ${answer.to}${whose}.`;
+  if (answer?.saved === true) return `Saved ${answer.name} to ${answer.to}${whose}. MEASURED ms: ${spans.join(", ")}`;
   if (answer?.saved === false && answer.changed !== undefined) return refuse(changedText({ name: fileOf(frame), changed: answer.changed, ...(d.me !== undefined ? { me: d.me } : {}), plugin: "Office", open: "OfficeOpen" }));
   const why = (answer as { reason?: string } | null)?.reason;
   return refuse(`Not saved: ${why ?? "the panel didn't say why"}${why !== undefined && isRefusalText(why) ? `.${SAVE_AS_HINT}` : ""}`);
