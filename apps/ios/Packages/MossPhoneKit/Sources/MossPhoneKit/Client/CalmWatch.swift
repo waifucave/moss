@@ -76,6 +76,7 @@ final class CalmWatch: NSObject, @unchecked Sendable {
         used = cpu
         lines?.write(Data((line + "\n").utf8))
     }
+    static func note(_ s: String) { shared.lines?.write(Data(String(format: "t=%.1f note %@\n", now - shared.began, s).utf8)) }
     /// The app's own processor time, in seconds.
     private static func processor() -> Double {
         var r = rusage()

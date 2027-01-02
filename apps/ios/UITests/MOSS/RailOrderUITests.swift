@@ -66,13 +66,17 @@ final class RailOrderUITests: XCTestCase {
     func testAHeldBotsMenuRestsWhileItIsOpen() {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("calm-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: file) }
+        defer {
+            for l in ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n") { print("IW HELD \(l.prefix(220))") }
+            try? FileManager.default.removeItem(at: file)
+        }
         app.launchArguments = ["-screen", "home", "-rail", "-stillMotion", "-calmWatch", file.path]
         app.launch()
         let bot = app.buttons["rail-bot-alpha"].firstMatch, pin = app.buttons["rail-pin-alpha"].firstMatch
         XCTAssertTrue(bot.waitForExistence(timeout: 40))
         XCTAssertFalse(String(describing: bot.value).contains(", pinned"))
         let began = Date()
+        print("IW HELD it is pressed now: \(Date())")
         bot.press(forDuration: 0.8)
         XCTAssertLessThan(Date().timeIntervalSince(began), 45, "it never rested while the menu was open")
         Thread.sleep(forTimeInterval: 8)

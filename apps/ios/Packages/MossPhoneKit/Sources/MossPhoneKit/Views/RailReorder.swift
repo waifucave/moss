@@ -129,12 +129,15 @@ struct MenuDoor: UIViewRepresentable {
         private func goes() async {
             // (SwiftUI makes its button, and hands it the menu, as it draws the door for the first time.)
             for _ in 0..<60 where button(in: host.view)?.menu == nil { host.view.layoutIfNeeded(); try? await Task.sleep(for: .milliseconds(16)) }
+            CalmWatch.note("door: button \(button(in: host.view) != nil) menu \(button(in: host.view)?.menu != nil)")
             guard let button = button(in: host.view) else { closed?(); return }
             button.performPrimaryAction()
+            CalmWatch.note("door: opened, held \(button.isHeld)")
             // Nobody but its own button hears that it closes: it is asked while the menu is up. The door is taken away only when the menu has gone back into it.
             for _ in 0..<20 where !button.isHeld { try? await Task.sleep(for: .milliseconds(100)) }
             while button.isHeld, window != nil { try? await Task.sleep(for: .milliseconds(100)) }
             try? await Task.sleep(for: .milliseconds(350))
+            CalmWatch.note("door: closed")
             closed?()
         }
         private func button(in view: UIView) -> UIButton? {
