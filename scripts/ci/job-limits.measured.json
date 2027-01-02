@@ -28,7 +28,7 @@
     "ci.yml:linux-repo-signatures": 2,
     "ci.yml:lockfiles": 1,
     "ci.yml:machine": 28,
-    "ci.yml:machine-app-mac": 29,
+    "ci.yml:machine-app-mac": 28,
     "ci.yml:machine-windows": 28,
     "ci.yml:macos": 29,
     "ci.yml:mount-tests": 2,
