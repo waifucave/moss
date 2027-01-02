@@ -28,7 +28,10 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.ui.bringsKeyboardBack
 import com.waifucave.moss.phone.ui.keyboardFollowsFinger
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,14 +79,17 @@ class KeyboardWaitedForTest {
         compose.setContent { CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) { Box(Modifier.size(100.dp).bringsKeyboardBack(focused).testTag("box")) } }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
-        fun press() { compose.onNodeWithTag("box").performTouchInput { click() }; compose.mainClock.advanceTimeBy(100) }
+        // (The clock stands still, so what was pressed is told on by hand: the box's count, and the new look at it in the next frame.)
+        fun press() { compose.onNodeWithTag("box").performTouchInput { click() }; compose.waitForIdle(); repeat(3) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle() } }
         compose.mainClock.advanceTimeBy(2_000)
         assertEquals("nobody pressed", 0, shows)
+        assertFalse("no keyboard is up here", ViewCompat.getRootWindowInsets(compose.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true)
         press(); compose.mainClock.advanceTimeBy(300)
         assertEquals("the system has its time first", 0, shows)
         compose.mainClock.advanceTimeBy(5_000)
         assertEquals("every half a second for two, and then no more", 4, shows)
         focused = false
+        compose.waitForIdle()
         press(); compose.mainClock.advanceTimeBy(5_000)
         assertEquals("the person went on to something else", 4, shows)
     }
