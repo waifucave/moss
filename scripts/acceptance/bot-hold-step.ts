@@ -103,7 +103,7 @@ export async function botHoldStep(x: BotHoldCtx): Promise<string> {
       } catch (err) {
         x.fail(`${err instanceof Error ? err.message : String(err)}; MOSS says "${await line()}"`);
       }
-      // The first answer takes a second and more (its session starts): the pointer is put on the microphone while Stop shows, and it must still be under
+      // The answer takes 4 s (the fake model holds it): the pointer is put on the microphone while Stop shows, and it must still be under
       // it when the answer is over, Stop's room empty behind it; once the pointer leaves, the room is given up.
       if (times === 1) {
         const s = await moss.session();

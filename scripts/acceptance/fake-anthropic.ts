@@ -460,6 +460,9 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         if (failTag.startsWith("HISTORY")) return Response.json({ type: "error", error: { type: "invalid_request_error", message: "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true." } }, { status: 400 });
         return Response.json({ type: "error", error: { type: "invalid_request_error", message: "ACCEPTANCE scripted failure" } }, { status: 400 });
       }
+      // What was said to a bot's microphone (`bot-hold-step.ts`) is answered after 4 s: the row looks at Stop while the bot answers, and an answer of under
+      // a second was over before it looked (run 53328572359).
+      if (said.includes("bytes of pcm16-16k") && result === undefined) await Bun.sleep(4_000);
       const id = `msg_acceptance_${++n}`;
       const model = body.model ?? "acceptance";
       // The preview's titles (`titleFor`): a title request is answered with its title whatever directive its first message carries.
