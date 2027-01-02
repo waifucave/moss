@@ -167,6 +167,46 @@ describe("the screen panel", () => {
     localStorage.clear();
   });
 
+  test("where one app's sound can be had the button says the choice and its menu has the apps that play; the next screen begins with everything again", async () => {
+    localStorage.clear();
+    const MUSIC = { app: "com.example.music", name: "Music" };
+    const open = async () => {
+      const r = rig();
+      const view = await watching(r);
+      await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(3n)])); });
+      await sleep(30);
+      const says = async (soundFrom: unknown) => { await act(async () => { r.push(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "stats", path: "lan", fps: 1, kbps: 1, maxKbps: 1, sound: true, soundFrom })))); }); await sleep(); };
+      await says({ apps: [MUSIC] });
+      const button = () => view.container.querySelector("[data-screen-sound]") as HTMLButtonElement;
+      const rows = () => [...view.container.querySelectorAll("[data-menu-item]")].map((n) => `${n.querySelector(".cl-menu__label")!.textContent}${n.getAttribute("aria-checked") === "true" ? " *" : ""}`);
+      const pick = async (id: string) => { await act(async () => { fireEvent.click(button()); }); await act(async () => { fireEvent.click(view.container.querySelector(`[data-menu-item="${id}"]`)!); }); };
+      return { view, says, button, rows, pick, asked: () => inputs(r.written).filter((x) => x.kind === "sound" || x.kind === "hear") };
+    };
+    const a = await open();
+    expect([a.button().textContent, a.button().getAttribute("aria-label")]).toEqual(["All sound", "Sound: All sound"]);
+    await act(async () => { fireEvent.click(a.button()); });
+    expect(a.rows()).toEqual(["All sound *", "Only the app in front", "Music", "No sound"]);
+    await act(async () => { fireEvent.click(a.button()); });
+    await a.pick("app:com.example.music");
+    expect([a.button().textContent, a.rows()]).toEqual(["Music", []]);
+    // It ends there: it is silent, it says so, and its row stays.
+    await a.says({ apps: [], gone: true });
+    expect(a.button().textContent).toBe("Music isn't open");
+    await act(async () => { fireEvent.click(a.button()); });
+    expect(a.rows()).toEqual(["All sound", "Only the app in front", "Music *", "No sound"]);
+    await act(async () => { fireEvent.click(a.button()); });
+    await a.pick("front");
+    await a.pick("none");
+    expect(a.button().textContent).toBe("No sound");
+    await a.pick("front");
+    expect(a.button().textContent).toBe("App in front");
+    expect(a.asked()).toEqual([{ kind: "sound", on: true }, { kind: "hear", app: MUSIC.app }, { kind: "hear" }, { kind: "sound", on: false }, { kind: "hear" }]);
+    a.view.unmount();
+    const b = await open();
+    expect([b.button().textContent, b.asked()]).toEqual(["All sound", [{ kind: "sound", on: true }]]);
+    localStorage.clear();
+  });
+
   test("it says which screen it shows; floated, it lets go of it and says where it is; given back, it watches that screen again", async () => {
     const r = rig();
     const shown: unknown[] = [];

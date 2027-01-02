@@ -1,7 +1,7 @@
 // The screen view while a screen is watched, for the base theme's gallery (rendered in CI). Each story also presses: what runs under the picture says new
 // numbers each second, and with them a line that comes and goes. The buttons must not move for it: a press is a down and an up, and one that falls across
 // such a move presses nothing.
-import type { ViewerNumbers } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import type { SoundChoice, ViewerNumbers } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 import type { ReactNode } from "react";
 import { ScreenView, type ScreenSources } from "../client/ScreenView";
@@ -47,9 +47,9 @@ const NO_ENCODER: Said = { lasting: "this Windows has no H.264 video encoder (an
 
 /** `said`: what is said while it is watched, the last of it in the picture; the watched picture and the buttons stay where they are, and what lasts covers
  *  none of the picture. `relayed`: with the relay's line too. `japanese`: in a Japanese window. */
-function story(id: string, title: string, width: number, theme: string, said?: Said, relayed = false, japanese = false): ScreenStory {
+function story(id: string, title: string, width: number, theme: string, said?: Said, relayed = false, japanese = false, soundFrom?: SoundChoice): ScreenStory {
   let hooks: SessionHooks | undefined;
-  const viewer = { state: { phase: "live", relayed, stills: false, sound: "on" }, setSound() {}, hide() {}, show() {}, releaseAll() {}, releaseButtons() {} } as unknown as SessionView["viewer"];
+  const viewer = { state: { phase: "live", relayed, stills: false, sound: "on", ...(soundFrom !== undefined ? { soundFrom } : {}) }, setSound() {}, hide() {}, show() {}, releaseAll() {}, releaseButtons() {} } as unknown as SessionView["viewer"];
   const sources: ScreenSources = {
     computers: async () => [{ name: "Studio", state: "online", hasDisplay: true }],
     start: async (_computer, _display, h) => { hooks = h; return { ok: true, display: DISPLAY, view: { viewer, session: "sr_1", close: async () => {} } }; },
@@ -96,6 +96,28 @@ function story(id: string, title: string, width: number, theme: string, said?: S
   };
 }
 
+const MUSIC = { app: "com.example.music", name: "Music" };
+const PLAYING = [{ app: "com.example.browser", name: "Browser" }, MUSIC, { app: "com.example.calls", name: "Video calls with a long name" }];
+
+/** Whose sound is heard, the screen driven. `open`: with the menu, whose every row stands whole in the panel. */
+function sound(id: string, title: string, width: number, theme: string, choice: SoundChoice, open: boolean, japanese = false): ScreenStory {
+  const s = story(id, title, width, theme, undefined, false, japanese, choice);
+  return {
+    ...s,
+    ready: async () => {
+      await s.ready!();
+      if (!open) return;
+      element("[data-screen-sound]").click();
+      await frame();
+      const panel = element("[data-screen-panel]").getBoundingClientRect();
+      for (const row of document.querySelectorAll("[data-menu-item]")) {
+        const r = row.getBoundingClientRect();
+        if (r.left < panel.left || r.right > panel.right || r.top < panel.top || r.height < 20) throw new Error(`${row.textContent} stands at ${r.left},${r.top} to ${r.right},${r.bottom}, the panel at ${panel.left},${panel.top} to ${panel.right},${panel.bottom}`);
+      }
+    },
+  };
+}
+
 export const SCREEN_STORIES: ScreenStory[] = [
   story("screen-view/watching-narrow", "Another environment's screen, driven, in a narrow panel: the buttons first, what runs under them", 420, "base-light"),
   story("screen-view/watching-wide", "The same in a wide panel: what runs beside the buttons", 860, "base-dark"),
@@ -105,4 +127,9 @@ export const SCREEN_STORIES: ScreenStory[] = [
     .flatMap(([id, title, said]) => ([["narrow", 420], ["wide", 860]] as const).flatMap(([size, width]) => (["light", "dark"] as const).map((theme) => story(`screen-view/${id}-${size}-${theme}`, title, width, `base-${theme}`, said)))),
   story("screen-view/refused-narrow-japanese", "Both lines in a Japanese window", 420, "base-light", REFUSED, false, true),
   story("screen-view/stills-wide-japanese", "A computer without a video encoder, in a Japanese window", 860, "base-dark", NO_ENCODER, false, true),
+  sound("screen-view/sound-narrow", "Whose sound of it is heard: everything, the app in front, or one of those that play now; in a narrow panel", 420, "base-light", { of: "all", apps: PLAYING }, true),
+  sound("screen-view/sound-wide", "The same in a wide panel, with one app chosen", 860, "base-dark", { of: MUSIC, apps: PLAYING }, true),
+  sound("screen-view/sound-not-open", "The chosen app isn't open there any more: silent, and the button says so", 420, "base-light", { of: MUSIC, apps: PLAYING.slice(0, 1), gone: true }, false),
+  sound("screen-view/sound-not-open-menu", "The same, its menu open", 420, "base-dark", { of: MUSIC, apps: PLAYING.slice(0, 1), gone: true }, true),
+  sound("screen-view/sound-japanese", "The menu in a Japanese window", 420, "base-light", { of: "front", apps: PLAYING }, true, true),
 ];

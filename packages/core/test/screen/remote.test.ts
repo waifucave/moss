@@ -12,7 +12,7 @@ import { encodeScreenAck } from "../../src/screen/ack";
 import { CLIPBOARD_ASKED, ClipReader, clipBytes, clipParts, clipProblem, type Clip } from "../../src/screen/clip";
 import { encodeJsonFrame, FrameSplitter, ScreenRemote } from "../../src/screen/remote";
 import { screenRemoteHandlers } from "../../src/screen/remote-methods";
-import { AppDuplex, FakeHelper, configFrame, flush, frameBytes, until } from "./fakes";
+import { AppDuplex, FakeHelper, configFrame, flush, frameBytes, soundFrame, until } from "./fakes";
 
 let stops: (() => void)[] = [];
 afterEach(() => {
@@ -118,6 +118,23 @@ for (const way of ["", ", whose MOSS is older"]) describe(`the app's view watche
     expect(s.b.host.sessions()).toEqual([]);
     expect(s.helper.ops("stop")).toHaveLength(1);
     expect(s.a.list()).toEqual([]);
+  });
+
+  test("the view hears one app there: its choice, who plays and the app's sound go both ways whole", async () => {
+    const s = setup();
+    s.helper.sound = s.helper.appSounds = true;
+    const { app } = await watched(s);
+    await until(() => s.b.host.sessions()[0]?.control === true);
+    s.helper.video(configFrame());
+    app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "hear", app: "com.example.music" }));
+    await until(() => s.helper.ops("sounds").length === 1);
+    expect(s.helper.ops("sounds")[0]!.list).toEqual([{ n: 1, kbps: 96, from: "app", app: "com.example.music" }]);
+    s.helper.video(soundFrame(5, [1, 2], 1));
+    s.helper.event({ ev: "stats", soundApps: [{ app: "com.example.chat", name: "Chat" }], soundGone: [1] });
+    const told = () => app.frames().filter((f) => f[1] === 5).map((f) => JSON.parse(new TextDecoder().decode(f.subarray(16))) as Record<string, unknown>).filter((e) => e.ev === "stats");
+    await until(() => told().length === 1);
+    expect(told()[0]!.soundFrom).toEqual({ apps: [{ app: "com.example.chat", name: "Chat" }], gone: true });
+    expect(app.frames().filter((f) => f[1] === 7)).toEqual([soundFrame(5, [1, 2])]);
   });
 
   test("input from the view reaches B's helper as global points of B's display, and B's cursor comes back as event frames", async () => {

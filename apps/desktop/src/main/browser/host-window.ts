@@ -7,6 +7,7 @@
 // click-through, at opacity 0 where the OS allows it (macOS, Windows; on X11 an empty window shape instead), shown
 // without activating, kept out of screen captures, and its pages never throttled.
 import { BaseWindow, powerSaveBlocker, type WebContents } from "electron";
+import { leaveOut } from "../left-out";
 
 /** Linux: how long a new tab keeps the host's pixel after its page loads, so it has drawn once. */
 const LINUX_UNSHAPED_AFTER_LOAD_MS = 300;
@@ -41,7 +42,7 @@ export class HostWindow {
       ...(windows ? { type: "toolbar" } : {}),
     });
     window.setIgnoreMouseEvents(true);
-    window.setContentProtection(true);
+    leaveOut(window, true);
     if (process.platform !== "linux") window.setOpacity(0);
     if (process.platform === "darwin") {
       window.setHiddenInMissionControl(true);

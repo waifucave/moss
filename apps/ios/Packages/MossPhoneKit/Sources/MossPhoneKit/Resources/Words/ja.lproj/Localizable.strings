@@ -203,6 +203,7 @@
 "All routines" = "すべてのルーチン";
 "All sessions" = "すべてのセッション";
 "All side chats" = "すべてのサイドチャット";
+"All sound" = "すべてのサウンド";
 "All sources" = "すべてのソース";
 "All tasks ({0})" = "すべてのタスク（{0}）";
 "All tasks (%@)" = "すべてのタスク（%1$@）";
@@ -338,6 +339,7 @@
 "App icon {0}" = "アプリアイコン{0}";
 "App icon %@" = "アプリアイコン%1$@";
 "App icon %lld" = "アプリアイコン%1$lld";
+"App in front" = "手前のアプリ";
 "Appearance" = "外観";
 "Applies to new coding sessions on this environment. Existing sessions keep their own level." = "この環境で新しく始めるコーディングセッションに適用されます。既存のセッションのレベルは変わりません。";
 "Applies when this turn ends." = "このターンの終了時に適用します。";
@@ -2111,6 +2113,7 @@
 "No sessions yet. Start one, then share again." = "セッションがありません。開始してからもう一度共有してください。";
 "No settings available here." = "設定できる項目はありません。";
 "No side chats" = "サイドチャットなし";
+"No sound" = "サウンドなし";
 "No steps yet" = "手順はまだありません";
 "No tasks" = "タスクがありません";
 "No thanks" = "いいえ";
@@ -2144,6 +2147,7 @@
 "Not now" = "今はしない";
 "Not offered" = "提供なし";
 "Not on this environment" = "この環境にはありません";
+"Not open there now" = "今は開いていません";
 "Not paired" = "未ペアリング";
 "Not priced" = "料金不明";
 "Not reachable now" = "現在接続できません";
@@ -2260,10 +2264,12 @@
 "Only in the US" = "米国のみ";
 "Only in this AWS Region" = "この AWS リージョンのみ";
 "Only named in the conversation" = "会話で名前が出たのみ";
+"Only one app" = "1つのアプリだけ";
 "Only part of this folder was searched." = "フォルダの一部だけを検索しました。";
 "Only recent sessions were searched." = "最近のセッションだけを検索しました。";
 "Only session commands can reach this server" = "このサーバーに接続できるのはセッションのコマンドだけです";
 "Only text and pictures can be pasted there." = "貼り付けられるのはテキストと画像のみです。";
+"Only the app in front" = "手前のアプリだけ";
 "Only the first folders are shown. You can also enter a path." = "最初のフォルダだけを表示しています。パスを直接入力できます。";
 "Only the session can reach this address." = "このアドレスにはセッション内からのみ接続できます。";
 "Only this time" = "今回のみ";
@@ -4697,6 +4703,9 @@
 "%@ isn't available with “%lld”." = "「%2$lld」では %1$@ を利用できません。";
 "%lld isn't available with “%@”." = "「%2$@」では %1$lld を利用できません。";
 "%lld isn't available with “%lld”." = "「%2$lld」では %1$lld を利用できません。";
+"{0} isn't open" = "{0}は開いていません";
+"%@ isn't open" = "%1$@は開いていません";
+"%lld isn't open" = "%1$lldは開いていません";
 "{0} isn't paired with this phone any more. Open MOSS to pair it again." = "{0}はこのスマートフォンとのペアリングが解除されています。MOSSを開いてもう一度ペアリングしてください。";
 "%@ isn't paired with this phone any more. Open MOSS to pair it again." = "%1$@はこのスマートフォンとのペアリングが解除されています。MOSSを開いてもう一度ペアリングしてください。";
 "%lld isn't paired with this phone any more. Open MOSS to pair it again." = "%1$lldはこのスマートフォンとのペアリングが解除されています。MOSSを開いてもう一度ペアリングしてください。";

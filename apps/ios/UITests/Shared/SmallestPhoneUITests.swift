@@ -311,6 +311,12 @@ final class SmallestPhoneUITests: XCTestCase {
         try reach("screen", holds: "Turn the picture", ends: ["Turn the picture", "Direct touch"])
     }
 
+    func testTheWatchedScreensSound() throws {
+        open(["-screen", code ? "environments" : "home", "-scenario", "screenShare", "-environmentScreen", "Studio"])
+        press(app.buttons["screen-sound"].firstMatch)
+        try reach("screen-sound", holds: "All sound", ends: ["All sound", "No sound"])
+    }
+
     // MARK: MOSS
 
     /// A held message: the reactions over it and what can be done with it stand on the screen whole. It doesn't scroll.

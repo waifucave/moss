@@ -11,7 +11,7 @@
 //     report for both logs go only to a computer that says it knows them (it sent its own numbers).
 //   * Input. Pointer points are the display's own; keys are the computer's virtual key codes; what is held (buttons, keys) is released
 //     when the view is hidden, loses the focus or closes.
-import type { ScreenControlStats, ScreenInput } from "@waifucave/moss-protocol";
+import type { ScreenControlStats, ScreenInput, ScreenSoundApp, ScreenViewerNote } from "@waifucave/moss-protocol";
 import { clipLines, pasteProblem, type Pasted } from "./clip";
 import { encodeAck, encodeInput, FrameReader, TEXT_MAX, type Config, type Ended, type ScreenFrame } from "./frames";
 import { browserSound, type SoundOut } from "./sound";
@@ -70,7 +70,14 @@ export interface ViewerState {
   session?: "locked" | "otherUser";
   /** Whether the computer is heard here; absent when it can't send its sound. */
   sound?: "on" | "off";
+  /** Whose sound is heard, or would be; absent when the computer can only send all of it. */
+  soundFrom?: SoundChoice;
 }
+
+/** Everything the computer plays, whichever app is in front there, or one app. */
+export type SoundOf = "all" | "front" | ScreenSoundApp;
+/** The choice, the apps that play something there now, and `gone` while the chosen app isn't open there: then nothing is heard. */
+export interface SoundChoice { of: SoundOf; apps: ScreenSoundApp[]; gone?: true }
 
 export interface ViewerOptions {
   /** The watched display's size in points: where a pointer is, and what the cursor's points are relative to. */
@@ -163,6 +170,7 @@ export class ScreenViewer {
   /** What plays the computer's sound while it is on, and whether the person wanted it before the computer said that it can. */
   #sound: SoundOut | undefined;
   #wantsSound = false;
+  #soundOf: SoundOf = "all";
   /** The computer takes a paste and sends what is copied there. */
   #clips = false;
   #saidOwn = false;
@@ -248,6 +256,10 @@ export class ScreenViewer {
       this.#set({ sound: "off" });
       if (this.#wantsSound) this.setSound(true);
     }
+    if (stats.soundFrom !== undefined) {
+      const now: SoundChoice = { of: this.#soundOf, apps: stats.soundFrom.apps, ...(stats.soundFrom.gone === true && typeof this.#soundOf === "object" ? { gone: true as const } : {}) };
+      if (JSON.stringify(now) !== JSON.stringify(this.#state.soundFrom)) this.#set({ soundFrom: now });
+    }
     const session = stats.otherUser === true ? "otherUser" : stats.locked === true ? "locked" : undefined;
     if (session !== this.#state.session) this.#set({ session });
   }
@@ -275,8 +287,27 @@ export class ScreenViewer {
     if (on) this.#sound = (this.#o.player ?? browserSound)();
     else this.#silence();
     if (on && this.#sound === undefined) return;
-    this.#write(encodeInput({ kind: "sound", on }));
+    this.#write(encodeInput(on ? this.#hearing() : { kind: "sound", on: false }));
     this.#set({ sound: on ? "on" : "off" });
+  }
+
+  /** What tells the computer whose sound is wanted. Everything goes by the note every version knows; the others by one that an older MOSS in between leaves
+   *  out, so that it is silent there and never everything. */
+  #hearing(): ScreenViewerNote {
+    const of = this.#soundOf;
+    return of === "all" ? { kind: "sound", on: true } : of === "front" ? { kind: "hear" } : { kind: "hear", app: of.app };
+  }
+
+  /** Hears everything, the app in front or one app from now on, for this session alone. Only where the computer offers it (`soundFrom` in the state). */
+  hear(of: SoundOf): void {
+    const from = this.#state.soundFrom;
+    if (this.#closed || from === undefined) return;
+    const on = this.#state.sound === "on";
+    const same = JSON.stringify(of) === JSON.stringify(this.#soundOf);
+    this.#soundOf = of;
+    if (!same) this.#set({ soundFrom: { of, apps: from.apps } });
+    if (!on) this.setSound(true);
+    else if (!same) this.#write(encodeInput(this.#hearing()));
   }
 
   #silence(): void {

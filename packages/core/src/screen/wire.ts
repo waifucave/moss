@@ -105,3 +105,13 @@ export function peekFrame(frame: Uint8Array): FrameHead | undefined {
   if (view.getUint32(12) !== frame.byteLength - FRAME_HEADER_BYTES) return undefined;
   return { kind, key: (view.getUint8(2) & 1) === 1, timestamp: Number(view.getBigInt64(4)) };
 }
+
+/** Which of the sounds asked for a packet is (`n` in the helper's `sounds`), which the helper writes in the flags' place. */
+export const soundNumber = (frame: Uint8Array): number => frame[2]!;
+/** The same packet as a viewer gets it: its flags are 0. */
+export function plainSound(frame: Uint8Array): Uint8Array {
+  if (frame[2] === 0) return frame;
+  const out = frame.slice();
+  out[2] = 0;
+  return out;
+}

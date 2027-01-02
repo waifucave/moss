@@ -40,6 +40,9 @@ import com.waifucave.moss.phone.model.ScreenClip
 import com.waifucave.moss.phone.model.ScreenCursorEvent
 import com.waifucave.moss.phone.model.ScreenInput
 import com.waifucave.moss.phone.model.ScreenKeys
+import com.waifucave.moss.phone.model.ScreenPath
+import com.waifucave.moss.phone.model.ScreenSession
+import com.waifucave.moss.phone.model.ScreenSoundOffer
 import com.waifucave.moss.phone.model.TabEndReason
 import com.waifucave.moss.phone.model.TabPiece
 import com.waifucave.moss.phone.model.TabVideoCodec
@@ -267,7 +270,38 @@ class ScreenWatchViewTest {
         assertTrue(watch.sound.isEmpty())
         rule.onNodeWithContentDescription("Sound").performClick()
         rule.waitForIdle()
-        assertEquals(true, watch.sound.first())
+        for (tag in listOf("screen-sound-all", "screen-sound-front", "screen-sound-com.example.browser", "screen-sound-com.example.music", "screen-sound-none")) assertTrue(tag, rule.onNodeWithTag(tag).isShown())
+        menu("screen-sound-all", "sound")
+        assertEquals(listOf(true), watch.sound)
+        says("On")
+        rule.onNodeWithContentDescription("Sound").performClick()
+        menu("screen-sound-com.example.music")
+        assertEquals(listOf("com.example.music"), watch.heard)
+        says("Music")
+        picture("sound-app")
+        // It ends there: silent, and it says so.
+        watch.say(ScreenCursorEvent.Session(ScreenSession(sound = true, clip = true, path = ScreenPath.direct, soundFrom = ScreenSoundOffer(emptyList(), gone = true))))
+        rule.waitUntil(10_000) { rule.waitForIdle(); rule.onNodeWithText("Music isn't open").isShown() }
+        rule.onNodeWithContentDescription("Sound").performClick()
+        rule.waitForIdle()
+        assertTrue(rule.onNodeWithText("Not open there now").isShown())
+        menu("screen-sound-none", "sound-gone")
+        assertEquals(listOf(true, false), watch.sound)
+        says("Off")
+    }
+
+    private fun says(words: String) { rule.waitForIdle(); rule.onNodeWithTag("screen-sound").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, words)) }
+
+    /** An environment whose MOSS sends only everything: the button is the switch it was. */
+    @Test fun anOlderEnvironmentsSoundIsASwitch() {
+        open()
+        watch.say(ScreenCursorEvent.Session(ScreenSession(sound = true, clip = true, path = ScreenPath.direct)))
+        rule.waitUntil(10_000) { rule.waitForIdle(); rule.onNodeWithContentDescription("Sound").isShown() }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Sound").performClick()
+        says("On")
+        assertEquals(listOf(true), watch.sound)
+        assertEquals(emptyList<String>(), watch.heard)
     }
 
     @Test fun moreHoldsTheDisplaysDirectTouchAndHowTheWatchRuns() {
@@ -329,7 +363,11 @@ class ScreenWatchViewTest {
         rule.onNodeWithContentDescription("More").performClick()
         rule.waitForIdle()
         for (tag in listOf("screen-turn", "screen-show-1", "screen-show-2", "screen-copy", "screen-paste", "screen-sound", "screen-direct-touch")) assertTrue(tag, rule.onNodeWithTag(tag).isShown())
-        menu("screen-copy", "side-more")
+        menu("screen-sound", "side-more")
+        menu("screen-sound-front", "side-sound")
+        assertEquals(listOf("front"), watch.heard)
+        rule.onNodeWithContentDescription("More").performClick()
+        menu("screen-copy")
         picture("side")
         rule.onNodeWithContentDescription("Keyboard").performClick()
         rule.waitForIdle()

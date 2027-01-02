@@ -2,9 +2,9 @@
 // and stills, the key table, pointer points, release on hide, and stop on close. Fakes stand for the decoders, the draw and the uplink.
 import { cursorTransform } from "../src/screen-viewer/point";
 import { describe, expect, test } from "bun:test";
-import { SCREEN_CLIP_MAX, SCREEN_CLIP_PART, SCREEN_CLIP_RELAY_MAX, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_FRAME_SOUND, SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
+import { SCREEN_CLIP_MAX, SCREEN_CLIP_PART, SCREEN_CLIP_RELAY_MAX, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_FRAME_SOUND, SCREEN_RELAY_NOTICE, SCREEN_SOUND_APPS_MAX, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
 import {
-  CLIP_MAX, CLIP_PART, CLIP_RELAY_MAX, displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, limitLine, numbersLine, pastedOf, Playhead, RELAY_NOTICE, SOUND_IN_HAND_S, SOUND_LAG_MAX_S, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, OWN_CLIPBOARD, ScreenViewer, wheelPixels,
+  CLIP_MAX, CLIP_PART, CLIP_RELAY_MAX, displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, limitLine, numbersLine, pastedOf, Playhead, RELAY_NOTICE, SOUND_APPS_MAX, SOUND_IN_HAND_S, SOUND_LAG_MAX_S, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, OWN_CLIPBOARD, ScreenViewer, wheelPixels,
   type Decoders, type Picture, type SoundOut, type ViewerOptions, type ViewerNumbers, type ViewerState,
 } from "../src/screen-viewer";
 
@@ -697,6 +697,42 @@ describe("the computer's sound", () => {
     none.viewer.setSound(true);
     expect(none.viewer.state.sound).toBe("off");
     expect((await none.inputs$()).some((i: { kind: string }) => i.kind === "sound")).toBe(false);
+  });
+
+  const offers = (soundFrom: unknown) => frame(5, 0, 0n, json({ ev: "stats", path: "lan", fps: 1, kbps: 1, maxKbps: 1, sound: true, soundFrom }));
+  const MUSIC = { app: "com.example.music", name: "Music" };
+
+  test("one app, or the one in front, is asked for by a note of its own, and never along with everything", async () => {
+    const { m, player: p } = player();
+    const r = rig({ player: p });
+    r.viewer.setSound(true);
+    r.viewer.feed(offers({ apps: [MUSIC, { app: "", name: "x" }, null, { app: "a" }] }));
+    expect(r.viewer.state).toMatchObject({ sound: "on", soundFrom: { of: "all", apps: [MUSIC] } });
+    r.viewer.hear(MUSIC);
+    r.viewer.hear(MUSIC);
+    r.viewer.feed(offers({ apps: [], gone: true }));
+    expect(r.viewer.state.soundFrom).toEqual({ of: MUSIC, apps: [], gone: true });
+    r.viewer.hear("front");
+    expect(r.viewer.state.soundFrom).toEqual({ of: "front", apps: [] });
+    // Off and on again, the choice is the same; the player goes on through a change of it.
+    r.viewer.setSound(false);
+    r.viewer.setSound(true);
+    r.viewer.hear("all");
+    expect([m.made, m.closed]).toEqual([2, 1]);
+    expect((await r.inputs$()).filter((i: { kind: string }) => i.kind === "sound" || i.kind === "hear")).toEqual([
+      { kind: "sound", on: true }, { kind: "hear", app: MUSIC.app }, { kind: "hear" }, { kind: "sound", on: false }, { kind: "hear" }, { kind: "sound", on: true },
+    ]);
+  });
+
+  test("a computer that can only send everything offers no choice, and none is asked of it", async () => {
+    const { player: p } = player();
+    const r = rig({ player: p });
+    r.viewer.feed(can);
+    r.viewer.setSound(true);
+    r.viewer.hear(MUSIC);
+    expect([r.viewer.state.soundFrom, r.viewer.state.sound]).toEqual([undefined, "on"]);
+    expect((await r.inputs$()).some((i: { kind: string }) => i.kind === "hear")).toBe(false);
+    expect(SOUND_APPS_MAX).toBe(SCREEN_SOUND_APPS_MAX);
   });
 
   test("pieces follow one another; after a gap a little is kept in hand, and what would lag too far is left out", () => {

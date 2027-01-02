@@ -17,10 +17,29 @@ public enum ScreenPath: String, Sendable { case lan, direct, relay }
 /// Why there are no more pictures than there are (`ScreenLimit`).
 public enum ScreenLimit: String, Sendable { case relay, shared, preview, encoder, link, busy, quiet }
 
+/// An app there whose sound can be had: what the computer knows it by, and its name.
+public struct SoundingApp: Sendable, Hashable, Identifiable {
+    public var id: String
+    public var name: String
+    public init(id: String, name: String) { self.id = id; self.name = name }
+}
+
+/// Whose sound is heard: everything the computer plays, whichever app is in front there, or one app.
+public enum ScreenSoundSource: Sendable, Hashable { case all, front, app(SoundingApp) }
+
+/// Whose sound can be had (`soundFrom`): the apps that play something there now. `gone`: the app this phone chose isn't open there, and nothing is heard.
+public struct ScreenSoundOffer: Sendable, Equatable {
+    public var apps: [SoundingApp]
+    public var gone: Bool
+    public init(apps: [SoundingApp], gone: Bool = false) { self.apps = apps; self.gone = gone }
+}
+
 /// What the computer offers and what is on its screen (`stats` on the control stream), said when it changes.
 public struct ScreenSession: Sendable, Equatable {
     /// It can send what it plays.
     public var sound: Bool
+    /// It can send the sound of one app, or of the one in front; nil: all of it or none.
+    public var soundFrom: ScreenSoundOffer?
     /// It takes a paste and sends what is copied there.
     public var clip: Bool
     public var path: ScreenPath?
@@ -29,8 +48,8 @@ public struct ScreenSession: Sendable, Equatable {
     public var locked: Bool
     /// Another user's session is on that screen.
     public var otherUser: Bool
-    public init(sound: Bool = false, clip: Bool = false, path: ScreenPath? = nil, limit: ScreenLimit? = nil, locked: Bool = false, otherUser: Bool = false) {
-        self.sound = sound; self.clip = clip; self.path = path; self.limit = limit; self.locked = locked; self.otherUser = otherUser
+    public init(sound: Bool = false, clip: Bool = false, path: ScreenPath? = nil, limit: ScreenLimit? = nil, locked: Bool = false, otherUser: Bool = false, soundFrom: ScreenSoundOffer? = nil) {
+        self.soundFrom = soundFrom; self.sound = sound; self.clip = clip; self.path = path; self.limit = limit; self.locked = locked; self.otherUser = otherUser
     }
 
     /// What to say when that screen doesn't show the person's desktop.

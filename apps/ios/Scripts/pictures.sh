@@ -169,7 +169,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
       model-menu|model-menu-other) test=testModelMenu ;;
-      screen-watch-more|screen-watch-clipboard|screen-watch-pasted) test=testScreenButtons ;;
+      screen-watch-more|screen-watch-clipboard|screen-watch-pasted|screen-watch-sound-menu|screen-watch-sound-app) test=testScreenButtons ;;
       screen-watch-*) test=testScreen ;;
     esac
     if [ -n "$test" ]; then
@@ -565,6 +565,8 @@ for AP in light dark; do
   if [ "$LABEL" = after ] || grep -q 'func testScreenButtons(' UITests/MOSSCode/CodeLayoutPictures.swift; then
     for n in more clipboard pasted; do shoot $AP code $CODE screen-watch-$n; done
   fi
+  # Which sound is heard: new with this, so there is none before.
+  if [ "$LABEL" = after ]; then for n in menu app; do shoot $AP code $CODE screen-watch-sound-$n; done; fi
   shoot $AP code $CODE environment-screen-unpaired -screen environments -scenario codeLayout -environmentScreen Notebook
   shoot $AP moss $MOSS environment-screen-row -screen conversation -scenario quiet -open alpha -settingsTab files
   shoot $AP moss $MOSS environment-screen-which -screen conversation -scenario multiHost -open alpha -settingsTab files -environmentScreen '?'

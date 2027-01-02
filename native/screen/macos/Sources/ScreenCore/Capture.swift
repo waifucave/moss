@@ -6,6 +6,25 @@ import CoreVideo
 
 public enum CaptureError: Error { case noDisplay }
 
+/// The word MOSS's apps give about their windows (`LeftOut.word`), for one that waits for it. macOS hands it over on the main thread's run loop, so a
+/// program that wants it has to run one.
+final class WindowsWord: @unchecked Sendable {
+    private let said = DispatchSemaphore(value: 0)
+    private var token: NSObjectProtocol?
+
+    init() {
+        token = DistributedNotificationCenter.default().addObserver(forName: LeftOut.word, object: nil, queue: nil) { [said] _ in said.signal() }
+    }
+    deinit { if let t = token { DistributedNotificationCenter.default().removeObserver(t) } }
+
+    /// Whether it came within that time; several that came together are one.
+    func wait(seconds: Double) -> Bool {
+        guard said.wait(timeout: .now() + seconds) == .success else { return false }
+        while said.wait(timeout: .now()) == .success {}
+        return true
+    }
+}
+
 public struct CursorInfo {
     public var x: Double
     public var y: Double
@@ -40,6 +59,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private var _lastDirty = ""
     private var _statuses: [Int: Int] = [:]
     private var _noInfo = 0
+    private var _refilters = 0
 
     public var delivered: Int { lock.lock(); defer { lock.unlock() }; return _delivered }
     /// What the last frame said it changed: the number of rectangles and their union, in pixels.
@@ -50,6 +70,8 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         lock.lock(); defer { lock.unlock() }
         return _statuses.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",") + " noInfo=\(_noInfo)"
     }
+    /// How often the filter was made again while the stream ran.
+    public var refilters: Int { lock.lock(); defer { lock.unlock() }; return _refilters }
     public var skippedEmpty: Int { lock.lock(); defer { lock.unlock() }; return _skipped }
 
     /// Called, once per failure, when the system ends the stream on its own (a display unplugged, a sleep, an error in ScreenCaptureKit).
@@ -69,7 +91,9 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     /// Starts the stream; returns the picture size in pixels. `size` asks for a smaller picture than the display's own
     /// (ScreenCaptureKit scales it), both sides even.
     public func start(displayID: CGDirectDisplayID? = nil, fps: Int = 60, queueDepth: Int = 4, size: (width: Int, height: Int)? = nil, handler: @escaping Handler) async throws -> (width: Int, height: Int) {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        // Heard from before the first look on, so no word falls between the two.
+        let word = WindowsWord()
+        let content = try await ScreenCapture.windows()
         guard let d = content.displays.first(where: { $0.displayID == (displayID ?? CGMainDisplayID()) }) ?? (displayID == nil ? content.displays.first : nil) else {
             throw CaptureError.noDisplay
         }
@@ -84,31 +108,48 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         cfg.showsCursor = false
         self.handler = handler
         // MOSS's own windows that asked to be left out, as they are now; `follow` keeps to them while the stream runs.
-        let out = LeftOut.now()
-        let s = SCStream(filter: SCContentFilter(display: d, excludingWindows: content.windows.filter { out.contains($0.windowID) }), configuration: cfg, delegate: self)
+        let out = LeftOut.now(), excluded = content.windows.filter { out.contains($0.windowID) }
+        let s = SCStream(filter: SCContentFilter(display: d, excludingWindows: excluded), configuration: cfg, delegate: self)
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "screen.capture", autoreleaseFrequency: .workItem))
         try await s.startCapture()
         // Nobody waited for it: it isn't left running.
         if takeOrLeave(s) { try? await s.stopCapture(); throw CancellationError() }
-        follow(s, display: d.displayID, leaving: out)
+        follow(s, display: d.displayID, word: word, leaving: FilterInForce(wanted: out, found: Set(excluded.map(\.windowID))))
         return (w, h)
     }
 
-    /// Such a window that comes, goes or changes its mind while the stream runs: looked for once a second.
-    private func follow(_ s: SCStream, display: CGDirectDisplayID, leaving first: Set<CGWindowID>) {
-        Task.detached { [weak self] in
-            var said = first
+    /// Those not on the screen count too: one that is made and not shown yet is known before it is seen.
+    private static func windows() async throws -> SCShareableContent {
+        try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+    }
+
+    /// Such a window that comes, goes or changes its mind while the stream runs: looked for when MOSS's apps say so, and once a second whatever they say.
+    /// The list alone decides, so a word for nothing, or a window that only moved, changes nothing.
+    private func follow(_ s: SCStream, display: CGDirectDisplayID, word: WindowsWord, leaving first: FilterInForce) {
+        let t = Thread { [weak self] in
+            var times = LookTimes(), filter = first
             while true {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                let said = word.wait(seconds: times.wait)
                 guard let self, self.runs(s) else { return }
-                let out = LeftOut.now()
-                if out == said { continue }
-                guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
-                      let d = content.displays.first(where: { $0.displayID == display }) else { continue }
-                do { try await s.updateContentFilter(SCContentFilter(display: d, excludingWindows: content.windows.filter { out.contains($0.windowID) })) } catch { continue }
-                said = out
+                times.looked(onWord: said)
+                autoreleasepool {
+                    let out = LeftOut.now()
+                    if filter.stands(for: out), !(filter.young && times.atRest) { return }
+                    guard let found = try? Blocking.run(seconds: 3, { () -> Set<CGWindowID>? in
+                        let content = try await ScreenCapture.windows()
+                        guard let d = content.displays.first(where: { $0.displayID == display }) else { return nil }
+                        let excluded = content.windows.filter { out.contains($0.windowID) }
+                        try await s.updateContentFilter(SCContentFilter(display: d, excludingWindows: excluded))
+                        return Set(excluded.map(\.windowID))
+                    }) else { return }
+                    filter.made(wanted: out, found: found)
+                    if filter.young, times.atRest { times.onceMore() }
+                    self.lock.lock(); self._refilters += 1; self.lock.unlock()
+                }
             }
         }
+        t.name = "screen.leftout"
+        t.start()
     }
     private func runs(_ s: SCStream) -> Bool {
         lock.lock(); defer { lock.unlock() }

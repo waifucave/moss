@@ -78,7 +78,8 @@ class ScreenWatchImpl(private val w: CScreen) : ScreenWatching {
             is CCursorEvent.CursorShape -> ScreenCursorEvent.Shape(e.shapeId, e.png, Pt(e.hotspotX, e.hotspotY))
             is CCursorEvent.SharpCursorShape -> ScreenCursorEvent.Shape(e.shapeId, e.png, Pt(e.hotspotX, e.hotspotY), e.scale)
             is CCursorEvent.Session -> ScreenCursorEvent.Session(
-                ScreenSession(e.sound, e.clip, ScreenPath.entries.firstOrNull { it.name == e.path }, ScreenLimit.entries.firstOrNull { it.name == e.limit }, e.locked, e.otherUser),
+                ScreenSession(e.sound, e.clip, ScreenPath.entries.firstOrNull { it.name == e.path }, ScreenLimit.entries.firstOrNull { it.name == e.limit }, e.locked, e.otherUser,
+                    e.soundFrom?.let { o -> ScreenSoundOffer(o.apps.map { SoundingApp(it.app, it.name) }, o.gone) }),
             )
             is CCursorEvent.Mark -> ScreenCursorEvent.Mark(e.id.toLong(), e.atUs)
             is CCursorEvent.CopiedText -> ScreenCursorEvent.Copied(ScreenClip.Text(e.text))
@@ -88,6 +89,7 @@ class ScreenWatchImpl(private val w: CScreen) : ScreenWatching {
 
     override suspend fun nextSound(): ByteArray? = withContext(Dispatchers.IO) { w.nextSound() }?.opus
     override fun setSound(on: Boolean) { said { w.setSound(on) } }
+    override fun hear(app: String?) { said { w.hear(app) } }
     override fun takeCopies() { said { w.takeCopies() } }
     override fun paste(clip: ScreenClip) {
         try {

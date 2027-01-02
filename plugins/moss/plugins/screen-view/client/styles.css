@@ -214,13 +214,48 @@
   flex-direction: column;
 }
 
-/* The words and the buttons stay on one line together, beside the numbers or over them. */
+/* The words and the buttons stay on one line together, beside the numbers or over them; where a narrow panel has no room for all of them, on two. */
 .cl-screen__controls {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--moss-space-s);
   white-space: nowrap;
+}
+
+/* Whose sound is heard: the choice, no wider than a short name, and its menu over the button. */
+.cl-screen__sound {
+  position: relative;
+  display: inline-flex;
+}
+
+.cl-screen__sound > button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--moss-space-xs);
+}
+
+.cl-screen__sound-now {
+  overflow: hidden;
+  max-width: 9em;
+}
+
+.cl-screen__sound-icon {
+  flex: none;
+}
+
+.cl-screen__sound-menu {
+  position: absolute;
+  z-index: 3;
+  inset-block-end: 100%;
+  inset-inline-end: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(240px, 90vw);
+  --cl-menu-width: 240px;
+  padding-block-end: 6px;
 }
 
 .cl-screen__away {

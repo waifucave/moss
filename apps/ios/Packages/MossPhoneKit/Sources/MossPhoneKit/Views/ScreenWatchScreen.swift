@@ -453,7 +453,7 @@ public struct ScreenWatchScreen: View {
     /// Upright, in a row under the picture.
     @ViewBuilder private var buttons: some View {
         clipboardButton
-        soundButton
+        soundButton(says: true)
         if displays.count > 1 {
             Menu { ScreenDisplayPicker(displays: displays, shown: model.display.id, show: show) } label: { face(.monitor) }
                 .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Display").accessibilityIdentifier("screen-displays")
@@ -468,8 +468,12 @@ public struct ScreenWatchScreen: View {
         }
     }
 
-    @ViewBuilder private var soundButton: some View {
-        if model.canHear {
+    private var soundButton: some View { soundButton(says: false) }
+    /// `says`: whose sound it is stands beside the sign, where there is room for it.
+    @ViewBuilder private func soundButton(says: Bool) -> some View {
+        if model.canChooseSound {
+            ScreenSoundButton(model: model, says: says)
+        } else if model.canHear {
             control(model.hears ? .volume : .mute, phoneText("Sound"), "screen-sound") { model.setSound(!model.hears) }
                 .accessibilityValue(model.hears ? phoneText("On") : phoneText("Off"))
         }
@@ -490,10 +494,11 @@ public struct ScreenWatchScreen: View {
     /// Another display of the same computer, in the same place.
     private func show(_ id: UInt32) {
         guard id != model.display.id, let next = displays.first(where: { $0.id == id }) else { return }
-        let direct = model.directTouch, hears = model.hears
+        let direct = model.directTouch, hears = model.hears, source = model.soundSource
         model.stop()
         model = watch(next)
         model.directTouch = direct
+        model.soundSource = source
         model.wantsSound = hears
     }
 

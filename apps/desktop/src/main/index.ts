@@ -71,6 +71,7 @@ import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle, followInstalledHost } from "@waifucave/moss-app-release/dev-copy";
 import { watchAway, WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WINDOW_RESTING_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { LAYER_CALL_MAX, LayerLinks } from "./layer-links";
+import { leaveOut } from "./left-out";
 import { placeWindow, TitleDrag } from "./ui/window-drag";
 import { KeyLog, PasteModes, keyBytes, preparePaste } from "./terminal-input";
 import { OWN_ELEMENT, SealedFrames } from "./sealed";
@@ -4739,7 +4740,7 @@ function syncSurfaces(): void {
     }
     if (floats && !wayland && w.window.alwaysOnTop === true) win.setAlwaysOnTop(true, process.platform === "darwin" && !w.moves ? "status" : "floating");
     // Out of pictures and recordings of the screen until its part asks (macOS and Windows; Linux has no such word).
-    if (w.moves) win.setContentProtection(true);
+    if (w.moves) leaveOut(win, true);
     const placement = w.window.placement?.[os];
     const s: Surface = {
       win, id: w.id, ref: w.ref, pluginId: w.pluginId, floats, stepsAside: w.stepsAside, tap: w.tap, rests: false, moves: w.moves, stands: false, withApps: w.withApps, size: { width: 480, height: 320 }, overFullScreen: false, inPictures: false, filled: false, regions: [], ...(placement !== undefined ? { placement } : {}),
@@ -4853,7 +4854,7 @@ function steerMovable(s: Surface, request: Record<string, unknown>): void {
     s.overFullScreen = request.overFullScreen;
     if (process.platform === "darwin" && s.floats) s.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: s.overFullScreen, skipTransformProcessType: true });
   }
-  if (typeof request.inPictures === "boolean" && request.inPictures !== s.inPictures) { s.inPictures = request.inPictures; s.win.setContentProtection(!s.inPictures); scheduleSurfacesReport(); }
+  if (typeof request.inPictures === "boolean" && request.inPictures !== s.inPictures) { s.inPictures = request.inPictures; leaveOut(s.win, !s.inPictures); scheduleSurfacesReport(); }
   if (typeof request.visible === "boolean") s.wantsVisible = request.visible;
   if (request.move === true) startMove(s);
   if (typeof request.away === "boolean" && (request.away || s.floats)) setSurfaceMode(s, request.away ? "hidden" : "auto", request.away ? "by the person, on it" : "by the person, in its settings");
