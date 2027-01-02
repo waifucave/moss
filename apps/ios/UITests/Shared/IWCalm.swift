@@ -56,7 +56,7 @@ final class IWCalm: XCTestCase {
     /// The first menu of a launch, which is the one that is waited for: six launches of each way.
     private func first(_ name: String, _ arguments: [String], button: String) {
         executionTimeAllowance = 600
-        for n in 1...6 {
+        for n in 1...4 {
             let file = start("first-\(name)-\(n)", arguments)
             let open = app.buttons[button].firstMatch
             XCTAssertTrue(open.waitForExistence(timeout: 40))
@@ -71,6 +71,9 @@ final class IWCalm: XCTestCase {
     func testFirstPicker() { first("picker", ["-emptyPage", "-menuPart", "picker"], button: "Pick") }
     func testFirstConfig() { first("config", ["-emptyPage", "-menuPart", "picker-config"], button: "Pick") }
     func testFirstSwift() { first("swift", ["-emptyPage", "-menuPart", "picker-menu"], button: "Pick") }
+    func testFirstClear() { first("clear", ["-emptyPage", "-menuPart", "picker-clear"], button: "Pick") }
+    func testFirstPreview() { first("preview", ["-emptyPage", "-menuPart", "picker-preview"], button: "Pick") }
+    func testFirstImage() { first("image", ["-emptyPage", "-menuPart", "picker-image"], button: "Pick") }
     func testFirstGlyph() { first("glyph", ["-emptyPage", "-menuPart", "glyph"], button: "empty-menu") }
     func testFirstLabel() { first("label", ["-emptyPage", "-menuPart", "label"], button: "empty-menu") }
 

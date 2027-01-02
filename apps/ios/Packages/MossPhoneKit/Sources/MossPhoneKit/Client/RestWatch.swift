@@ -86,6 +86,11 @@ private struct TrialPicker: View {
                     Menu { ForEach(options) { o in Button(o.title) { chosen = o.id } } } label: {
                         HStack(spacing: 4) { Text(chosen).fadesWhenLong(wrapLines: 2); MossGlyph(.chevronsVertical, size: 14) }.frame(minWidth: 44, minHeight: 44)
                     }.accessibilityLabel(Text(verbatim: "Pick"))
+                case "picker-clear":
+                    Text(chosen).frame(minWidth: 44, minHeight: 44).accessibilityHidden(true).overlay {
+                        Menu { ForEach(options) { o in Toggle(o.title, isOn: Binding(get: { o.selected }, set: { _ in chosen = o.id })) } } label: { Color.clear.contentShape(.rect) }
+                            .accessibilityLabel(Text(verbatim: "Pick")).accessibilityValue(Text(chosen))
+                    }
                 default: Text(chosen).frame(minWidth: 44, minHeight: 44).accessibilityHidden(true).overlay { TrialButton(way: way, options: options) { chosen = $0 } }
                 }
             }
@@ -97,7 +102,8 @@ private struct TrialButton: UIViewRepresentable {
     let options: [MenuOption]
     let choose: (String) -> Void
     func makeUIView(context: Context) -> UIButton {
-        let button = way == "picker-config" ? UIButton(configuration: .plain()) : UIButton(type: .custom)
+        let button = way == "picker-config" ? UIButton(configuration: .plain()) : way == "picker-preview" ? ItsOwnPreview(type: .custom) : UIButton(type: .custom)
+        if way == "picker-image" { button.setImage(UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).image { _ in }, for: .normal) }
         if way == "picker-titled" { button.setTitle("One", for: .normal); button.setTitleColor(.clear, for: .normal) }
         button.showsMenuAsPrimaryAction = true
         button.accessibilityLabel = "Pick"
@@ -105,6 +111,14 @@ private struct TrialButton: UIViewRepresentable {
     }
     func updateUIView(_ button: UIButton, context: Context) {
         button.menu = UIMenu(children: options.map { o in UIAction(title: o.title, state: o.selected ? .on : .off) { _ in choose(o.id) } })
+    }
+}
+
+private final class ItsOwnPreview: UIButton {
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? {
+        let p = UIPreviewParameters()
+        p.backgroundColor = .clear
+        return UITargetedPreview(view: self, parameters: p)
     }
 }
 
