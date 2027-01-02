@@ -37,6 +37,13 @@ final class PhoneCoreTests: XCTestCase {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// For one look: what the read does where nobody listens, and where who listens says nothing.
+    func testNobodyListens() throws {
+        let began = Date()
+        let got = try? fromRunner(8799)
+        print("PC ONE closed port: \(got.map { "read \($0.count) characters" } ?? "threw") after \(Date().timeIntervalSince(began)) s")
+    }
+
     func testPairsWithTheEngineAndAnswersTheCardItShows() async throws {
         guard ProcessInfo.processInfo.environment["MOSS_PC_ENGINE"] == "1" else { throw XCTSkip("no engine (MOSS_PC_ENGINE=1)") }
         let qr = try fromRunner(8787)
