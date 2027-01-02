@@ -48,12 +48,10 @@ final class CalmWatch: NSObject, @unchecked Sendable {
         timer = t
     }
 
-    /// What the windows did in this time, by the window's `tag`: how often something in it was laid out or set anew. Nothing, where its page rests.
-    @MainActor static func work(in time: Duration) async -> [Int: Int] {
+    /// What the windows did since this was asked last, by the window's `tag`: how often something in it was laid out or set anew. Nothing, where its page rests.
+    @MainActor static func work() -> [Int: Int] {
         if !shared.hears { shared.hears = true; listens() }
-        shared.windows.withLock { $0 = [:] }
-        try? await Task.sleep(for: time)
-        return shared.windows.withLock { $0 }
+        return shared.windows.withLock { w in defer { w = [:] }; return w }
     }
     /// How often each of our views that say so was drawn in this time.
     @MainActor static func pictures(in time: Duration) async -> [String: Int] {

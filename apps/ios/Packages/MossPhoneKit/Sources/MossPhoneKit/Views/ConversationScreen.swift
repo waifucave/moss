@@ -1251,6 +1251,7 @@ struct MessageRow: View, Equatable {
     var body: some View {
         #if DEBUG
         let _ = CalmWatch.drew("row")
+        let _ = PageTimes.shared.drawsRow()
         #endif
         if let room, !(message.role == .bot && visual != nil && pieces != nil) {
             // One bubble, or a row that is none: it moves as a whole.

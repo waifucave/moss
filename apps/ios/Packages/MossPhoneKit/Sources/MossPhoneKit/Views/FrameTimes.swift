@@ -14,9 +14,12 @@ final class FrameCount: NSObject {
     /// Rows that came in since the last picture, and the most that did for one.
     var rows = 0
     private(set) var mostRows = 0
+    /// Rows drawn at all since the last picture (those that came in, and those that were drawn again), and the most.
+    var draws = 0
+    private(set) var mostDraws = 0
     func start() {
         link?.invalidate()
-        (before, took, dropped, rows, mostRows) = (nil, [], 0, 0, 0)
+        (before, took, dropped, rows, mostRows, draws, mostDraws) = (nil, [], 0, 0, 0, 0, 0)
         let l = CADisplayLink(target: self, selector: #selector(frame))
         l.add(to: .main, forMode: .common)
         link = l
@@ -24,8 +27,8 @@ final class FrameCount: NSObject {
     func stop() { link?.invalidate(); link = nil }
     @objc private func frame(_ l: CADisplayLink) {
         defer { before = l.timestamp }
-        mostRows = max(mostRows, rows)
-        rows = 0
+        (mostRows, mostDraws) = (max(mostRows, rows), max(mostDraws, draws))
+        (rows, draws) = (0, 0)
         guard let before, l.duration > 0 else { return }
         took.append(l.timestamp - before)
         dropped += max(0, Int(((l.timestamp - before) / l.duration).rounded()) - 1)
@@ -48,6 +51,7 @@ final class PageTimes {
     func arrives(_ sight: BlockSight) { came = now; drawn = 0; blocks = sight.changes }
     func draws() { drawn += 1 }
     func comes(rows: Int) { frames.rows += rows }
+    func drawsRow() { frames.draws += 1 }
     func stands(of messages: Int, _ sight: BlockSight) {
         guard let came else { frames.stop(); return }
         let stands = now, asked = self.asked
@@ -55,7 +59,7 @@ final class PageTimes {
             try? await Task.sleep(for: .seconds(1))
             guard asked == self.asked else { return }
             frames.stop()
-            let said = "earlier messages: read in \(Int((came - asked) * 1000)) ms, on the screen \(Int((stands - came) * 1000)) ms later, \(messages) there now; drawn anew \(drawn) times, blocks taken down \(sight.changes.down - blocks.down), drawn again \(sight.changes.again - blocks.again), most rows that came in for one picture \(frames.mostRows); \(frames.said)"
+            let said = "earlier messages: read in \(Int((came - asked) * 1000)) ms, on the screen \(Int((stands - came) * 1000)) ms later, \(messages) there now; drawn anew \(drawn) times, blocks taken down \(sight.changes.down - blocks.down), drawn again \(sight.changes.again - blocks.again), most rows that came in for one picture \(frames.mostRows), drawn in one \(frames.mostDraws); \(frames.said)"
             chatLog.notice("\(said, privacy: .public)")
             guard let file = UserDefaults.standard.string(forKey: "pageTimesFile") else { return }
             lines.append(said)

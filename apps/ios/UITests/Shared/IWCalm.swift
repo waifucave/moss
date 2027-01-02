@@ -53,6 +53,27 @@ final class IWCalm: XCTestCase {
     func testTouchBarLabel() { touched("barlabel", ["-emptyPage", "-menuPart", "label"], button: "empty-menu", choice: "Two") }
     func testTouchSwift() { touched("swift", ["-emptyPage", "-menuPart", "picker-menu"], button: "Pick", choice: "Two") }
 
+    /// The first menu of a launch, which is the one that is waited for: six launches of each way.
+    private func first(_ name: String, _ arguments: [String], button: String) {
+        executionTimeAllowance = 600
+        for n in 1...6 {
+            let file = start("first-\(name)-\(n)", arguments)
+            let open = app.buttons[button].firstMatch
+            XCTAssertTrue(open.waitForExistence(timeout: 40))
+            Thread.sleep(forTimeInterval: 3)
+            let began = Date(); open.tap(); let took = Date().timeIntervalSince(began)
+            Thread.sleep(forTimeInterval: 3)
+            app.terminate()
+            let waits = lines(file).last { $0.contains("open=") } ?? ""
+            print("IW CALM first \(name) \(n): the press took \(String(format: "%.1f", took)) s; at the end \(waits.prefix(170))")
+        }
+    }
+    func testFirstPicker() { first("picker", ["-emptyPage", "-menuPart", "picker"], button: "Pick") }
+    func testFirstConfig() { first("config", ["-emptyPage", "-menuPart", "picker-config"], button: "Pick") }
+    func testFirstSwift() { first("swift", ["-emptyPage", "-menuPart", "picker-menu"], button: "Pick") }
+    func testFirstGlyph() { first("glyph", ["-emptyPage", "-menuPart", "glyph"], button: "empty-menu") }
+    func testFirstLabel() { first("label", ["-emptyPage", "-menuPart", "label"], button: "empty-menu") }
+
     // MARK: pages
     private func rests(_ pages: [(String, String)]) {
         executionTimeAllowance = 600
@@ -89,6 +110,21 @@ final class IWCalm: XCTestCase {
             ("unpaired", "-screen home -scenario unpaired"), ("pair", "-screen pairScan"), ("unreachable", "-screen home -scenario unreachable"), ("loading", "-screen home -scenario loading"),
             ("settings", "-screen settings"), ("settings-mid", "-screen settings -scenario midTurn"), ("settings-levels", "-screen settings -settingsTab levels"), ("settings-tools", "-screen settings -scenario quiet -settingsTab plugins|mcp-notes"),
             ("cards", "-screen cards"), ("notices", "-screen notices -scenario notices"), ("screen", "-screen home -scenario screenShare -environmentScreen Studio"), ("long", "-screen conversation -open alpha -scenario botStepsLong -numbered YES"),
+        ])
+    }
+
+    /// What moves, in sight and scrolled out of it, and as it was before.
+    func testPages3() {
+        let large = " -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL"
+        rests(code ? [
+            ("thinking", "-screen session -open c1 -scenario thinking"), ("thinking-away", "-screen session -open c1 -scenario thinking -scrollTop" + large),
+            ("thinking-away-before", "-screen session -open c1 -scenario thinking -scrollTop -movesUnseen" + large),
+            ("tools", "-screen session -open c1 -scenario toolActivity"), ("quiet-lines", "-screen session -open c1 -scenario quietLines"),
+            ("quiet-lines-away", "-screen session -open c1 -scenario quietLines -scrollTop" + large), ("quiet-lines-away-before", "-screen session -open c1 -scenario quietLines -scrollTop -movesUnseen" + large),
+            ("settings-shard", "-screen settings -settingsTab shard"),
+        ] : [
+            ("chat-mid", "-screen conversation -open alpha -scenario midTurn"), ("chat-mid-away", "-screen conversation -open alpha -scenario midTurn -scrollTop" + large),
+            ("chat-mid-away-before", "-screen conversation -open alpha -scenario midTurn -scrollTop -movesUnseen" + large), ("settings-mid", "-screen settings -scenario midTurn"),
         ])
     }
 

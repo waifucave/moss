@@ -1122,6 +1122,8 @@ private struct SystemMenuOverlay: UIViewRepresentable {
 
     final class Coordinator {
         var onSelect: (String) -> Void
+        /// What the menu was made of: it is made anew only for other choices, never under the finger of who has it open.
+        var options: [MenuOption]?
         init(onSelect: @escaping (String) -> Void) { self.onSelect = onSelect }
     }
 
@@ -1143,11 +1145,10 @@ private struct SystemMenuOverlay: UIViewRepresentable {
     }
 
     private func apply(to button: UIButton, coordinator: Coordinator) {
-        #if DEBUG
-        CalmWatch.drew("menu")
-        #endif
         button.accessibilityLabel = accessibilityLabel
         button.accessibilityValue = accessibilityValue
+        guard coordinator.options != options else { return }
+        coordinator.options = options
         let actions = options.map { option in
             UIAction(title: option.title, state: option.selected ? .on : .off) { _ in
                 coordinator.onSelect(option.id)

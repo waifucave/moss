@@ -11,10 +11,11 @@ import UIKit
     private static let phones = [Phone(name: "iPhone 17", size: CGSize(width: 402, height: 874), scale: 3, bars: UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)),
                                  Phone(name: "the smallest", size: CGSize(width: 375, height: 667), scale: 2, bars: UIEdgeInsets(top: 20, left: 0, bottom: 0, right: 0))]
 
-    /// Each of `pages` in a window of its own, and what each did in a second once it had stood for a while.
-    private func work(_ pages: [(String, AnyView)], on phone: Phone) async throws -> [(String, Int)] {
+    /// Each of `pages` in a window of its own: what was done in it as it came, and in half a second once it had stood for a while.
+    private func work(_ pages: [(String, AnyView)], on phone: Phone) async throws -> [(String, Int, Int)] {
         var windows: [UIWindow] = []
         defer { for w in windows { w.isHidden = true; w.rootViewController = nil } }
+        _ = CalmWatch.work()
         for (n, page) in pages.enumerated() {
             let host = UIHostingController(rootView: page.1), window = UIWindow(frame: CGRect(origin: .zero, size: phone.size))
             host.additionalSafeAreaInsets = phone.bars
@@ -24,8 +25,10 @@ import UIKit
             windows.append(window)
         }
         try await Task.sleep(for: .seconds(4))
-        let did = await CalmWatch.work(in: .seconds(1))
-        return pages.enumerated().map { ($1.0, did[$0 + 1] ?? 0) }
+        let came = CalmWatch.work()
+        try await Task.sleep(for: .milliseconds(500))
+        let did = CalmWatch.work()
+        return pages.enumerated().map { ($1.0, came[$0 + 1] ?? 0, did[$0 + 1] ?? 0) }
     }
 
     /// Two views that go by each other's size, a part of a pixel apart: what the count says of a page that never rests.
@@ -37,9 +40,8 @@ import UIKit
     }
     @Test func aPageThatIsPushedToAndFroIsSeen() async throws {
         let did = try await work([("still", AnyView(Text(verbatim: "Still"))), ("to and fro", AnyView(ToAndFro()))], on: Self.phones[0])
-        print("IW RESTING \(did)")
-        #expect(did[0].1 == 0)
-        #expect(did[1].1 > 20)
+        #expect(did[0].2 == 0)
+        #expect(did[1].2 > 10)
     }
 
     /// What moves without an end moves where it is seen, and stands still scrolled out of its page.
@@ -53,7 +55,6 @@ import UIKit
             defer { window.isHidden = true; window.rootViewController = nil }
             try await Task.sleep(for: .seconds(1))
             let drawn = await CalmWatch.pictures(in: .seconds(2))
-            print("IW RESTING moving marks \(above) points down: \(drawn)")
             for mark in ["dots", "title"] { #expect(moves ? drawn[mark, default: 0] > 5 : drawn[mark, default: 0] == 0, "\(mark) \(above) points down: \(drawn)") }
         }
     }
@@ -78,15 +79,18 @@ import UIKit
         ("a session", .quiet, "c2", true, ""), ("a session, written in", .quiet, "c2", true, "A short note\nof two lines"), ("a plan", .codePlan, "c1", true, ""),
         ("a session's question", .everything, "c2", true, ""), ("how things stand", .closingCard, "c1", true, ""), ("a session's card", .everything, "c1", true, ""),
     ]
-    @Test(arguments: 0..<12, [0, 1]) func everySizeOfTheLettersRests(page: Int, phone: Int) async throws {
-        let (name, scenario, id, code, draft) = Self.pages[page], phone = Self.phones[phone]
+    /// (All twelve sizes were looked at once, on 2027-01-02: none of these pages did anything at any of them.)
+    @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5], [0, 1]) func aPageRests(letters: DynamicTypeSize, phone: Int) async throws {
+        let phone = Self.phones[phone]
         var all: [(String, AnyView)] = []
-        for letters in DynamicTypeSize.allCases {
+        for (name, scenario, id, code, draft) in Self.pages {
             let (model, cards) = try await conversation(scenario, id, code: code, draft: draft)
-            all.append(("\(letters)", AnyView(ConversationScreen(model: model, cards: cards).environment(\.dynamicTypeSize, letters)
+            all.append((name, AnyView(ConversationScreen(model: model, cards: cards).environment(\.dynamicTypeSize, letters)
                 .environment(\.pageBounds, CGRect(x: 0, y: phone.bars.top, width: phone.size.width, height: phone.size.height - phone.bars.top - phone.bars.bottom)))))
         }
-        let did = try await work(all, on: phone)
-        print("IW RESTING \(name) on \(phone.name): \(did.map { "\($0.0) \($0.1)" }.joined(separator: ", "))")
+        for (name, drawn, did) in try await work(all, on: phone) {
+            #expect(drawn > 0, "\(name) was never laid out")
+            #expect(did == 0, "\(name) on \(phone.name) at \(letters) never rests")
+        }
     }
 }
