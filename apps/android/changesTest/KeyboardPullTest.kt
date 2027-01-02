@@ -184,6 +184,13 @@ class KeyboardPullTest {
                 return null
             }
             fun rests(what: String, fits: (Keyboard.At) -> Boolean = { true }) = stands(fits = fits) ?: throw AssertionError("$what: after 15 s the keyboard stands at ${now()}, the box at ${composer()}")
+            /** What is on the screen, in words. */
+            fun there(): List<String> {
+                val out = mutableListOf<String>()
+                fun read(n: AccessibilityNodeInfo?) { if (n == null) return; listOfNotNull(n.contentDescription, n.text).joinToString("/") { it.take(40) }.takeIf { it != "" }?.let { out += it }; for (i in 0 until n.childCount) read(n.getChild(i)) }
+                read(instrumentation.uiAutomation.rootInActiveWindow)
+                return out.take(40)
+            }
             fun system(words: String) = ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(words)).use { String(it.readBytes()) }
             val (_, first) = rests("at first")
             tap(first.exactCenterX(), first.exactCenterY())
@@ -212,6 +219,9 @@ class KeyboardPullTest {
             var low = high
             repeat(3) { for ((way, does) in ways) {
                 does()
+                val lifted = SystemClock.uptimeMillis()
+                while (now().height > 0 && SystemClock.uptimeMillis() - lifted < 15_000) SystemClock.sleep(8)
+                Log.i("KeyboardPull", "$way: the keyboard is down ${SystemClock.uptimeMillis() - lifted} ms after the finger left")
                 val (_, box) = rests(way) { !it.up && it.height == 0 }
                 if (way != "a tap on the conversation") low = box
                 tap(box.exactCenterX(), box.exactCenterY())
@@ -220,7 +230,7 @@ class KeyboardPullTest {
             // While it is still going, and just as it has gone: the box is tapped where it stands then.
             var going = 0; var taken = 0
             fun centre(at: Keyboard.At) = minOf(high.exactCenterY() + full.height - at.height, low.exactCenterY())
-            for (wait in 0L..450L step 50) for (way in listOf("a flick", "a shorter pull")) {
+            for (wait in 0L..450L step 50) for (way in listOf("a flick", "a shorter pull", "a tap on the conversation")) {
                 ways.getValue(way)()
                 SystemClock.sleep(wait)
                 keyboard.touched.clear()
@@ -233,8 +243,11 @@ class KeyboardPullTest {
                 // (A keyboard on its way out still takes what falls where it stood: that is Android's, in every app. And the box may have moved on from under the finger.)
                 else {
                     taken++; Log.i("KeyboardPull", "$said: ${if (came == null) "the leaving keyboard took it" else "the box had moved on"}")
-                    // (Then the tap fell on the conversation, and may have opened what stood there.)
-                    for (i in 1..3) { SystemClock.sleep(500); if (composer() == null) instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }
+                    // Then the tap fell on the conversation, and may have opened what stands there: back to it. (Only from something else, never from the conversation itself.)
+                    if (came != null && stands(3_000) == null) {
+                        Log.i("KeyboardPull", "it opened: ${there()}")
+                        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                    }
                     val (n, b) = rests(way); if (!n.up) tap(b.exactCenterX(), b.exactCenterY()); comesUp("a tap on the box after $way")
                 }
             }
