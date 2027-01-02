@@ -31,15 +31,15 @@ describe("evaluate: the forms ci.yml's job conditions use", () => {
 });
 
 describe("planFor: the checks and macOS runners a run starts", () => {
-  test("every area on a push: one macOS job per unit of the acceptance, the machine's, the sealed core's, the core's three legs and the installers'", () => {
+  test("every area on a push: one macOS job per unit of the acceptance, the machine's two halves, the sealed core's, the core's three legs and the installers'", () => {
     const p = planForFiles(undefined, "push");
     expect(p.jobs.find((j) => j.id === "acceptance")!.checks).toBe(ON_GITHUB.length);
     expect(p.jobs.find((j) => j.id === "macos")!.macos).toBe(3);
-    expect(p.jobs.find((j) => j.id === "machine")!.macos).toBe(1);
+    for (const half of ["machine", "machine-app-mac"]) expect([half, p.jobs.find((j) => j.id === half)!.macos]).toEqual([half, 1]);
     expect(p.jobs.find((j) => j.id === "acceptance-packaged")!.macos).toBe(1);
     // ...and the computers unit's packaged form, its own macOS job, and the mount helper's `go test` leg.
     // ...and the parity rows' macOS leg.
-    expect(p.macos).toBe(ON_GITHUB.length + 3 + 1 + 1 + 1 + 1 + 1 + 1);
+    expect(p.macos).toBe(ON_GITHUB.length + 3 + 2 + 1 + 1 + 1 + 1 + 1);
     // A push takes the Linux acceptance and the computers unit on Windows (two jobs), and none of the dispatch-only jobs.
     for (const id of ["acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"]) expect(p.jobs.map((j) => j.id)).toContain(id);
     for (const id of ["acceptance-windows", "swift", "swift-cowork-launcher", "libkrun-queue"]) expect(p.skipped).toContain(id);
@@ -234,6 +234,7 @@ describe("own: a lane's own checks", () => {
       expect([files.join(" "), p.own.areas.app]).toEqual([files.join(" "), true]);
       // No Mac: it is for the app's build. Windows only for a test that a Windows step names (this one, at two display scales).
       expect(p.jobs.find((j) => j.id === "machine")).toMatchObject({ checks: 2, macos: 0 });
+      expect(jobIds(p)).not.toContain("machine-app-mac");
       expect([files.join(" "), jobIds(p).includes("machine-windows")]).toEqual([files.join(" "), files.includes(test)]);
     }
     // An import names it without its ending.
@@ -241,10 +242,12 @@ describe("own: a lane's own checks", () => {
     expect(own([fake], { "apps/moss/test/ui.test.ts": 'import { startFakeEngine } from "./fake-engine/engine";\n' }).own.areas.app).toBe(true);
     // The app's other tests and its sources start no window test by themselves, as before.
     expect(own(["apps/desktop/test/quit-order.test.ts", "apps/desktop/src/main/index.ts"]).own.areas.app).toBe(false);
-    // A changed build file, or the area named, takes every machine, as before.
-    for (const p of [own([fixture, "apps/desktop/electron-builder.yml"], t), own([fixture], t, { force: ["app"] })]) {
+    // A changed build file, or the area named, takes every machine. On a Mac that is the apps' half, and the other one only where it has something to do.
+    for (const p of [own([fixture, "apps/desktop/electron-builder.yml"], t), own([fixture], t, { force: ["app"] }), own(["apps/desktop/electron-builder.yml"])]) {
       expect(jobIds(p)).toContain("machine-windows");
-      expect(p.jobs.find((j) => j.id === "machine")).toMatchObject({ checks: 3, macos: 1 });
+      const engineHalf = p.own.areas.workspaces || p.own.areas.daemon ? 1 : 0;
+      expect(p.jobs.find((j) => j.id === "machine")).toMatchObject({ checks: 2 + engineHalf, macos: engineHalf });
+      expect(p.jobs.find((j) => j.id === "machine-app-mac")).toMatchObject({ checks: 1, macos: 1 });
     }
   });
 

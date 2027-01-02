@@ -77,7 +77,7 @@ describe("ci-changes", () => {
     expect(on(["services/forwarder/src/index.ts"])).toEqual(["workspaces", "typecheck", "corelinux", "scripts"]);
   });
 
-  test("macOS: a merge-queue run takes three macOS jobs (its machine's, the sealed-core gate's and the one for core, cli, scripts and verify, which runs in legs); a pull request takes none (the local gate); Swift runs on demand only", () => {
+  test("macOS: a merge-queue run takes four macOS jobs (its machine's two halves, the sealed-core gate's and the one for core, cli, scripts and verify, which runs in legs); a pull request takes none (the local gate); Swift runs on demand only", () => {
     type Job = { if?: string; "runs-on"?: string; strategy?: { matrix?: { include?: string | Array<{ runner: string }> } } };
     const jobs = (Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as { jobs: Record<string, Job> }).jobs;
     type Event = "pull_request" | "merge_group" | "workflow_dispatch";
@@ -104,9 +104,10 @@ describe("ci-changes", () => {
     // The machine job runs every machine, macOS among them, and never on a pull request.
     expect(fullInclude(jobs.machine!.strategy!.matrix!.include).map((r) => r.runner)).toEqual(["macos-latest", "ubuntu-24.04", "ubuntu-24.04-arm"]);
     expect(jobs.machine!.if).toContain("github.event_name != 'pull_request' && ");
+    expect(jobs["machine-app-mac"]!.if).toContain("github.event_name != 'pull_request' && ");
     expect(macJobs(["packages/core/src/daemon.ts"])).toEqual(["machine", "sealed-core", "macos"]);
-    expect(macJobs(["bun.lock"])).toEqual(["machine", "sealed-core", "macos"]);
-    expect(macJobs([".github/workflows/ci.yml"])).toEqual(["machine", "sealed-core", "macos"]);
+    expect(macJobs(["bun.lock"])).toEqual(["machine", "machine-app-mac", "sealed-core", "macos"]);
+    expect(macJobs([".github/workflows/ci.yml"])).toEqual(["machine", "machine-app-mac", "sealed-core", "macos"]);
     expect(macJobs(["packages/cli/src/main.ts"])).toEqual(["machine", "sealed-core", "macos"]);
     // An apple/ change: the Swift kits on demand only; the core's tests read apple/ (the guest's sources, the Computer Use core, the plist pins), so its macos job runs.
     expect(macJobs(["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"])).toEqual(["macos"]);
@@ -114,8 +115,8 @@ describe("ci-changes", () => {
     expect(on(["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"])).not.toContain("scriptsmac");
     expect(macJobs(["scripts/embed-runtimes.sh"])).toEqual(["macos"]);
     expect(on(["scripts/embed-runtimes.sh"])).toEqual(expect.arrayContaining(["scripts", "scriptsmac"]));
-    // (the core's Linux shards read the plugins, no macOS leg of the core does: the machine job only)
-    expect(macJobs(["plugins/moss/plugins/shell/src/a.tsx"])).toEqual(["machine"]);
+    // (the core's Linux shards read the plugins, no macOS leg of the core does: the machine's two halves only)
+    expect(macJobs(["plugins/moss/plugins/shell/src/a.tsx"])).toEqual(["machine", "machine-app-mac"]);
     expect(macJobs(["docs/moss-plan.md"])).toEqual([]);
     // A pull request takes no hosted macOS runner, whatever it changes.
     for (const change of ["packages/core/src/daemon.ts", ".github/workflows/ci.yml", "apple/ComputerUse/WinterBrowserHost/Sources/Host.swift", "scripts/embed-runtimes.sh", "plugins/moss/plugins/shell/src/a.tsx"]) {
@@ -416,9 +417,9 @@ describe("CI for the lanes", () => {
         expect(say.run).toContain('>> "$GITHUB_STEP_SUMMARY"');
       });
     }
-    // Nineteen upload steps in the file (the bridge proof's and the upgrade pair's among them); machine-windows runs machine's steps (a YAML alias), so its two count
-    // again, and so does the installers' one (`installers-windows-build` runs `installers`' steps).
-    expect(uploads).toBe(19);
+    // Twenty-one upload steps in the file (the bridge proof's and the upgrade pair's among them); machine-windows and machine-app-mac run machine's steps (a YAML alias), so its
+    // two count again in each, and so does the installers' one (`installers-windows-build` runs `installers`' steps).
+    expect(uploads).toBe(21);
   });
 
   test("the parity workflow and its scripts start the parity job (it runs on the core's Linux area)", () => {
@@ -434,7 +435,7 @@ describe("CI for the lanes", () => {
 
   test("only ordinary own runs hold Macs for the typecheck and package tests. A skipped need lets it start", () => {
     const mac = macJobs();
-    expect(mac.sort()).toEqual(["acceptance", "acceptance-packaged", "installers", "machine", "macos", "mount-tests", "parity-mac", "preview-device", "sealed-core", "swift", "swift-cowork-launcher"]);
+    expect(mac.sort()).toEqual(["acceptance", "acceptance-packaged", "installers", "machine", "machine-app-mac", "macos", "mount-tests", "parity-mac", "preview-device", "sealed-core", "swift", "swift-cowork-launcher"]);
     for (const id of mac) {
       expect(needsOf(id), id).toEqual(["changes", ...QUICK]);
       // `!cancelled()` keeps a job whose need was SKIPPED (an area run without it) running; a plain `if:` over a skipped need skips it.
@@ -707,7 +708,8 @@ describe("the path-to-area map", () => {
     const jobsOf = (dir: string): string[] => planForFiles([`${dir}/src/__probe.ts`]).jobs.map((j) => j.id).sort();
     // What a dependency's change does NOT have to start of its dependent's: jobs behind the dependent's own files. (The engine's own
     // test-harness is a dev dependency of the engine, whose suites run on the core's own areas; the services' account tests import
-    // the harness's stub, which the `core` area names itself: ci-changes.ts.)
+    // the harness's stub, which the `core` area names itself: ci-changes.ts.) The apps' builds and window tests are behind the `app` area alone, as
+    // their steps in `machine` and `machine-windows` are: on a Mac they are a job, so it shows here.
     const OWN: Record<string, string[]> = {
       "packages/core": ["tree", "link", "adapters", "windows-fence"],
       "packages/test-harness": ["core", "daemon", "verify", "cli", "cli-linux", "cli-windows", "macos", "sealed-core", "sealed-core-windows", "core-linux", "machine", "machine-windows", "packages", "packages-installed", "stock-ubuntu-26", "windows-fence", "agent-adapters", "link", "tree", "link-windows", "tree-windows", "scripts", "acceptance", "gallery", "installers", "installers-windows", "installers-windows-build", "installers-windows-one-copy", "linux-repo-signatures", "test-extension", "lockfiles", "codegen"],
@@ -716,7 +718,7 @@ describe("the path-to-area map", () => {
     for (const [name, p] of pkgs) {
       for (const dependent of dependentsOf(name)) {
         const d = pkgs.get(dependent)!;
-        const need = jobsOf(d.dir).filter((j) => !jobsOf(p.dir).includes(j) && !(OWN[p.dir] ?? []).includes(j));
+        const need = jobsOf(d.dir).filter((j) => !jobsOf(p.dir).includes(j) && !(OWN[p.dir] ?? []).includes(j) && j !== "machine-app-mac");
         if (need.length > 0 && p.dir.startsWith("packages/")) missing.push(`${p.dir} -> ${d.dir}: ${need.join(" ")}`);
       }
     }

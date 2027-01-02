@@ -16,8 +16,10 @@ import { ON_GITHUB } from "./acceptance-units";
  *  5 s on four heads of three branches; its cause is not known). The other reds of that day went away with nothing done for them. */
 export const STANDING_MAC_UNITS: readonly string[] = ["chain", "window-1", "window-3", "browser", "host", "workshop-points"];
 
-/** The Mac jobs an own run can leave out while the same job's Linux legs run (`mac_off`), and `macos-legs`: the macOS job in one leg, not three. */
-export const MAC_OFF = ["machine", "sealed-core", "installers", "mount", "macos-legs"] as const;
+/** The Mac jobs an own run can leave out while the same job's Linux legs run (`mac_off`), and `macos-legs`: the macOS job in one leg, not three.
+ *  `machine` is that job's Mac leg (the workspaces' tests and the daemon), `app-half` the apps beside it (`machine-app-mac`). ci.yml looks for a name
+ *  anywhere in the list, so none may be a part of another. */
+export const MAC_OFF = ["machine", "app-half", "sealed-core", "installers", "mount", "macos-legs"] as const;
 export type MacOff = (typeof MAC_OFF)[number];
 
 /** What sizes a run and nothing a job does: a change to these is checked by their own tests (Linux). */
@@ -81,7 +83,7 @@ export function changedLines(before: string, after: string): string[] {
 /** The run's line about its Macs, for its summary: said by every own run, so a green is never read for more than it saw. */
 export function macLine(units: readonly string[], off: readonly MacOff[]): string {
   const left = ON_GITHUB.length - units.length;
-  const jobs = off.filter((o) => o !== "macos-legs").map((o) => ({ machine: "the Mac build and its window test", "sealed-core": "the sealed core on a Mac", installers: "the Mac installer", mount: "the mount helper's Mac tests" })[o as Exclude<MacOff, "macos-legs">]);
+  const jobs = off.filter((o) => o !== "macos-legs").map((o) => ({ machine: "the workspaces' tests and the engine's build on a Mac", "app-half": "the Mac build and its window test", "sealed-core": "the sealed core on a Mac", installers: "the Mac installer", mount: "the mount helper's Mac tests" })[o as Exclude<MacOff, "macos-legs">]);
   if (left === 0 && jobs.length === 0) return "nothing was left off the Macs";
   return `${left} acceptance unit${left === 1 ? "" : "s"} on Macs not run here${jobs.length > 0 ? `, nor ${jobs.join(", ")}` : ""}; the all-day run has them`;
 }
