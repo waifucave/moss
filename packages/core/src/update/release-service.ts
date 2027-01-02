@@ -23,7 +23,7 @@ import { during } from "../loop-watch";
 import type { UpdateGate } from "./gate";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { copyAcceptable, locateEngineIn, placeEngineAsync, verifyBundleEngineAsync, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "./engine-copy";
+import { copyAcceptable, locateEngineIn, placeEngineAsync, verifyBundleEngineAsync, verifyStagedEngineAsync, verifyStagedSidecarAsync, type CopyPolicy } from "./engine-copy";
 
 /** How long the gate stays closed for a swap before it would reopen by itself (a swap that never finishes). */
 export const SWAP_MS = 5 * 60_000;
@@ -251,7 +251,7 @@ export function defaultPlace(home: string, policy: CopyPolicy, beforeSwap?: () =
   return async (copy) => {
     const src = locateEngineIn(copy.from, policy.platform);
     if (src === undefined) throw new Error("no engine to find in that bundle");
-    await during("engine update: put the new engine in its place", () => placeEngineAsync(home, { ...src, root: copy.from }, copy, policy.platform, (staged) => verifyStagedEngine(staged, copy.release, policy), (staged, file) => verifyStagedSidecar(staged, file, policy), beforeSwap));
+    await during("engine update: put the new engine in its place", () => placeEngineAsync(home, { ...src, root: copy.from }, copy, policy.platform, (staged) => verifyStagedEngineAsync(staged, copy.release, policy), (staged, file) => verifyStagedSidecarAsync(staged, file, policy), beforeSwap));
   };
 }
 

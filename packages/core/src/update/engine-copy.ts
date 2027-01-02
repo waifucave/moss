@@ -51,8 +51,9 @@ import { DEVELOPER_ID_CLAUSES, MOSS_TEAM_ID, engineSidecars, type SidecarSpec } 
 import { TEST_KEYCHAIN_ENV } from "../auth/test-isolation";
 import type { MossProfile } from "../profile";
 import type { EngineCopy } from "../contracts/release-home";
-import { programAnswer } from "../platform/program-answer";
-import { heldSteps, isHeldError, runHeld, runHeldAsync, type Waits } from "../platform/rename-retry";
+import { programAnswer, programAnswerLater, type ProgramAnswer } from "../platform/program-answer";
+import { runHelper } from "../fence/win-profile";
+import { answerTo, heldSteps, heldWork, isHeldError, runHeld, runHeldAsync, type Asks, type Waits } from "../platform/rename-retry";
 import { canLink, linkOrCopy, Staging, type StagingFs } from "./staging";
 import { bytesText, freeBytesOn } from "../computers/copy-room";
 
@@ -249,13 +250,21 @@ function clonesTo(from: string, dir: string, platform: NodeJS.Platform): boolean
 }
 
 /** The steps on a copy's files, each waiting for a held one. */
-interface Steps { rename(from: string, to: string): Waits<void>; remove(path: string): Waits<void>; check(path: string, step: () => void): Waits<void> }
+interface Steps { rename(from: string, to: string): Waits<void>; remove(path: string): Waits<void>; check(path: string, step: () => Waits<void>): Waits<void> }
+/** A staged file's check, as the staging asks for it: with the thread held (`placeEngine`) or free (`placeEngineAsync`). */
+type StagedCheck = (staged: string, file: string) => Waits<void>;
+const asked = (check: ((staged: string, file: string) => void | Promise<void>) | undefined): StagedCheck | undefined => (check === undefined ? undefined
+  : (staged, file) => answerTo<void>({
+    // A check whose answer comes later can't be had here, and a file no check has answered for is never placed.
+    now: () => { if ((check(staged, file) as unknown) instanceof Promise) throw new Error(`${file}'s check has no answer yet`); },
+    later: async () => { await check(staged, file); },
+  }));
 
 /** `fs` with every step waiting for a held file, all of them on one budget. A new one is made for each part of a placement that must have
  *  its own time (putting the old set back is never short of it because the swap used it up). */
 function patient(fs: EngineFs, platform: NodeJS.Platform): Steps {
-  const wait = heldSteps({ platform });
-  return { rename: (from, to) => wait(from, () => fs.rename(from, to)), remove: (p) => wait(p, () => fs.remove(p)), check: wait };
+  const wait = heldWork({ platform });
+  return { rename: (from, to) => wait(from, function* () { fs.rename(from, to); }), remove: (p) => wait(p, function* () { fs.remove(p); }), check: wait };
 }
 
 /** Places a copy: stages `moss-core.new`, each sidecar's `.new` and `plugins.new` beside their places, checks every staged file
@@ -267,7 +276,7 @@ function patient(fs: EngineFs, platform: NodeJS.Platform): Steps {
  *  failure, leaving the old set as it was (a failed rename is undone) or restorable from `.old`. */
 export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void, fs: EngineFs = realEngineFs): void {
   const { sleep } = fs;
-  runHeld(swapSet(home, runHeld(stageSet(home, src, copy, platform, fs, verifyStaged, verifySidecar), sleep), copy), sleep);
+  runHeld(swapSet(home, runHeld(stageSet(home, src, copy, platform, fs, asked(verifyStaged), asked(verifySidecar)), sleep), copy), sleep);
 }
 
 /** `placeEngine` with one step between the staging (every file copied and checked) and the first rename: `beforeSwap`, which
@@ -275,10 +284,11 @@ export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, p
  *  folder, registry/placed.ts: Windows can't rename a folder that holds a running program). It runs only once the new set
  *  is whole and checked, so a copy that is refused stops nothing. A rename that still fails is undone as `placeEngine`'s:
  *  the old set stays in use, and the step's answer (an undo) runs, so what it stopped runs again from the old set. The engine places
- *  its own next copy through this: a file held on Windows is waited for with the main thread free. */
-export async function placeEngineAsync(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void, beforeSwap?: () => Promise<void | (() => void)>, fs: EngineFs = realEngineFs): Promise<void> {
+ *  its own next copy through this: a file held on Windows, and each staged file's check, are waited for with the main thread free, one after
+ *  the other as in `placeEngine`, and every check has answered before the first rename. */
+export async function placeEngineAsync(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void | Promise<void>, verifySidecar?: (staged: string, file: string) => void | Promise<void>, beforeSwap?: () => Promise<void | (() => void)>, fs: EngineFs = realEngineFs): Promise<void> {
   const run = <T>(work: Waits<T>): Promise<T> => runHeldAsync(work, fs.pause);
-  const set = await run(stageSet(home, src, copy, platform, fs, verifyStaged, verifySidecar));
+  const set = await run(stageSet(home, src, copy, platform, fs, asked(verifyStaged), asked(verifySidecar)));
   let undo: void | (() => void);
   try {
     undo = await beforeSwap?.();
@@ -307,7 +317,7 @@ interface StagedSet {
   drop(): Waits<void>;
 }
 
-function* stageSet(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform, fs: EngineFs, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void): Waits<StagedSet> {
+function* stageSet(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform, fs: EngineFs, verifyStaged?: StagedCheck, verifySidecar?: StagedCheck): Waits<StagedSet> {
   const from = resolveSource(src, platform);
   const specs = src.specs ?? engineSidecars(platform);
   const bin = engineBinaryPath(home, platform);
@@ -347,7 +357,7 @@ function* stageSet(home: string, src: EngineSource, copy: EngineCopy, platform: 
     }
     yield* staging.file(basename(bin), from.binary, `${bin}.new`, 0o755);
     // The bytes that will run are the ones checked: the staged copy, not the path it came from. (The check starts it: held, it is waited for.)
-    if (verifyStaged !== undefined) yield* check(`${bin}.new`, () => verifyStaged(`${bin}.new`));
+    if (verifyStaged !== undefined) yield* check(`${bin}.new`, () => verifyStaged(`${bin}.new`, basename(bin)));
     for (const s of sidecars) {
       if (s.folder) {
         yield* remove(`${s.dest}.new`);
@@ -355,7 +365,7 @@ function* stageSet(home: string, src: EngineSource, copy: EngineCopy, platform: 
       } else {
         yield* staging.file(s.file, s.from, `${s.dest}.new`, 0o755);
       }
-      verifySidecar?.(`${s.dest}.new`, s.file);
+      if (verifySidecar !== undefined) yield* verifySidecar(`${s.dest}.new`, s.file);
     }
     if (from.tree !== undefined) yield* staging.folder("plugins", from.tree, `${plugins}.new`);
   } catch (err) {
@@ -432,11 +442,23 @@ export type CodeCheck = (path: string, requirement: string) => boolean;
 
 export const codesignCheck: CodeCheck = (path, requirement) => {
   try {
-    const r = spawnSync("/usr/bin/codesign", ["--verify", "--strict", `-R=${requirement}`, path], { timeout: 30_000, stdio: "ignore", env: { PATH: "/usr/bin:/bin" } });
+    const r = spawnSync(CODESIGN, codesignArgs(path, requirement), { timeout: CODESIGN_MS, stdio: "ignore", env: CODESIGN_ENV });
     return r.status === 0;
   } catch {
     return false;
   }
+};
+const CODESIGN = "/usr/bin/codesign", CODESIGN_MS = 30_000, CODESIGN_ENV = { PATH: "/usr/bin:/bin" };
+const codesignArgs = (path: string, requirement: string): string[] => ["--verify", "--strict", `-R=${requirement}`, path];
+
+/** How a check's program is run with the thread free (tests give their own). On Windows beside the main thread: starting a program holds the thread that starts
+ *  it for as long as the disk takes to read it, and a new engine is some 100 MB. Throws where it can't be started, when asked to. */
+export type RunsLater = (command: string, args: readonly string[], o: { env: Record<string, string>; limitMs: number; startThrows?: true }) => Promise<ProgramAnswer>;
+const runLater: RunsLater = async (command, args, o) => {
+  if (process.platform !== "win32") return await programAnswerLater(command, args, o);
+  const r = await runHelper([command, ...args], { env: o.env, timeoutMs: o.limitMs });
+  if (r.notStarted !== undefined && o.startThrows === true) throw Object.assign(new Error(r.stderr), { code: r.notStarted });
+  return { code: r.timedOut === true || r.notStarted !== undefined ? null : r.code, stdout: r.stdout };
 };
 
 export interface CopyPolicy {
@@ -451,7 +473,22 @@ export interface CopyPolicy {
   specs?: readonly SidecarSpec[];
   /** `<binary> --version`'s first line, or undefined (default: runs it with PATH alone, for at most 10 s). */
   versionOf?(binary: string): string | undefined;
+  /** What runs `codesign` and `--version` where they are waited for with the thread free (default: the real one). */
+  later?: RunsLater;
 }
+
+/** The code check of `path`, as a question: `policy.check` or `codesign`. */
+const codeCheckOf = (path: string, requirement: string, policy: CopyPolicy): Asks<boolean> => {
+  const own = policy.check;
+  return own !== undefined ? { now: () => own(path, requirement), later: async () => own(path, requirement) } : {
+    now: () => codesignCheck(path, requirement),
+    later: async () => { try { return (await (policy.later ?? runLater)(CODESIGN, codesignArgs(path, requirement), { env: CODESIGN_ENV, limitMs: CODESIGN_MS })).code === 0; } catch { return false; } },
+  };
+};
+const versionAskedOf = (binary: string, policy: CopyPolicy): Asks<string | undefined> => {
+  const own = policy.versionOf;
+  return own !== undefined ? { now: () => own(binary), later: async () => own(binary) } : { now: () => engineVersionOf(binary), later: () => engineVersionLater(binary, policy.later ?? runLater) };
+};
 
 /**
  * Whether the engine may take an engine copy from, or start the host from, `bundlePath`: an absolute path that exists and
@@ -474,10 +511,19 @@ export function copyAcceptable(bundlePath: string, what: "engine" | "host", poli
 /** The check on a staged engine binary, before it takes the engine's place: on macOS its code requirement, on every OS
  *  that it says it is `release` (`moss <release>`, the way a server update checks its new binary). Throws the refusal. */
 export function verifyStagedEngine(staged: string, release: string, policy: CopyPolicy): void {
-  if (policy.platform === "darwin" && !(policy.check ?? codesignCheck)(staged, engineCopyRequirement(policy.profile, policy.developerId))) {
+  runHeld(stagedEngineCheck(staged, release, policy));
+}
+
+/** `verifyStagedEngine` with the thread free while `codesign` and the new engine answer, for the engine itself. */
+export function verifyStagedEngineAsync(staged: string, release: string, policy: CopyPolicy): Promise<void> {
+  return runHeldAsync(stagedEngineCheck(staged, release, policy));
+}
+
+function* stagedEngineCheck(staged: string, release: string, policy: CopyPolicy): Waits<void> {
+  if (policy.platform === "darwin" && !(yield* answerTo(codeCheckOf(staged, engineCopyRequirement(policy.profile, policy.developerId), policy)))) {
     throw new Error("the engine copy's code signature isn't MOSS's");
   }
-  const said = (policy.versionOf ?? engineVersionOf)(staged);
+  const said = yield* answerTo(versionAskedOf(staged, policy));
   const m = said === undefined ? null : /^moss (\S+)/.exec(said);
   if (m === null || m[1] !== release) throw new Error(`the engine copy says ${said === undefined ? "nothing" : JSON.stringify(said.slice(0, 60))}, not release ${release}`);
 }
@@ -486,7 +532,16 @@ export function verifyStagedEngine(staged: string, release: string, policy: Copy
  *  seam as the engine's; a folder entry's is asked of the staged folder). Elsewhere there is no signature to ask of a file (the engine's own check says why), and the
  *  source rules of `placeEngine` are the check. Throws the refusal. */
 export function verifyStagedSidecar(staged: string, file: string, policy: CopyPolicy): void {
-  if (policy.platform === "darwin" && !(policy.check ?? codesignCheck)(staged, sidecarCopyRequirement(policy.profile, policy.developerId, file, policy.platform, policy.specs))) {
+  runHeld(stagedSidecarCheck(staged, file, policy));
+}
+
+/** `verifyStagedSidecar` with the thread free while `codesign` answers, for the engine itself. */
+export function verifyStagedSidecarAsync(staged: string, file: string, policy: CopyPolicy): Promise<void> {
+  return runHeldAsync(stagedSidecarCheck(staged, file, policy));
+}
+
+function* stagedSidecarCheck(staged: string, file: string, policy: CopyPolicy): Waits<void> {
+  if (policy.platform === "darwin" && !(yield* answerTo(codeCheckOf(staged, sidecarCopyRequirement(policy.profile, policy.developerId, file, policy.platform, policy.specs), policy)))) {
     throw new Error(`${file}'s code signature isn't MOSS's`);
   }
 }
@@ -533,8 +588,19 @@ export function engineVersionEnv(source: Record<string, string | undefined>, tes
  *  be started because another program holds it is thrown as it is, for the caller's wait (`heldSteps`); an answer, right or wrong, is taken as it is. */
 export function engineVersionOf(binary: string): string | undefined {
   try {
-    const r = programAnswer(binary, ["--version"], { env: engineVersionEnv(process.env), limitMs: 10_000, startThrows: true });
-    return r.code === 0 ? r.stdout.trim().split("\n")[0] : undefined;
+    return versionIn(programAnswer(binary, ["--version"], { env: engineVersionEnv(process.env), limitMs: VERSION_MS, startThrows: true }));
+  } catch (err) {
+    if (isHeldError(err)) throw err;
+    return undefined;
+  }
+}
+const VERSION_MS = 10_000;
+const versionIn = (r: ProgramAnswer): string | undefined => (r.code === 0 ? r.stdout.trim().split("\n")[0] : undefined);
+
+/** `engineVersionOf` with the thread free. */
+async function engineVersionLater(binary: string, run: RunsLater): Promise<string | undefined> {
+  try {
+    return versionIn(await run(binary, ["--version"], { env: engineVersionEnv(process.env), limitMs: VERSION_MS, startThrows: true }));
   } catch (err) {
     if (isHeldError(err)) throw err;
     return undefined;
@@ -552,7 +618,7 @@ export function verifyBundleEngine(home: string, bundlePath: string, release: st
   runHeld(stagedBundleCheck(home, bundlePath, release, policy));
 }
 
-/** `verifyBundleEngine` for the engine itself: a held file is waited for with the main thread free. */
+/** `verifyBundleEngine` for the engine itself: a held file, `codesign` and the new engine's answer are waited for with the main thread free. */
 export function verifyBundleEngineAsync(home: string, bundlePath: string, release: string, policy: CopyPolicy): Promise<void> {
   return runHeldAsync(stagedBundleCheck(home, bundlePath, release, policy));
 }
@@ -568,7 +634,7 @@ function* stagedBundleCheck(home: string, bundlePath: string, release: string, p
     const staged = join(scratch, engineBinaryName(policy.platform));
     cpSync(from.binary, staged);
     chmodSync(staged, 0o755);
-    yield* heldSteps({ platform: policy.platform })(staged, () => verifyStagedEngine(staged, release, policy));
+    yield* heldWork({ platform: policy.platform })(staged, () => stagedEngineCheck(staged, release, policy));
     for (const s of from.sidecars) {
       const sidecar = join(scratch, s.file);
       if (s.folder) {
@@ -577,7 +643,7 @@ function* stagedBundleCheck(home: string, bundlePath: string, release: string, p
         cpSync(s.from, sidecar);
         chmodSync(sidecar, 0o755);
       }
-      verifyStagedSidecar(sidecar, s.file, policy);
+      yield* stagedSidecarCheck(sidecar, s.file, policy);
     }
   } finally {
     // Its engine just ran: Windows may hold the file a moment longer. The check's own answer is the one that counts, so a scratch that stays

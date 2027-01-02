@@ -21,8 +21,9 @@ export interface HostKill { host: number; kill: "SIGTERM" | "SIGKILL" }
 /** What becomes of it, in this order: it runs (or didn't start, and nothing follows), its output's lines, its end, the last lines it wrote
  *  before that, and that nothing follows. */
 export type HostNews = { host: number } & ({ pid: number } | { failed: string } | { line: string } | { exited: true } | { done: true });
-/** `timedOut`: the program ran past its time and was ended, or no answer came in time; its `code` alone doesn't say so. */
-export interface ProfileResult { code: number; stdout: string; stderr: string; timedOut?: true }
+/** `timedOut`: the program ran past its time and was ended, or no answer came in time; its `code` alone doesn't say so. `notStarted`: it couldn't be started,
+ *  with the system's code (`EBUSY`: another program holds its file). */
+export interface ProfileResult { code: number; stdout: string; stderr: string; timedOut?: true; notStarted?: string }
 declare const self: {
   onmessage: ((e: { data: ProfileRequest | HelperRequest | HostRequest | HostKill | { lockPath: string } }) => void) | null;
   postMessage(m: bigint | ProfileResult | HelperReply | HostNews | { ready: true }): void;
@@ -38,7 +39,10 @@ async function run({ launcher, args, env, deadline }: ProfileRequest): Promise<P
  *  every program started at that moment, on any thread of the engine, this one's end of the pipes too, so a command that
  *  runs for minutes would keep them open. What an ended program wrote is in the pipe already: it is read until none comes. */
 async function spawnToEnd(argv: string[], env: Record<string, string>, stdin: string | undefined, deadline: number): Promise<ProfileResult> {
-  const child = Bun.spawn(argv, { stdin: stdin === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true, env });
+  let child: Bun.Subprocess<"ignore" | "pipe", "pipe", "pipe">;
+  try {
+    child = Bun.spawn(argv, { stdin: stdin === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true, env });
+  } catch (e) { return { code: 1, stdout: "", stderr: e instanceof Error ? e.message : String(e), notStarted: (e as NodeJS.ErrnoException)?.code ?? "UNKNOWN" }; }
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; try { child.kill(); } catch { /* exited */ } }, Math.max(0, deadline - Date.now()));
   try {

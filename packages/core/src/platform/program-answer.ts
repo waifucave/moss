@@ -11,7 +11,7 @@ import { type ChildProcess, spawnSync } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 export interface ProgramAnswer {
   /** Its exit code; null when it couldn't be started or was ended at its limit. */
@@ -20,7 +20,7 @@ export interface ProgramAnswer {
   /** It was ended at its limit: no answer, which is another thing than a program that isn't there. */
   late?: true;
 }
-export interface ProgramAsk { cwd?: string; env?: Readonly<Record<string, string | undefined>>; limitMs: number; /** (Blocking.) Why it couldn't be started is thrown, not answered with no code. */ startThrows?: true }
+export interface ProgramAsk { cwd?: string; env?: Readonly<Record<string, string | undefined>>; limitMs: number; /** Why it couldn't be started is thrown, not answered with no code. */ startThrows?: true }
 
 /** A file of its own for the answer, or undefined when the temp folder can't be written (the pipe then, with the limit). */
 function answerFile(): { folder: string; file: string; fd: number } | undefined {
@@ -59,22 +59,28 @@ export function programAnswer(command: string, args: readonly string[], o: Progr
   }
 }
 
-/** The same without blocking. Never rejects. */
+/** The same without blocking. Never rejects, but with `startThrows` where it can't be started. (The start itself holds the thread it is made on, on Windows for
+ *  as long as the disk takes to read the program: there a big one is started beside the engine's main thread, fence/win-profile.ts `runHelper`.) */
 export async function programAnswerLater(command: string, args: readonly string[], o: ProgramAsk): Promise<ProgramAnswer> {
   const to = answerFile();
-  if (to === undefined) return { code: null, stdout: "" };
+  let started = false;
   try {
-    const child = Bun.spawn([command, ...args], { stdio: ["ignore", to.fd, "ignore"], ...(o.cwd !== undefined ? { cwd: o.cwd } : {}), ...(o.env !== undefined ? { env: { ...o.env } } : {}), windowsHide: true });
+    const child = Bun.spawn([command, ...args], { stdio: ["ignore", to?.fd ?? "pipe", "ignore"], ...(o.cwd !== undefined ? { cwd: o.cwd } : {}), ...(o.env !== undefined ? { env: { ...o.env } } : {}), windowsHide: true });
+    started = true;
     let late = false;
     const limit = setTimeout(() => { late = true; child.kill("SIGKILL"); }, o.limitMs);
+    const piped = to === undefined ? await answerOf(child as never, basename(command)) : undefined;
     const code = await child.exited;
     clearTimeout(limit);
-    return { code: late || child.signalCode !== null ? null : code, stdout: await readFile(to.file, "utf8"), ...(late ? { late: true as const } : {}) };
-  } catch {
+    return { code: late || child.signalCode !== null ? null : code, stdout: piped?.stdout ?? await readFile(to!.file, "utf8"), ...(late ? { late: true as const } : {}) };
+  } catch (err) {
+    if (!started && o.startThrows === true) throw err;
     return { code: null, stdout: "" };
   } finally {
-    try { closeSync(to.fd); } catch { /* closed */ }
-    await rm(to.folder, { recursive: true, force: true }).catch(() => { /* as above */ });
+    if (to !== undefined) {
+      try { closeSync(to.fd); } catch { /* closed */ }
+      await rm(to.folder, { recursive: true, force: true }).catch(() => { /* as above */ });
+    }
   }
 }
 

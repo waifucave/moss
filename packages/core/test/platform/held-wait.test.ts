@@ -1,7 +1,7 @@
 // The wait for a program's file that another program holds on Windows (platform/rename-retry.ts): one bounded budget for all the steps run
 // through it, a plain sentence at its end, and nothing at all elsewhere. No file is touched here.
 import { describe, expect, test } from "bun:test";
-import { FileHeld, HELD_BUDGET_MS, heldSteps, heldWait, runHeldAsync } from "../../src/platform/rename-retry";
+import { FileHeld, HELD_BUDGET_MS, answerTo, heldSteps, heldWait, heldWork, runHeld, runHeldAsync } from "../../src/platform/rename-retry";
 
 const refused = (code: string) => Object.assign(new Error(code), { code });
 
@@ -38,6 +38,20 @@ describe("heldWait", () => {
     expect(done).toBe(true); // before anything was awaited
     await work;
     expect(waits).toHaveLength(2);
+  });
+
+  test("a step may ask a question: its answer comes back where it was asked, on this thread or with it free, and a held file's error is waited out the same", async () => {
+    for (const free of [false, true]) {
+      const waits: number[] = [], asked: string[] = [];
+      let tries = 0;
+      const answer = (how: string) => { asked.push(how); if (++tries < 3) throw refused("EBUSY"); return tries; };
+      const work = heldWork({ platform: "win32" })("x", function* () { return 10 * (yield* answerTo({ now: () => answer("now"), later: async () => answer("later") })); });
+      expect(free ? await runHeldAsync(work, async (ms) => { waits.push(ms); }) : runHeld(work, (ms) => waits.push(ms))).toBe(30);
+      expect([waits, asked]).toEqual([[25, 50], Array(3).fill(free ? "later" : "now")]);
+      const other = heldWork({ platform: "win32" })("x", function* () { yield* answerTo({ now: () => { throw refused("ENOENT"); }, later: async () => { throw refused("ENOENT"); } }); });
+      const end = free ? runHeldAsync(other) : (async () => runHeld(other))();
+      await expect(end).rejects.toThrow("ENOENT");
+    }
   });
 
   test("another error stands at once on Windows, and every error does elsewhere", () => {

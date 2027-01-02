@@ -50,10 +50,17 @@ export class FileHeld extends Error {
 /** Whether Windows refused a step because another program holds the file (nowhere else does that error mean it). */
 export const isHeldError = (e: unknown, platform: NodeJS.Platform = process.platform): boolean => platform === "win32" && HELD_CODES.has((e as NodeJS.ErrnoException)?.code ?? "");
 
-/** Work that may have to wait for a held file: it yields each wait's length in ms, and whoever runs it passes the time (`runHeld`, `runHeldAsync`). */
-export type Waits<T> = Generator<number, T, void>;
+/** A question such work has for another program: `now` waits for the answer on this thread, `later` with the thread free. */
+export interface Asks<T> { now(): T; later(): Promise<T> }
+/** Work that may have to wait for a held file: it yields each wait's length in ms, and whoever runs it passes the time (`runHeld`, `runHeldAsync`). It may
+ *  yield a question too (`answerTo`), whose answer or error it gets back where it asked. */
+export type Waits<T> = Generator<number | Asks<unknown>, T, unknown>;
+/** The answer to a question, inside such work. */
+export function* answerTo<T>(question: Asks<T>): Waits<T> { return (yield question) as T; }
 /** Runs a step on `path`, again after a short wait while Windows says the file is held. */
 export type HeldSteps = <T>(path: string, step: () => T) => Waits<T>;
+/** The same for a step that asks a question itself. */
+export type HeldWork = <T>(path: string, step: () => Waits<T>) => Waits<T>;
 /** The same, blocking. */
 export type HeldWait = <T>(path: string, step: () => T) => T;
 export interface HeldWaitOptions { platform?: NodeJS.Platform; budgetMs?: number }
@@ -65,13 +72,19 @@ export interface HeldWaitOptions { platform?: NodeJS.Platform; budgetMs?: number
  * `FileHeld`; any other error stands at once. Anywhere but on Windows a step runs once: EPERM and EACCES are permission faults there.
  */
 export function heldSteps(o: HeldWaitOptions = {}): HeldSteps {
+  const work = heldWork(o);
+  return (path, step) => work(path, function* () { return step(); });
+}
+
+/** `heldSteps` for steps that ask a question themselves (`answerTo`): the same wait, the same one budget. */
+export function heldWork(o: HeldWaitOptions = {}): HeldWork {
   const platform = o.platform ?? process.platform;
   const budget = o.budgetMs ?? HELD_BUDGET_MS;
   let waited = 0;
   return function* (path, step) {
     for (let next = 25; ; next = Math.min(next * 2, 1000)) {
       try {
-        return step();
+        return yield* step();
       } catch (e) {
         if (e instanceof FileHeld || !isHeldError(e, platform)) throw e;
         const ms = Math.min(next, budget - waited);
@@ -85,20 +98,29 @@ export function heldSteps(o: HeldWaitOptions = {}): HeldSteps {
 
 /** Runs such work to its end, sleeping through its waits: for a command or an app's own process, never on the engine's main thread. */
 export function runHeld<T>(work: Waits<T>, sleep: (ms: number) => void = (ms) => Bun.sleepSync(ms)): T {
-  for (;;) {
-    const r = work.next();
-    if (r.done === true) return r.value;
-    sleep(r.value);
+  let r = work.next();
+  while (r.done !== true) {
+    const wants = r.value;
+    if (typeof wants === "number") { sleep(wants); r = work.next(); continue; }
+    let answer: unknown;
+    try { answer = wants.now(); } catch (e) { r = work.throw(e); continue; }
+    r = work.next(answer);
   }
+  return r.value;
 }
 
-/** The same with the thread free during the waits. With no file held it never waits, so the work is done before the first `await` returns. */
+/** The same with the thread free during the waits and the questions. With no file held and nothing asked it never waits, so the work is done before the first
+ *  `await` returns. */
 export async function runHeldAsync<T>(work: Waits<T>, pause: (ms: number) => Promise<unknown> = (ms) => Bun.sleep(ms)): Promise<T> {
-  for (;;) {
-    const r = work.next();
-    if (r.done === true) return r.value;
-    await pause(r.value);
+  let r = work.next();
+  while (r.done !== true) {
+    const wants = r.value;
+    if (typeof wants === "number") { await pause(wants); r = work.next(); continue; }
+    let answer: unknown;
+    try { answer = await wants.later(); } catch (e) { r = work.throw(e); continue; }
+    r = work.next(answer);
   }
+  return r.value;
 }
 
 /** `heldSteps`, each step run to its end before the next line: blocking, for the CLI and the sandbox's first run. */
