@@ -77,6 +77,33 @@ final class IWCalm: XCTestCase {
     func testFirstGlyph() { first("glyph", ["-emptyPage", "-menuPart", "glyph"], button: "empty-menu") }
     func testFirstLabel() { first("label", ["-emptyPage", "-menuPart", "label"], button: "empty-menu") }
 
+    /// The demo, written in, as `ShopPictures.testTheListing` does.
+    private func listing(_ part: Int) {
+        executionTimeAllowance = 600
+        for n in 1...10 {
+            let japanese = n % 2 == 0
+            let file = start("listing-\(part)-\(n)", ["-screen", "home", "-scenario", "unpaired", "-stillMotion", "-shop-pictures"] + (japanese ? ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"] : []))
+            let box = app.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@", [XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue])).firstMatch
+            XCTAssertTrue(box.waitForExistence(timeout: 40))
+            var took: [String] = []
+            func times(_ name: String, _ what: () -> Void) { let b = Date(); what(); took.append("\(name) \(String(format: "%.1f", Date().timeIntervalSince(b)))") }
+            times("tap") { box.tap() }
+            times("type") { box.typeText("Plan a quiet weekend") }
+            let send = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch.buttons[japanese ? "\u{9001}\u{4fe1}" : "Send"].firstMatch
+            times("send") { send.tap() }
+            times("look") { _ = box.exists }
+            Thread.sleep(forTimeInterval: 6)
+            app.terminate()
+            let all = lines(file)
+            print("IW CALM listing \(part).\(n): \(took.joined(separator: ", "))")
+            for line in all.suffix(3) { print("IW CALM listing \(part).\(n) \(line.prefix(260))") }
+            for line in all where line.contains("long:") { print("IW CALM listing \(part).\(n) \(line.prefix(1600))") }
+        }
+    }
+    func testListing1() { listing(1) }
+    func testListing2() { listing(2) }
+    func testListing3() { listing(3) }
+
     // MARK: pages
     private func rests(_ pages: [(String, String)]) {
         executionTimeAllowance = 600
