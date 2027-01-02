@@ -1,0 +1,176 @@
+package com.waifucave.moss.phone.ui
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.graphics.Insets
+import android.os.Build
+import android.os.CancellationSignal
+import android.view.WindowInsets
+import android.view.WindowInsetsAnimationControlListener
+import android.view.WindowInsetsAnimationController
+import android.view.animation.DecelerateInterpolator
+import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.calculateTargetValue
+import androidx.compose.animation.splineBasedDecay
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Velocity
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** The keyboard follows a finger that pulls it down (Android 11 and newer), while it is up (`open`). */
+@Composable
+internal fun Modifier.keyboardFollowsFinger(open: Boolean): Modifier {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return this
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val follower = remember(view, density) {
+        val decay = splineBasedDecay<Float>(density)
+        KeyboardFollower(
+            ask = { signal, listener -> view.windowInsetsController?.controlWindowInsetsAnimation(WindowInsets.Type.ime(), -1, null, signal, listener) },
+            hide = { view.windowInsetsController?.hide(WindowInsets.Type.ime()) },
+            comesToRest = { from, speed -> decay.calculateTargetValue(from, speed) },
+        )
+    }
+    SideEffect { follower.open = open }
+    DisposableEffect(follower) { onDispose { follower.end() } }
+    return nestedScroll(follower)
+}
+
+/**
+ * What moves the keyboard under the finger. Compose has one of its own (`imeNestedScroll`), which ends the app when it is thrown away while it
+ * waits to be given the keyboard: it answers a suspended wait as it goes, and once more when the system then gives its question up. Here nothing
+ * is suspended, so whatever the system says and whenever, there is nothing to answer twice. And no question outlives the finger: one that is
+ * still open as the finger leaves is taken back, so none stands in the keyboard's way when it is wanted again.
+ */
+@RequiresApi(Build.VERSION_CODES.R)
+internal class KeyboardFollower(
+    /** Asks the system for the keyboard; the answer comes to the listener. */
+    private val ask: (CancellationSignal, WindowInsetsAnimationControlListener) -> Unit,
+    private val hide: () -> Unit,
+    /** Where a height let go of at this speed (pixels a second, up is more) would come to rest. */
+    private val comesToRest: (Float, Float) -> Float,
+) : NestedScrollConnection, WindowInsetsAnimationControlListener {
+    /** The keyboard is up. */
+    var open = false
+    private var held: WindowInsetsAnimationController? = null
+    private var asked: CancellationSignal? = null
+    private var settling: ValueAnimator? = null
+    /** What of the finger's way is less than a pixel. */
+    private var rest = 0f
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+        if (source == NestedScrollSource.UserInput && available.y > 0) move(available.y) else Offset.Zero
+
+    /** The finger goes up again and the conversation is at its end: a keyboard it holds comes back up. */
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        if (source == NestedScrollSource.UserInput && available.y < 0 && held != null) move(available.y) else Offset.Zero
+
+    /** [y]: downward is more. What the keyboard takes of it, the conversation doesn't. */
+    private fun move(y: Float): Offset {
+        stopSettling()
+        val keyboard = held
+        if (keyboard == null) {
+            if (asked == null) {
+                if (!open) return Offset.Zero
+                rest = 0f
+                val signal = CancellationSignal()
+                asked = signal
+                ask(signal, this)
+            }
+            return Offset(0f, y)
+        }
+        if (!keyboard.isReady) return Offset.Zero
+        val lowest = keyboard.hiddenStateInsets.bottom
+        val highest = keyboard.shownStateInsets.bottom
+        val at = keyboard.currentInsets.bottom
+        if (at == if (y > 0) lowest else highest) { rest = 0f; return Offset.Zero }
+        val to = at - y + rest
+        rest = to - to.roundToInt()
+        place(keyboard, to.roundToInt().coerceIn(lowest, highest))
+        return Offset(0f, y)
+    }
+
+    private fun place(keyboard: WindowInsetsAnimationController, height: Int) {
+        val now = keyboard.currentInsets
+        if (now.bottom != height) keyboard.setInsetsAndAlpha(Insets.of(now.left, now.top, now.right, height), 1f, 0f)
+    }
+
+    /** The finger left: the keyboard goes all the way, down or up. */
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        val down = available.y > 0
+        val question = asked
+        if (question != null) {
+            // Not given to us yet. A pull that was meant to put the keyboard away does so the plain way.
+            asked = null
+            question.cancel()
+            if (down && open) hide()
+            return if (down) available else Velocity.Zero
+        }
+        val keyboard = held ?: return Velocity.Zero
+        if (!keyboard.isReady) return Velocity.Zero
+        settle(keyboard, available.y)
+        return if (down) available else Velocity.Zero
+    }
+
+    private fun settle(keyboard: WindowInsetsAnimationController, speed: Float) {
+        stopSettling()
+        val lowest = keyboard.hiddenStateInsets.bottom
+        val highest = keyboard.shownStateInsets.bottom
+        val at = keyboard.currentInsets.bottom
+        val up = comesToRest(at.toFloat(), -speed) > (lowest + highest) / 2f
+        val to = if (up) highest else lowest
+        if (at == to) return letGo(keyboard, up)
+        settling = ValueAnimator.ofInt(at, to).apply {
+            duration = (SETTLES_MS * abs(to - at) / (highest - lowest).coerceAtLeast(1)).coerceIn(60L, SETTLES_MS)
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { if (held === keyboard && keyboard.isReady) place(keyboard, it.animatedValue as Int) }
+            addListener(object : AnimatorListenerAdapter() {
+                private var stopped = false
+                override fun onAnimationCancel(animation: Animator) { stopped = true }
+                override fun onAnimationEnd(animation: Animator) { if (!stopped) letGo(keyboard, up) }
+            })
+            start()
+        }
+    }
+
+    private fun stopSettling() { settling?.cancel(); settling = null }
+
+    /** Gives the keyboard back to the system, as it is to stand from now on. */
+    private fun letGo(keyboard: WindowInsetsAnimationController, up: Boolean) {
+        settling = null
+        if (held === keyboard) held = null
+        if (keyboard.isReady) keyboard.finish(up)
+    }
+
+    override fun onReady(controller: WindowInsetsAnimationController, types: Int) {
+        // (An answer to a question that was taken back: the keyboard goes back as it stands.)
+        if (asked == null) { controller.finish(controller.currentInsets != controller.hiddenStateInsets); return }
+        asked = null
+        held = controller
+    }
+
+    override fun onFinished(controller: WindowInsetsAnimationController) { if (held === controller) lost() }
+    override fun onCancelled(controller: WindowInsetsAnimationController?) { if (controller == null || held === controller) lost() }
+    private fun lost() { asked = null; held = null; stopSettling() }
+
+    /** The conversation goes. */
+    fun end() {
+        open = false
+        asked?.let { asked = null; it.cancel() }
+        stopSettling()
+        held?.let { letGo(it, it.isReady && it.currentInsets != it.hiddenStateInsets) }
+    }
+
+    private companion object { const val SETTLES_MS = 240L }
+}

@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -51,6 +52,8 @@ class KeyboardWaitedForTest {
             if (open) LazyColumn(Modifier.fillMaxSize().keyboardFollowsFinger(true).testTag("list")) { items(100) { Text("Line $it", Modifier.height(48.dp)) } }
         }
         compose.onNodeWithTag("list").performTouchInput { swipeUp() }
+        // The finger is still down, pulling the keyboard.
+        compose.onNodeWithTag("list").performTouchInput { down(topCenter); repeat(6) { moveBy(Offset(0f, 60f)) } }
         compose.waitForIdle()
         open = false
         compose.waitForIdle()

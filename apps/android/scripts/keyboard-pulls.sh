@@ -16,6 +16,8 @@ for app in com.waifucave.moss.android com.waifucave.moss.code.android; do
     echo "keyboard pulls: $app did not finish $turns turns"
     timeout 20 adb shell echo "the emulator still answers" || echo "the emulator no longer answers"
     timeout 30 adb logcat -d -s KeyboardPull:I | tail -5 || true
+    # (What the app asked of the keyboard and what the system made of it, where it stopped coming up.)
+    timeout 30 adb logcat -d -s InsetsController ImeTracker InputMethodManager KeyboardPull | tail -120 || true
     timeout 30 adb logcat -d -b crash | tail -40 || true
     timeout 30 adb logcat -d -s ActivityManager:E | grep -A30 "ANR in" | head -60 || true
     exit 1
