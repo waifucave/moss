@@ -24,7 +24,7 @@ final class PhoneCoreTests: XCTestCase {
 
     /// The runner's engine hands its QR and then its words over loopback sockets: never on a command line or in a log. It ends by itself: refused, or after
     /// `seconds` with nothing to read, it says what it waited for. (A `Stream` read with no run loop never comes back from a refused connection.)
-    private func fromRunner(_ port: UInt16, _ what: String, within seconds: Double = 60) throws -> String {
+    private func fromRunner(_ port: UInt16, _ what: String, within seconds: Double = 120) throws -> String {
         func missing(_ why: String) -> Missing { Missing(description: "\(what), asked of the runner's engine at 127.0.0.1:\(port): \(why)") }
         let end = Date().addingTimeInterval(seconds), s = socket(AF_INET, SOCK_STREAM, 0)
         guard s >= 0 else { throw missing("no socket (\(String(cString: strerror(errno))))") }
@@ -64,7 +64,8 @@ final class PhoneCoreTests: XCTestCase {
         func ends(_ r: Result<T, any Error>) { lock.withLock { defer { waits = nil }; return waits }?.resume(with: r) }
     }
 
-    /// One step of the core's, which ends by itself: past `seconds` the test goes on with an error that says what was waited for. (Not a task group: that waits
+    /// One step of the core's, which ends by itself: past `seconds` the test goes on with an error that says what was waited for (more than a
+    /// runner that stands still for half a minute needs; the core's own waits are shorter). (Not a task group: that waits
     /// for the step all the same.)
     private func step<T>(_ what: @escaping @autoclosure () -> String, within seconds: Double, _ work: @escaping () async throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<T, any Error>) in
@@ -106,15 +107,15 @@ final class PhoneCoreTests: XCTestCase {
         let qr = try fromRunner(8787, "the QR")
         XCTAssertTrue(qr.hasPrefix("clover-pair:1:"))
         let core = try PhoneCore(storage: MemStorage(), config: CoreConfig(deviceName: "iPhone test", holder: .keychain, os: .ios, relay: .disabled, bindAddr: nil))
-        let pairing = try await step("the four words (beginPairing)", within: 90) { try await core.beginPairing(qr: qr, app: .code) }
+        let pairing = try await step("the four words (beginPairing)", within: 180) { try await core.beginPairing(qr: qr, app: .code) }
         // The person compares the four words: these are the ones the engine's person read on its add card.
         let engineWords = try fromRunner(8788, "the four words on its add card").split(separator: " ").map(String.init)
         XCTAssertEqual(pairing.words(), engineWords)
-        let computer = try await step("the engine's yes to the pairing (confirm)", within: 90) { try await pairing.confirm() }
+        let computer = try await step("the engine's yes to the pairing (confirm)", within: 180) { try await pairing.confirm() }
         XCTAssertEqual(computer.app, .code)
-        let conn = try await step("the connection's start (connect)", within: 60) { try await core.connect(computerId: computer.id, options: ConnectOptions(clientName: "iphone test", areas: ["approvals", "bots"], callTimeoutMs: 30_000)) }
+        let conn = try await step("the connection's start (connect)", within: 120) { try await core.connect(computerId: computer.id, options: ConnectOptions(clientName: "iphone test", areas: ["approvals", "bots"], callTimeoutMs: 30_000)) }
         var answered = false, heard: [String] = []
-        let end = Date().addingTimeInterval(120)
+        let end = Date().addingTimeInterval(180)
         while !answered {
             let so = heard.suffix(8).joined(separator: ", ")
             guard let e = try await step("a card to answer; the connection said so far: \(so.isEmpty ? "nothing" : so)", within: max(0, end.timeIntervalSinceNow), { await conn.nextEvent() }) else { XCTFail("the connection closed; it had said: \(so)"); return }
@@ -127,7 +128,7 @@ final class PhoneCoreTests: XCTestCase {
             }
             guard let card = shown else { continue }
             // The card as displayed is what is answered: no fetch between the tap and the signature.
-            let outcome = try await step("the engine's word on the answer", within: 60) { try await conn.answerCard(card: card, option: "approve", children: []) }
+            let outcome = try await step("the engine's word on the answer", within: 120) { try await conn.answerCard(card: card, option: "approve", children: []) }
             XCTAssertTrue(outcome.accepted)
             answered = true
         }

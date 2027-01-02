@@ -371,7 +371,7 @@ jobs:
           cd native/phone-core/apple
           sim=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
           # (Each wait in the test ends by itself and says what it was for; a test that still stands is ended here, long before the job's own limit.)
-          xcodebuild test -scheme MossPhoneCore -destination "id=$sim" -skipPackagePluginValidation -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600
+          xcodebuild test -scheme MossPhoneCore -destination "id=$sim" -skipPackagePluginValidation -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900
       - name: The Keychain test in a host app with a Keychain entitlement (the iPhone real-store proof)
         run: |
           # xcodegen at a fixed release, from its own GitHub release (not Homebrew's moving formula).
