@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
@@ -96,7 +97,7 @@ class KeyboardPullTest {
             repeat(repeats) { turn ->
                 // Where the box stands now, as a person taps it. MOSS Code's stands higher while it has the focus, which a keyboard that was pulled away leaves it:
                 // where it stood at first there are its buttons then.
-                if (!keyboardUp()) { box = composer() ?: box; tap(box!!.exactCenterX(), box!!.exactCenterY()) }
+                if (!keyboardUp()) { box = composer() ?: box; tap(box.exactCenterX(), box.exactCenterY()) }
                 SystemClock.sleep(random.nextLong(0, 450))
                 if (keyboardUp()) withKeyboard++
                 // Over the conversation: under its title and above where the box stands with the keyboard up, so no touch begins on a key.
@@ -160,9 +161,9 @@ class KeyboardPullTest {
                     if (at - down >= millis) send(MotionEvent.ACTION_UP, at, y)
                 } while (at - down < millis)
             }
-            /** The keyboard as it stands, and the box with it: both the same for most of a second. */
-            fun rests(what: String, fits: (Keyboard.At) -> Boolean = { true }): Pair<Keyboard.At, Rect> {
-                val until = SystemClock.uptimeMillis() + 15_000
+            /** The keyboard as it stands, and the box with it: both the same for most of a second. Null: not so in [within] ms. */
+            fun stands(within: Long = 15_000, fits: (Keyboard.At) -> Boolean = { true }): Pair<Keyboard.At, Rect>? {
+                val until = SystemClock.uptimeMillis() + within
                 var last: Pair<Keyboard.At, Rect>? = null; var same = 0
                 while (SystemClock.uptimeMillis() < until) {
                     val n = now(); val b = composer()
@@ -170,12 +171,25 @@ class KeyboardPullTest {
                     last = b?.let { n to it }
                     SystemClock.sleep(200)
                 }
-                throw AssertionError("$what: after 15 s the keyboard stands at ${now()}, the box at ${composer()}")
+                return null
             }
+            fun rests(what: String, fits: (Keyboard.At) -> Boolean = { true }) = stands(fits = fits) ?: throw AssertionError("$what: after 15 s the keyboard stands at ${now()}, the box at ${composer()}")
+            fun system(words: String) = ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(words)).use { String(it.readBytes()) }
             val (_, first) = rests("at first")
             tap(first.exactCenterX(), first.exactCenterY())
             val (full, high) = rests("the first tap") { it.up && it.height > 0 }
-            fun comesUp(what: String) { val n = rests(what) { it.up && it.height > 0 }.first; assertTrue("$what: the keyboard stands at $n, not at $full", n == full) }
+            val missed = mutableListOf<String>()
+            /** The keyboard comes all the way up. Where it doesn't, what is known of it is told, a second tap is tried, and the row goes on to its end. */
+            fun comesUp(what: String) {
+                if (stands(5_000) { it == full } != null) { Log.i("KeyboardPull", "$what: up"); return }
+                val got = keyboard.touched.lastOrNull()?.let { "the last touch of the app's window was ${SystemClock.uptimeMillis() - it.first.eventTime} ms ago at ${it.first.y.toInt()}, the keyboard at ${it.second}" }
+                val told = system("dumpsys input_method").lines().map { it.trim() }.filter { Regex("mInputShown|mShowRequested|mImeWindowVis|mWindowVisible|mDecorViewVisible|mServedView|mIsInputViewShown").containsMatchIn(it) }.joinToString(" | ").take(900)
+                val stood = now(); val at = composer(); val has = instrumentation.uiAutomation.rootInActiveWindow?.field()?.isFocused
+                if (at != null) tap(at.exactCenterX(), at.exactCenterY())
+                val again = stands(5_000) { it == full } != null
+                missed += "$what: the keyboard stands at $stood, not at $full, the box at $at, with the focus: $has; $got; a second tap ${if (again) "brings it" else "doesn't bring it either"}"
+                Log.i("KeyboardPull", "MISSED ${missed.last()}; the system: $told")
+            }
             val top = height * .18f
             val ways = linkedMapOf<String, () -> Unit>(
                 "a slow pull all the way" to { finger(top, height * .93f, millis = 600) },
@@ -207,7 +221,8 @@ class KeyboardPullTest {
                 if (hit) { going++; comesUp("a tap on the box $wait ms after $way") }
                 else { others++; val n = rests(way).first; if (!n.up) { val b = composer()!!; tap(b.exactCenterX(), b.exactCenterY()) }; comesUp("a tap on the box after $way") }
             }
-            Log.i("KeyboardPull", "every tap brought it up: ${ways.size * 3} at rest, $going while it was going ($others came too late or to the keyboard itself)")
+            Log.i("KeyboardPull", "tapped ${ways.size * 3} times at rest, $going while it was going ($others came too late or to the keyboard itself), missed ${missed.size}")
+            assertTrue("${missed.size} taps brought no keyboard:\n${missed.joinToString("\n")}", missed.isEmpty())
             instrumentation.sendStatus(0, Bundle().apply { putString("stream", "KeyboardPull: up after ${ways.size * 3} taps at rest and $going on the way\n") })
         }
     }

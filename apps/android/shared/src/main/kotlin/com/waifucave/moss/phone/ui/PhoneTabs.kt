@@ -8,6 +8,7 @@ import com.waifucave.moss.phone.model.PhoneApp
 import androidx.compose.foundation.background
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 
 internal enum class PhoneTab(val title: String, val icon: MossIcon) {
     Chat("Chat", MossIcon.Chat),
@@ -45,7 +47,7 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
     val haptic = LocalHapticFeedback.current
     Box(Modifier.fillMaxSize().background(c.background)) {
         val space = if (show) 48.dp else 0.dp
-        CompositionLocalProvider(LocalTabSpace provides space) {
+        CompositionLocalProvider(LocalTabSpace provides space, LocalTabRest provides if (enabled) 48.dp else 0.dp) {
             Box(Modifier.fillMaxSize().then(if (show) Modifier.navigationBarsPadding() else Modifier)) { content() }
         }
         if (show) {
@@ -100,6 +102,23 @@ private fun CodeAppIcon(title: String) {
 }
 
 internal val LocalTabSpace = compositionLocalOf { 0.dp }
+
+/** The same room, also while the bar is away for the keyboard: where the box comes to rest once the keyboard has gone ([overTabs]). */
+internal val LocalTabRest = compositionLocalOf { 0.dp }
+
+/** Room for the tab bar under what stands at the foot, as far as [keyboard] leaves it: the box comes down with the keyboard and stops where it stands over the bar. (It went down to
+ *  the screen's edge and jumped up as the bar came, and a tap on the box at that moment pressed a tab.) */
+@Composable
+internal fun Modifier.overTabs(keyboard: WindowInsets): Modifier {
+    val rest = LocalTabRest.current
+    val edge = WindowInsets.navigationBars
+    return if (rest == 0.dp) this else layout { measurable, constraints ->
+        val above = (keyboard.getBottom(this) - edge.getBottom(this)).coerceAtLeast(0)
+        val room = (rest.roundToPx() - above).coerceAtLeast(0)
+        val its = measurable.measure(constraints.offset(vertical = -room))
+        layout(its.width, its.height + room) { its.place(0, 0) }
+    }
+}
 
 @Composable
 internal fun PanelButton(open: () -> Unit, rail: Boolean = false) {

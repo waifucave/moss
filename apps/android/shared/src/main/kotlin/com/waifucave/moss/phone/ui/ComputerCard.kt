@@ -142,7 +142,7 @@ internal fun ComputerScreen(model: ConversationModel, bot: Bot?, onClose: () -> 
     val screen = remember(model) { BotScreenModel(source, model.engine, card?.computer) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // The app's tabs don't stand over it.
-        CompositionLocalProvider(LocalTabSpace provides 0.dp) { Box(Modifier.coversFaces()) {
+        CompositionLocalProvider(LocalTabSpace provides 0.dp, LocalTabRest provides 0.dp) { Box(Modifier.coversFaces()) {
             BotScreenPage(screen.bot, model, model.engine, screen, card) { RoundButton(MossIcon.Close.vector, phoneText("Close"), onClick = onClose) }
         } }
     }
