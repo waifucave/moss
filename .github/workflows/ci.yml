@@ -3107,6 +3107,7 @@ jobs:
       # The staging and the core's build run first, while the fresh runner's own start-up work (Spotlight) settles; the rows wait
       # on measured load themselves (stall-watch.ts settleLoad).
       - name: "The engine's folder as the release lays it out: the test-marked core, the link sidecar and the mount helper, signed ad hoc"
+        id: staged
         env:
           # The bundled plugins' inputs are checked against the tarballs bun.lock pins (#285), as the packages job's build does.
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -3133,6 +3134,12 @@ jobs:
           # A mount's socket path has at most 103 bytes (see the `acceptance` job): the run's homes go under /private/tmp.
           TMPDIR: /private/tmp/
         run: bun scripts/ci/acceptance-unit.ts computers "$RUNNER_TEMP/acceptance-computers-packaged"
+
+      # The engine accepts no plugin Bun signed ad hoc, so beside it no plugin code runs. These rows run it in the dev profile on the home's own copy
+      # with its recorded digest, as `bun run dev:daemon` makes it; the last two bring it the staged bundle as an update.
+      - name: "Plugin code and an update in the packaged engine"
+        if: ${{ !cancelled() && steps.staged.outcome == 'success' }}
+        run: bun scripts/ci/packaged-plugins.ts "$RUNNER_TEMP/packaged/Resources" "$RUNNER_TEMP/acceptance-computers-packaged/plugins"
 
       - name: The engines' live-folder lines
         if: ${{ !cancelled() }}
