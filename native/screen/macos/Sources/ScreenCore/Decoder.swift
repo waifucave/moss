@@ -3,14 +3,15 @@ import VideoToolbox
 import CoreMedia
 import CoreVideo
 
-/// VTDecompressionSession built from the in-band SPS and PPS of the Annex B stream. Output is BGRA.
-public final class H264Decoder: @unchecked Sendable {
+/// VTDecompressionSession built from the in-band parameter sets of the Annex B stream, H.264 or HEVC (which one the sets say themselves: an HEVC keyframe
+/// begins with a VPS, 0x40, and no H.264 unit does). Output is BGRA.
+public final class VideoDecoder: @unchecked Sendable {
     public typealias Handler = (CVPixelBuffer, Int64, UInt64) -> Void
     private let handler: Handler
     private var session: VTDecompressionSession?
     private var format: CMVideoFormatDescription?
-    private var sps: [UInt8] = []
-    private var pps: [UInt8] = []
+    private var sets: [[UInt8]] = []
+    private var codec = VideoCodec.h264
     private let lock = NSLock()
     public private(set) var errors = 0
 
@@ -21,12 +22,10 @@ public final class H264Decoder: @unchecked Sendable {
     public func feed(_ annexB: [UInt8], index: Int64) -> Bool {
         lock.lock(); defer { lock.unlock() }
         let nals = AnnexB.split(annexB)
-        for n in nals {
-            let t = AnnexB.nalType(n)
-            if t == 7 && n != sps { sps = n; rebuild() }
-            if t == 8 && n != pps { pps = n; rebuild() }
-        }
-        let slices = nals.filter { let t = AnnexB.nalType($0); return t == 1 || t == 5 }
+        if let first = nals.first, first[0] == 0x40 || AnnexB.nalType(first) == 7 { codec = first[0] == 0x40 ? .hevc : .h264 }
+        let came = nals.filter(codec.isParameterSet)
+        if !came.isEmpty, came != sets { sets = came; rebuild() }
+        let slices = nals.filter { codec == .hevc ? VideoCodec.hevcType($0) < 32 : [1, 5].contains(AnnexB.nalType($0)) }
         if slices.isEmpty { return true }
         guard let s = session, let fd = format else { errors += 1; return false }
         let avcc = AnnexB.toAVCC(slices)
@@ -54,16 +53,18 @@ public final class H264Decoder: @unchecked Sendable {
     }
 
     private func rebuild() {
-        guard !sps.isEmpty, !pps.isEmpty else { return }
         if let s = session { VTDecompressionSessionInvalidate(s); session = nil }
         var fd: CMVideoFormatDescription?
-        let st: OSStatus = sps.withUnsafeBufferPointer { sp in
-            pps.withUnsafeBufferPointer { pp in
-                var ptrs: [UnsafePointer<UInt8>] = [sp.baseAddress!, pp.baseAddress!]
-                var sizes: [Int] = [sps.count, pps.count]
-                return CMVideoFormatDescriptionCreateFromH264ParameterSets(allocator: nil, parameterSetCount: 2,
-                    parameterSetPointers: &ptrs, parameterSetSizes: &sizes, nalUnitHeaderLength: 4, formatDescriptionOut: &fd)
-            }
+        // The sets one after another in one piece of memory that stands still meanwhile.
+        let sizes = sets.map(\.count)
+        let st: OSStatus = sets.flatMap { $0 }.withUnsafeBufferPointer { all in
+            var at = 0
+            let ptrs: [UnsafePointer<UInt8>] = sizes.map { n in defer { at += n }; return all.baseAddress! + at }
+            return codec == .hevc
+                ? CMVideoFormatDescriptionCreateFromHEVCParameterSets(allocator: nil, parameterSetCount: ptrs.count, parameterSetPointers: ptrs, parameterSetSizes: sizes,
+                                                                      nalUnitHeaderLength: 4, extensions: nil, formatDescriptionOut: &fd)
+                : CMVideoFormatDescriptionCreateFromH264ParameterSets(allocator: nil, parameterSetCount: ptrs.count, parameterSetPointers: ptrs, parameterSetSizes: sizes,
+                                                                      nalUnitHeaderLength: 4, formatDescriptionOut: &fd)
         }
         guard st == noErr, let desc = fd else { errors += 1; return }
         let attrs: [CFString: Any] = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA]

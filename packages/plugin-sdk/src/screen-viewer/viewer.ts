@@ -5,15 +5,17 @@
 //     (the display's size changed, or a relay made the video smaller) drops the decoder and waits for a keyframe.
 //   * Acks. Every frame is acknowledged once, in the order it arrived, when it has been decoded or dropped (the computer keeps
 //     at most `window` frames unacknowledged). A decode error or a dropped delta asks for a keyframe (flags bit 0), once.
+//   * Better video. What this window named (`codecs`) and then can't decode after all is asked for again without it, once, and not named again: the last
+//     picture stays up until the new stream's first.
 //   * A relayed session shows the relay notice (`RELAY_NOTICE`) (`state.relayed`) beside its smaller video.
 //   * Numbers. Once a second the view hears how the session runs (`onNumbers`). The delay is measured on the person's own presses: a `mark`
 //     follows one, the computer answers with the stream's time, and the first picture stamped after it closes the measure. Marks and the
 //     report for both logs go only to a computer that says it knows them (it sent its own numbers).
 //   * Input. Pointer points are the display's own; keys are the computer's virtual key codes; what is held (buttons, keys) is released
 //     when the view is hidden, loses the focus or closes.
-import type { ScreenControlStats, ScreenInput, ScreenSoundApp, ScreenViewerNote } from "@waifucave/moss-protocol";
+import type { ScreenCodec, ScreenControlStats, ScreenInput, ScreenSoundApp, ScreenViewerNote } from "@waifucave/moss-protocol";
 import { clipLines, pasteProblem, type Pasted } from "./clip";
-import { encodeAck, encodeInput, FrameReader, TEXT_MAX, type Config, type Ended, type ScreenFrame } from "./frames";
+import { betterCodec, encodeAck, encodeInput, FrameReader, TEXT_MAX, type Config, type Ended, type ScreenFrame } from "./frames";
 import { browserSound, type SoundOut } from "./sound";
 import type { ViewerNumbers } from "./numbers";
 import { keyCodeFor, modifierFlags, type ScreenOs } from "./keys";
@@ -41,6 +43,20 @@ export function browserDecoders(): Decoders {
     },
     ...(typeof VideoDecoder === "function" && typeof EncodedVideoChunk === "function" ? { VideoDecoder, EncodedVideoChunk } : {}),
   };
+}
+
+/** What is asked of the system: the largest stream a display gives, in each of the videos that may be named (protocol `SCREEN_CODECS`). */
+const ASKED: readonly (readonly [ScreenCodec, string])[] = [["hevc", "hev1.1.6.L153.B0"], ["h264-high", "avc1.640034"]];
+let decodes: Promise<ScreenCodec[]> | undefined;
+/** What this window's own decoder says it can show beyond H.264 Baseline, asked once. */
+export function decodable(d: Decoders = browserDecoders()): Promise<ScreenCodec[]> {
+  const ask = async (): Promise<ScreenCodec[]> => {
+    const V = d.VideoDecoder;
+    if (typeof V?.isConfigSupported !== "function") return [];
+    const can = await Promise.all(ASKED.map(([, codec]) => V.isConfigSupported({ codec, codedWidth: 3840, codedHeight: 2160, optimizeForLatency: true }).then((r) => r.supported === true, () => false)));
+    return ASKED.flatMap(([name], i) => (can[i] === true ? [name] : []));
+  };
+  return d.VideoDecoder === globalThis.VideoDecoder ? (decodes ??= ask()) : ask();
 }
 
 export interface CursorShape {
@@ -87,6 +103,8 @@ export interface ViewerOptions {
   relayed?: boolean;
   /** `watch`'s `mode: "stills"`, when it says so. */
   stills?: boolean;
+  /** What the watch named beyond H.264 Baseline (`decodable`). */
+  codecs?: readonly ScreenCodec[];
   /** The kind of computer watched (`os` on its display list). A Windows or Linux one gets the viewer's ⌘ as its Ctrl; a missing one is a Mac. */
   os?: ScreenOs;
   /** The person sits at a Mac, whose paste is ⌘V and not Ctrl+V. */
@@ -148,6 +166,10 @@ export class ScreenViewer {
   #state: ViewerState;
   #config: Config | undefined;
   #video: VideoDecoder | undefined;
+  /** What is still named; whether this decoder has given a picture; and that the computer was asked for another video, whose config is still to come. */
+  #codecs: readonly ScreenCodec[];
+  #gave = false;
+  #another = false;
   /** The frames not yet acknowledged, oldest first; an ack goes out for the head once it is done. */
   readonly #slots: Slot[] = [];
   /** The frames the decoder holds, oldest first (its outputs come in this order). */
@@ -207,6 +229,7 @@ export class ScreenViewer {
     this.#o = o;
     this.#d = o.decoders ?? browserDecoders();
     this.#now = o.now ?? Date.now;
+    this.#codecs = o.codecs ?? [];
     this.#state = { phase: "waiting", relayed: o.relayed === true, stills: o.stills === true };
   }
 
@@ -344,6 +367,7 @@ export class ScreenViewer {
     // A keyframe follows a config unasked.
     this.#waitKey = true;
     this.#asked = true;
+    this.#another = false;
     if (config.codec === "jpeg") {
       if (!this.#state.stills) this.#set({ stills: true });
       return;
@@ -356,12 +380,29 @@ export class ScreenViewer {
     this.#openVideo(config);
   }
 
+  /** The decoder can't show this video: the computer is asked for another, without the one that failed, or the view ends when that was the plainest. */
+  #cantDecode(config: Config): void {
+    const failed = betterCodec(config);
+    if (failed === undefined || !this.#codecs.includes(failed)) {
+      this.#end({ reason: "failed", message: `this window can't decode ${config.codec} video (${config.codecString})` });
+      return;
+    }
+    this.#codecs = this.#codecs.filter((c) => c !== failed);
+    this.#another = true;
+    this.#waitKey = true;
+    this.#asked = true;
+    this.#releaseDecoders();
+    this.#write(encodeInput({ kind: "codecs", codecs: [...this.#codecs] }));
+  }
+
   #openVideo(config: Config): void {
     const generation = this.#generation;
+    this.#gave = false;
     const Decoder = this.#d.VideoDecoder!;
     try {
       const decoder = new Decoder({
         output: (frame) => {
+          this.#gave = true;
           // The picture is the one stamped like a frame in the decoder; a frame the decoder skipped before it is settled with it.
           const at = this.#inDecoder.findIndex((s) => Number(s.ts) === frame.timestamp);
           const done = this.#inDecoder.splice(0, at < 0 ? 1 : at + 1);
@@ -379,9 +420,10 @@ export class ScreenViewer {
           this.#video = undefined;
           const lost = this.#inDecoder;
           this.#inDecoder = [];
-          if ((e as { name?: string } | undefined)?.name === "NotSupportedError") {
+          // A better video whose very first keyframe fails isn't one this window can show, whatever its system said of it.
+          if ((e as { name?: string } | undefined)?.name === "NotSupportedError" || (!this.#gave && lost.length > 0 && betterCodec(config) !== undefined)) {
             for (const s of lost) this.#settle(s);
-            this.#end({ reason: "failed", message: `this window can't decode ${config.codec} video (${config.codecString})` });
+            this.#cantDecode(config);
             return;
           }
           // One bad frame: the next keyframe opens a new decoder, and the computer is asked for one.
@@ -393,11 +435,11 @@ export class ScreenViewer {
           lost.forEach((s, i) => this.#settle(s, i === 0));
         },
       });
-      // H.264 with no `description` is Annex B, as the computer writes it (the SPS and PPS in band before each keyframe).
+      // H.264 and HEVC with no `description` are Annex B, as the computer writes them (the parameter sets in band before each keyframe).
       decoder.configure({ codec: config.codecString, codedWidth: config.width, codedHeight: config.height, optimizeForLatency: true });
       this.#video = decoder;
     } catch {
-      this.#end({ reason: "failed", message: `this window can't decode ${config.codec} video (${config.codecString})` });
+      this.#cantDecode(config);
     }
   }
 
@@ -409,7 +451,7 @@ export class ScreenViewer {
     const config = this.#config;
     if (config === undefined || this.#state.phase === "ended") return this.#settle(slot);
     // A hidden view decodes nothing: every frame is dropped, and the first keyframe wanted afterwards is asked for once.
-    if (this.#hidden) return this.#drop(slot);
+    if (this.#hidden || this.#another) return this.#drop(slot);
     if (this.#waitKey && !key) return this.#drop(slot);
     // More frames out than the window allows: the computer isn't pacing itself to us; drop deltas.
     if (!key && this.#slots.length > this.#o.window + 1) return this.#dropLate(slot);

@@ -7,9 +7,9 @@
 //
 // * `screen.displays`: this computer's displays, from its helper. Where there is no helper (Windows and Linux for now,
 //   or an engine run from source) the list is empty and says why (`reason`).
-// * `screen.watch { display, maxKbps?, window? }`: starts a session for the calling device and answers `{ stream, display,
+// * `screen.watch { display, maxKbps?, window?, codecs? }`: starts a session for the calling device and answers `{ stream, display,
 //   window }`. The computer then OPENS a link stream to that device (`screen.stream`, below). Asking again for the same
-//   display from the same device answers the same session. The computer shares ONE capture among the devices watching
+//   display from the same device answers the same session, which goes on in what is named now ("Better video", below). The computer shares ONE capture among the devices watching
 //   (one display at a time: a watch for another display while one is being watched is refused until its viewers have gone).
 // * `screen.stop { stream }`: ends the caller's own session. A session ends by itself when its link goes down, when the
 //   device is revoked, or when the helper stops. The capture runs while any viewer watches and stops with the last one.
@@ -40,6 +40,15 @@
 // `mode: "stills"` says still pictures: the config frame says `"codec":"jpeg"`, and each frame is one whole JPEG picture and a keyframe (the
 // browser stream's `jpeg` codec), at half the display's size, about one a second, and only when the screen changed (and one every 5 seconds with
 // no change). A `preview` gets them, and a computer from before the smaller video sent them on a relayed link.
+//
+// ## Better video
+//
+// A viewer that names nothing in `codecs` gets H.264 Baseline, as always. One names what its own system says it can decode: `h264-high` (H.264 High) and
+// `hevc` (HEVC Main); a name the computer doesn't know is left out, and an older computer leaves out the whole field. The computer uses the best one that EVERY
+// device watching has named and that it can make itself in hardware; the config frame says which: `"codec":"h264"` with its profile in `codecString`, or
+// `"codec":"hevc"`, Annex B too, with the VPS, SPS and PPS in band before each keyframe. An HEVC config goes only to a viewer that named it. When the best one
+// changes (a device joins or leaves) the capture is begun anew for everyone watching, as for a relay: a new config and a keyframe, and a viewer keeps its
+// last picture until then. A viewer whose decoder fails asks `screen.watch` again without that one, and doesn't name it again for that watch.
 //
 // ## The two macOS grants (`screen.permissions`, `screen.ask`)
 //
@@ -165,6 +174,16 @@ export const ScreenDisplay = z.object({
   main: z.boolean(),
 });
 export type ScreenDisplay = z.infer<typeof ScreenDisplay>;
+
+/** The videos beyond H.264 Baseline that a viewer may name, the best first. */
+export const SCREEN_CODECS = ["hevc", "h264-high"] as const;
+export type ScreenCodec = (typeof SCREEN_CODECS)[number];
+/** What a viewer names. Not an enum: one this computer doesn't know is no reason to refuse the watch. */
+const Codecs = z.array(utf16(32, 1)).max(16);
+/** An uplink frame's payload (`SCREEN_FRAME_INPUT`) that is the person's own engine's alone and never goes further: this view's decoder failed, and the engine
+ *  asks the computer again with what is named here. An older engine skips it. */
+export const ScreenRemoteAgain = z.object({ kind: z.literal("codecs"), codecs: Codecs });
+export type ScreenRemoteAgain = z.infer<typeof ScreenRemoteAgain>;
 
 /** Which kind of computer a screen belongs to: its viewers name the modifier keys by it (Ctrl, Alt, Win or Super on Windows and Linux; ⌃ ⌥ ⌘ on a Mac). */
 export const ScreenOs = z.enum(["macos", "windows", "linux"]);
@@ -308,6 +327,8 @@ export const SCREEN_LINK_METHODS = {
       preview: z.literal(true).optional(),
       maxKbps: z.number().int().min(50).max(50_000).optional(),
       window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
+      /** What this viewer can decode beyond H.264 Baseline (`SCREEN_CODECS`); left out: nothing. */
+      codecs: Codecs.optional(),
       ...Whose, ...ViewerRelayed,
     }),
     result: z.object({
@@ -488,6 +509,8 @@ export const SCREEN_REMOTE_METHODS = {
       preview: z.literal(true).optional(),
       maxKbps: z.number().int().min(50).max(50_000).optional(),
       window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
+      /** What this window can decode beyond H.264 Baseline, for `screen.watch` there. */
+      codecs: Codecs.optional(),
       /** A plugin component of this window that will show the session: only that plugin may open it, and only with the answer's `viewer`. */
       viewerPlugin: AnyPluginId.optional(),
     }),

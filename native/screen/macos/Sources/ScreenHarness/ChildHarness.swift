@@ -22,11 +22,13 @@ final class Viewer: @unchecked Sendable {
     var cursorEvents = 0, cursorShapes = 0, cursorPngBytes = 0, errors: [String] = []
 
     // stream state
-    var decoder: H264Decoder?
+    var decoder: VideoDecoder?
     var frameInfo: [Int64: (ts: Int64, recvNs: UInt64)] = [:]
     var nextN: Int64 = 0
     var g2g: [Double] = [], pipeMs: [Double] = [], decMs: [Double] = [], decodedNs: [UInt64] = []
     var videoFrames = 0, videoBytes = 0, configs = 0, unreadable = 0, keyframesSeen = 0
+    /// What each config said ("h264 avc1.…"), and when each keyframe and each decoded picture came.
+    var said: [String] = [], keyNs: [UInt64] = [], pictureNs: [UInt64] = []
     var lastFlag: Bool? = nil
     var flipNs: UInt64 = 0
     var width = 0, height = 0
@@ -135,8 +137,9 @@ final class Viewer: @unchecked Sendable {
         frameInfo = [:]; frameBytes = [:]; linkFreeMs = 0; nextN = 0; stills = []
         g2g = []; pipeMs = []; decMs = []; decodedNs = []
         videoFrames = 0; videoBytes = 0; configs = 0; unreadable = 0; keyframesSeen = 0; samples = 0
+        said = []; keyNs = []; pictureNs = []
         lastFlag = nil; flipNs = 0
-        decoder = H264Decoder { [weak self] pb, n, decNs in self?.onDecoded(pb, n, decNs) }
+        decoder = VideoDecoder { [weak self] pb, n, decNs in self?.onDecoded(pb, n, decNs) }
         lock.unlock()
     }
 
@@ -145,7 +148,12 @@ final class Viewer: @unchecked Sendable {
         guard let f = StreamFrame.parse(payload) else { return }
         if f.kind == StreamFrame.kindSound { onSound?(Int(payload[2]), f.payload); return }
         lock.lock()
-        if f.kind == StreamFrame.kindConfig { configs += 1; lock.unlock(); return }
+        if f.kind == StreamFrame.kindConfig {
+            configs += 1
+            if let c = JSONWire.parse(f.payload) { said.append("\(c["codec"] ?? "?") \(c["codecString"] ?? "?")") }
+            lock.unlock()
+            return
+        }
         if stillsMode {
             guard f.kind == StreamFrame.kindFrame else { lock.unlock(); return }
             let size = f.payload.count
@@ -169,7 +177,7 @@ final class Viewer: @unchecked Sendable {
         frameBytes[n] = f.payload.count
         videoFrames += 1
         videoBytes += f.payload.count
-        if f.key { keyframesSeen += 1 }
+        if f.key { keyframesSeen += 1; keyNs.append(recv) }
         lock.unlock()
         dec.feed(f.payload, index: n)
     }
@@ -186,6 +194,7 @@ final class Viewer: @unchecked Sendable {
         lock.lock()
         let info = frameInfo.removeValue(forKey: n)
         lastPicture = pb
+        pictureNs.append(decNs)
         if let f = r.flag, f != lastFlag { lastFlag = f; flipNs = decNs }
         if let info = info, let c = r.counter, c <= now, now - c < 5000 {
             let drawn = card.drawnNs(c)
@@ -298,22 +307,22 @@ enum ChildHarness {
             row("encoder_hardware_id", (e["hardwareId"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "none listed")
         }
         // Each listed encoder asked for by name, with and without low-latency rate control, and what it reads back.
-        for info in H264Encoder.list().filter({ $0.codec == "avc1" }) {
+        for info in VideoEncoder.list().filter({ $0.codec == "avc1" }) {
             for ll in [true, false] {
                 let tag = "encoder_try_\(info.id)_lowlatency=\(ll)"
                 do {
-                    let enc = try H264Encoder(width: 1280, height: 720, bitrate: 4_000_000, fps: 60, encoderID: info.id, lowLatency: ll)
+                    let enc = try VideoEncoder(width: 1280, height: 720, bitrate: 4_000_000, fps: 60, encoderID: info.id, lowLatency: ll)
                     row(tag, "created, EncoderID=\(enc.encoderID) hardware=\(enc.hardware) prepare=\(enc.propertyStatus["prepare"] ?? -1)")
                     enc.finish()
                 } catch { row(tag, "can't create: \(error)") }
             }
         }
         // The default session without a name, as the stream would make it.
-        if let enc = try? H264Encoder(width: 1280, height: 720, bitrate: 4_000_000, fps: 60) {
+        if let enc = try? VideoEncoder(width: 1280, height: 720, bitrate: 4_000_000, fps: 60) {
             row("encoder_default_lowlatency=true", "EncoderID=\(enc.encoderID) hardware=\(enc.hardware)")
             enc.finish()
         }
-        if let enc = try? H264Encoder(width: 1280, height: 720, bitrate: 4_000_000, fps: 60, lowLatency: false) {
+        if let enc = try? VideoEncoder(width: 1280, height: 720, bitrate: 4_000_000, fps: 60, lowLatency: false) {
             row("encoder_default_lowlatency=false", "EncoderID=\(enc.encoderID) hardware=\(enc.hardware)")
             enc.finish()
         }

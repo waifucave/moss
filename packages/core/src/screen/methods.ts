@@ -66,7 +66,7 @@ export function screenMethodHandlers(o: ScreenMethodOptions): Record<string, Met
       const device = deviceOf(ctx);
       asked(p);
       o.relayed?.(device, p.relayed === true && ctx.from !== undefined);
-      return run(() => host.watch({ device, display: p.display, ...(p.preview ? { preview: true } : {}), ...(p.maxKbps !== undefined ? { maxKbps: p.maxKbps } : {}), ...(p.window !== undefined ? { window: p.window } : {}) }));
+      return run(() => host.watch({ device, display: p.display, ...(p.preview ? { preview: true } : {}), ...(p.maxKbps !== undefined ? { maxKbps: p.maxKbps } : {}), ...(p.window !== undefined ? { window: p.window } : {}), ...(p.codecs !== undefined ? { codecs: p.codecs } : {}) }));
     }),
     [M.screenPermissions.name]: handler(M.screenPermissions, async (p) => withReason(await host.permissions({ kept: p.fresh !== true }))),
     [M.screenAsk.name]: handler(M.screenAsk, async (_p, ctx) => {

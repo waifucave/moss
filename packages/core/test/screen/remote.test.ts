@@ -253,6 +253,28 @@ for (const way of ["", ", whose MOSS is older"]) describe(`the app's view watche
   });
 });
 
+describe("better video", () => {
+  test("what the window names reaches the other environment; when its decoder fails that one is asked again, and no line of it goes to the control stream", async () => {
+    const s = setup();
+    const answer = await s.a.watch(1, { computer: "Studio", display: 1, codecs: ["hevc", "h264-high"] });
+    const app = new AppDuplex();
+    s.a.attach(answer.session, app);
+    expect(s.helper.ops("start").map((o) => o.codecs)).toEqual([["hevc", "h264-high"]]);
+    app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "codecs", codecs: [] }));
+    await until(() => s.helper.ops("start").length === 2);
+    expect(s.helper.ops("start")[1]!.codecs).toBeUndefined();
+    expect(s.helper.ops("input")).toEqual([]);
+    expect(s.a.list()).toHaveLength(1);
+    expect(s.b.host.sessions()).toHaveLength(1);
+  });
+
+  test("a window that names nothing asks as it always did", async () => {
+    const s = setup();
+    await watched(s);
+    expect(s.helper.ops("start").map((o) => Object.keys(o))).toEqual([["op", "display", "maxKbps", "fps", "window"]]);
+  });
+});
+
 describe("one view of a display at a time", () => {
   test("a second watch of the same environment and display is refused cleanly, and the first view goes on", async () => {
     const s = setup();

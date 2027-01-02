@@ -20,13 +20,17 @@ final class Helper: @unchecked Sendable {
     // The running stream. Everything below is guarded by `lock`.
     private let lock = NSLock()
     private var capture: ScreenCapture?
-    private var encoder: H264Encoder?
+    private var encoder: VideoEncoder?
     private var pacer: Pacer?
     private var running = false
     private var startNs: UInt64 = 0
     private var nextIndex = 0
     private var tsByIndex: [Int64: Int64] = [:]
     private var wantKey = false
+    /// A picture that was to be a keyframe and that the encoder left out: it is asked for again until one has come, at once and then ever less often.
+    private var keyOwed = false, keyTries = 0, forced: Set<Int64> = []
+    /// The better videos that failed here: none is tried again by this process. And the encoder's errors in a row.
+    private var failed: Set<VideoCodec> = [], encodeErrors = 0
     /// Stills mode (a link too narrow for video): JPEG pictures at a low rate in place of H.264.
     private var stills = false
     private var stillsPlan: StillsPlan?
@@ -98,7 +102,7 @@ final class Helper: @unchecked Sendable {
             if DisplayInfo.list().isEmpty { awake.ensureAwake() }
             send(event: ["ev": "displays", "displays": DisplayInfo.list().map { $0.json }])
         case "encoders":
-            let list = H264Encoder.list().filter { $0.codec == "avc1" }
+            let list = VideoEncoder.list().filter { $0.codec == "avc1" }
             send(event: ["ev": "encoders", "encoders": list.map { ["id": $0.id, "name": $0.name, "codec": $0.codec, "hardware": $0.hardware] as [String: Any] },
                          "hardwareId": list.first(where: { $0.hardware })?.id ?? ""])
         case "permissions":
@@ -210,14 +214,26 @@ final class Helper: @unchecked Sendable {
         // A narrow link asks for a smaller picture (`scale` 0.25 to 1, `maxWidth` in pixels).
         let (w, h) = OutputSize.fit(pixelWidth: d.pixelWidth, pixelHeight: d.pixelHeight, scale: JSONWire.number(m["scale"]), maxWidth: JSONWire.number(m["maxWidth"]).map { Int($0) })
         let startKbps = min(maxKbps, Pacer.startKbps)
-        var enc: H264Encoder?
+        // What every viewer can decode, the best first, then what anyone can.
+        lock.lock(); let codecs = (m["codecs"] as? [String] ?? []).compactMap(VideoCodec.init).filter { $0 != .h264 && !failed.contains($0) } + [.h264]; lock.unlock()
+        var enc: VideoEncoder?
         let began = nowMs()
         if !isStills {
-            let hardwareId = H264Encoder.list().first(where: { $0.codec == "avc1" && $0.hardware })?.id
+            let hardwareId = VideoEncoder.list().first(where: { $0.codec == "avc1" && $0.hardware })?.id
             let wantedEncoder = (m["encoderId"] as? String) ?? hardwareId
             do {
-                do { enc = try H264Encoder(width: w, height: h, bitrate: startKbps * 1000, fps: fps, encoderID: wantedEncoder) }
-                catch { enc = try H264Encoder(width: w, height: h, bitrate: startKbps * 1000, fps: fps) }
+                for codec in codecs {
+                    do {
+                        if codec == .hevc { enc = try VideoEncoder(codec: codec, width: w, height: h, bitrate: startKbps * 1000, fps: fps) } else {
+                            do { enc = try VideoEncoder(codec: codec, width: w, height: h, bitrate: startKbps * 1000, fps: fps, encoderID: wantedEncoder) }
+                            catch { enc = try VideoEncoder(codec: codec, width: w, height: h, bitrate: startKbps * 1000, fps: fps) }
+                        }
+                        break
+                    } catch {
+                        if codec == .h264 { throw error }
+                        lock.lock(); failed.insert(codec); lock.unlock()
+                    }
+                }
             } catch {
                 awake.release()
                 send(event: ["ev": "error", "message": "the encoder could not start: \(error)"])
@@ -235,16 +251,14 @@ final class Helper: @unchecked Sendable {
         stillsPlan = isStills ? StillsPlan(fps: rawFps, nowMs: nowMs()) : nil
         stillsQuality = max(0.05, min(1.0, JSONWire.number(m["quality"]) ?? 0.6))
         nextIndex = 0; tsByIndex = [:]; wantKey = false; lastPB = nil; waiting = false; configSent = false
+        keyOwed = false; keyTries = 0; forced = []; encodeErrors = 0
         width = w; height = h; sent = 0; bytesSent = 0; keyframes = 0; busy = 0
         startNs = Clock.nowNs()
         refiner = Refiner(pixels: w * h)
         running = true
         lock.unlock()
         enc?.onFrame = { [weak self] f in self?.encoded(f) }
-        enc?.onDropped = { [weak self] index in
-            guard let self = self else { return }
-            self.lock.lock(); self.tsByIndex[index] = nil; self.refiner.onLeftOut(); self.lock.unlock()
-        }
+        enc?.onDropped = { [weak self, weak enc] index, error in if let enc { self?.leftOut(index, error, by: enc) } }
         captureFps = isStills ? 2 : fps
         captureDisplay = d.id
         followFailure(of: cap)
@@ -261,7 +275,7 @@ final class Helper: @unchecked Sendable {
         send(event: ["ev": "started", "display": Int(d.id), "width": w, "height": h, "scale": d.scale, "fps": isStills ? (rawFps ?? StillsPlan.defaultFps) : Double(fps),
                      "maxKbps": maxKbps, "window": window, "encoder": enc?.encoderID ?? "jpeg", "hardware": enc?.hardware ?? false,
                      "encoderMs": Int(encoderMs), "captureMs": Int(nowMs() - asked),
-                     "codec": isStills ? "jpeg" : "h264", "outputScale": Double(w) / Double(max(1, d.pixelWidth))])
+                     "codec": isStills ? "jpeg" : (enc?.codec ?? .h264).rawValue, "outputScale": Double(w) / Double(max(1, d.pixelWidth))])
         if isStills { startStillsTimer() } else { startRefineTimer() }
         startStatsTimer()
     }
@@ -480,20 +494,58 @@ final class Helper: @unchecked Sendable {
         tsByIndex[Int64(idx)] = Int64((arrivedNs &- startNs) / 1000)
         let force = idx == 0 || wantKey
         wantKey = false
+        if force { forced.insert(Int64(idx)) }
         lock.unlock()
         if !enc.encode(pb, index: Int64(idx), timestampUs: Int64((arrivedNs &- startNs) / 1000), forceKey: force) {
             lock.lock()
             busy += 1
             tsByIndex[Int64(idx)] = nil
+            forced.remove(Int64(idx))
             if force { wantKey = true }
             lock.unlock()
         }
     }
 
+    /// The encoder gave nothing for a picture: for want of bits (`error` 0), or because it failed.
+    private func leftOut(_ index: Int64, _ error: OSStatus, by enc: VideoEncoder) {
+        lock.lock()
+        guard running, encoder === enc else { lock.unlock(); return }
+        tsByIndex[index] = nil
+        refiner.onLeftOut()
+        encodeErrors = error == noErr ? 0 : encodeErrors + 1
+        if encodeErrors == 3, enc.codec != .h264 {
+            // Not this one again: the engine begins anew, and the next one is taken.
+            failed.insert(enc.codec)
+            lock.unlock()
+            send(event: ["ev": "codecFailed", "codec": enc.codec.rawValue, "status": Int(error)])
+            return
+        }
+        if forced.remove(index) != nil {
+            // The bits for a keyframe gather with the time: the first try is the next picture's, and in between the pictures go on as they are.
+            keyOwed = true
+            let after = min(0.1, pow(2, Double(min(keyTries, 8))) / Double(max(1, captureFps)))
+            keyTries += 1
+            let stream = startNs
+            work.asyncAfter(deadline: .now() + after) { [self] in
+                lock.lock()
+                let pb = running && startNs == stream && keyOwed ? lastPB : nil
+                if pb != nil { wantKey = true; waiting = false }
+                lock.unlock()
+                if let pb = pb { submit(pb, arrivedNs: Clock.nowNs()) }
+            }
+        }
+        lock.unlock()
+        // It is out of the encoder: a picture that waited for that goes.
+        work.async { [self] in pump() }
+    }
+
     private func encoded(_ f: EncodedFrame) {
         lock.lock()
-        guard running, let p = pacer else { lock.unlock(); return }
+        guard running, let p = pacer, let enc = encoder else { lock.unlock(); return }
         let ts = tsByIndex.removeValue(forKey: f.index) ?? 0
+        forced.remove(f.index)
+        encodeErrors = 0
+        if f.keyframe { keyOwed = false; keyTries = 0 }
         encodedCount += 1
         encodedMs += Double(Int64((Clock.nowNs() &- startNs) / 1000) - ts) / 1000
         p.onBytes(f.bytes.count, nowMs: nowMs())
@@ -501,7 +553,7 @@ final class Helper: @unchecked Sendable {
         var out: [UInt8] = []
         if act.send {
             if f.keyframe && !configSent, let cs = f.codecString {
-                out += Wire.video(StreamFrame.config(width: width, height: height, codecString: cs))
+                out += Wire.video(StreamFrame.config(width: width, height: height, codecString: cs, codec: enc.codec.stream))
                 configSent = true
             }
             out += Wire.video(StreamFrame.frame(timestampUs: ts, key: f.keyframe, annexB: f.bytes))

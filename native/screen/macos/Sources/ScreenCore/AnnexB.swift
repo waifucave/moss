@@ -72,7 +72,57 @@ public enum AnnexB {
         return join(all)
     }
 
+    /// One wire frame of `codec`: a keyframe gets its parameter sets (`sets`) in band in front of its pictures.
+    public static func frame(nals: [[UInt8]], keyframe: Bool, sets: [[UInt8]], codec: VideoCodec) -> [UInt8] {
+        join((keyframe ? sets : []) + nals.filter { !codec.isParameterSet($0) })
+    }
+
     public static func hasKeyframe(_ nals: [[UInt8]]) -> Bool { nals.contains { nalType($0) == 5 } }
+}
+
+/// The videos the helper can send, by the names a viewer gives them (packages/protocol/src/screen.ts, "Better video").
+public enum VideoCodec: String, CaseIterable, Sendable {
+    /// H.264 Baseline: what every viewer can decode.
+    case h264 = "h264"
+    /// H.264 High.
+    case high = "h264-high"
+    /// HEVC Main.
+    case hevc = "hevc"
+
+    /// What the config frame calls it: the profile is in the codec string.
+    public var stream: String { self == .hevc ? "hevc" : "h264" }
+
+    /// The type of an HEVC NAL unit: six bits behind the first.
+    public static func hevcType(_ nal: [UInt8]) -> UInt8 { ((nal.first ?? 0) >> 1) & 0x3f }
+
+    /// H.264: SPS 7, PPS 8. HEVC: VPS 32, SPS 33, PPS 34.
+    public func isParameterSet(_ nal: [UInt8]) -> Bool {
+        if self == .hevc { return (32...34).contains(VideoCodec.hevcType(nal)) }
+        return [7, 8].contains(AnnexB.nalType(nal))
+    }
+
+    /// What a receiver's decoder is told (RFC 6381): "avc1.PPCCLL", or "hev1." with the profile, its compatibility flags, the tier and level and the constraints.
+    public func codecString(_ sets: [[UInt8]]) -> String? {
+        if self != .hevc {
+            guard let s = sets.first(where: { AnnexB.nalType($0) == 7 }), s.count >= 4 else { return nil }
+            return String(format: "avc1.%02X%02X%02X", s[1], s[2], s[3])
+        }
+        guard let raw = sets.first(where: { VideoCodec.hevcType($0) == 33 }) else { return nil }
+        // Without the bytes that keep a start code from standing in it.
+        var s: [UInt8] = [], zeros = 0
+        for b in raw.prefix(64) {
+            if zeros >= 2, b == 3 { zeros = 0; continue }
+            s.append(b); zeros = b == 0 ? zeros + 1 : 0
+        }
+        // Two bytes of header, one of the layers, then the profile, tier and level: 1 + 4 + 6 + 1.
+        guard s.count >= 15 else { return nil }
+        let space = ["", "A", "B", "C"][Int(s[3] >> 6)], tier = s[3] & 0x20 != 0 ? "H" : "L", profile = s[3] & 0x1f
+        let flags = (UInt32(s[4]) << 24) | (UInt32(s[5]) << 16) | (UInt32(s[6]) << 8) | UInt32(s[7])
+        let mirrored = (0..<32).reduce(UInt32(0)) { $0 | (((flags >> UInt32($1)) & 1) << UInt32(31 - $1)) }
+        var rest = Array(s[8..<14])
+        while let last = rest.last, last == 0 { rest.removeLast() }
+        return (["hev1", "\(space)\(profile)", String(format: "%X", mirrored), "\(tier)\(s[14])"] + rest.map { String(format: "%X", $0) }).joined(separator: ".")
+    }
 }
 
 public enum Clock {

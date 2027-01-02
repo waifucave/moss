@@ -22,6 +22,9 @@ const EARLY_MAX = 64;
 /** A piece the engine's window door takes: 32 KiB of bytes. */
 const PIECE = 32 * 1024;
 
+/** What a window says it can decode, as its page gives it: short words only. */
+export const codecNames = (v: unknown): string[] => (Array.isArray(v) ? v.filter((c): c is string => typeof c === "string" && c.length > 0 && c.length <= 32).slice(0, 16) : []);
+
 export interface RemoteScreenDeps {
   /** One request to the engine; rejects with the engine's refusal. */
   request<T = unknown>(method: string, params: unknown, timeoutMs?: number): Promise<T>;
@@ -73,10 +76,10 @@ export class RemoteScreens {
     }]);
   }
 
-  async watch(computer: string, display?: number, main?: true): Promise<RemoteWatch | RemoteDisplays> {
+  async watch(computer: string, display?: number, main?: true, codecs?: readonly string[]): Promise<RemoteWatch | RemoteDisplays> {
     let answer: { session?: unknown; stream?: unknown; window?: unknown; relayed?: unknown; mode?: unknown; only?: unknown; displays?: unknown; reason?: unknown; os?: unknown; away?: unknown };
     try {
-      answer = await this.#deps.request("screen.remote.watch", { computer, ...(display !== undefined ? { display } : main === true ? { main } : {}), window: WINDOW }, 40_000);
+      answer = await this.#deps.request("screen.remote.watch", { computer, ...(display !== undefined ? { display } : main === true ? { main } : {}), window: WINDOW, ...(codecs !== undefined && codecs.length > 0 ? { codecs } : {}) }, 40_000);
     } catch (e) {
       return { ok: false, why: why(e, `${computer}'s screen couldn't be watched.`) };
     }

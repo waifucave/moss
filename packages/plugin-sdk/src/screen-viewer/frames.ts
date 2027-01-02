@@ -3,7 +3,7 @@
 // Both the MOSS Code plugin and MOSS's window use this one reader and writer.
 // It imports the protocol's TYPES only: MOSS's window bundles this, and the protocol's root pulls in every schema. The few constants it needs
 // are written here, and a test holds each to the protocol's own.
-import type { ScreenControlEvent, ScreenControlMark, ScreenControlStats, ScreenInput, ScreenLimit, ScreenSoundApp, ScreenViewerClip, ScreenViewerNote } from "@waifucave/moss-protocol";
+import type { ScreenCodec, ScreenControlEvent, ScreenControlMark, ScreenControlStats, ScreenInput, ScreenLimit, ScreenRemoteAgain, ScreenSoundApp, ScreenViewerClip, ScreenViewerNote } from "@waifucave/moss-protocol";
 
 export const FRAME_VERSION = 1;
 export const FRAME_HEADER_BYTES = 16;
@@ -25,7 +25,7 @@ export const SOUND_APPS_MAX = 12;
 const utf8 = new TextEncoder();
 const text = new TextDecoder();
 
-export type Config = { codec: "h264" | "vp8" | "jpeg"; width: number; height: number; codecString: string };
+export type Config = { codec: "h264" | "hevc" | "vp8" | "jpeg"; width: number; height: number; codecString: string };
 export type Ended = { reason: "stopped" | "closed" | "failed"; message?: string };
 
 /** One frame as the viewer reads it. `timestamp` is the exact i64 of the header, echoed unchanged in an ack. */
@@ -41,6 +41,9 @@ export type ScreenFrame =
   /** How the session runs, once a second (`ScreenControlStats`), and the answer to a mark (`ScreenControlMark`). */
   | { kind: "stats"; stats: ScreenControlStats }
   | { kind: "mark"; mark: ScreenControlMark };
+
+/** Which of the videos a viewer names (`SCREEN_CODECS`) a config's is; undefined: H.264 Baseline, or no video. */
+export const betterCodec = (c: Config): ScreenCodec | undefined => (c.codec === "hevc" ? "hevc" : c.codec === "h264" && /^avc1\.64/i.test(c.codecString) ? "h264-high" : undefined);
 
 const PATHS = ["lan", "direct", "relay"] as const;
 const LIMITS: readonly ScreenLimit[] = ["relay", "shared", "preview", "encoder", "link", "busy", "quiet"];
@@ -76,7 +79,7 @@ function parse(kind: number, flags: number, timestamp: bigint, payload: Uint8Arr
   if (kind === FRAME_KIND.sound) return { kind: "sound", timestamp, data: payload };
   if (kind === FRAME_KIND.config) {
     const c = json(payload) as Partial<Config> | undefined;
-    if (c === undefined || (c.codec !== "h264" && c.codec !== "vp8" && c.codec !== "jpeg")) throw new Error("a screen config this viewer can't read");
+    if (c === undefined || (c.codec !== "h264" && c.codec !== "hevc" && c.codec !== "vp8" && c.codec !== "jpeg")) throw new Error("a screen config this viewer can't read");
     const width = Number(c.width), height = Number(c.height);
     if (!(width > 0) || !(height > 0)) throw new Error("a screen config with no size");
     return { kind: "config", config: { codec: c.codec, width, height, codecString: typeof c.codecString === "string" ? c.codecString : c.codec } };
@@ -158,7 +161,7 @@ export function encodeAck(timestamp: bigint, needKeyframe = false): Uint8Array {
 }
 
 /** One input as the uplink's kind 6 frame (timestamp 0), its payload one JSON `ScreenInput` (or the viewer's own `ScreenViewerNote`). */
-export function encodeInput(input: ScreenInput | ScreenViewerNote | ScreenViewerClip): Uint8Array {
+export function encodeInput(input: ScreenInput | ScreenViewerNote | ScreenViewerClip | ScreenRemoteAgain): Uint8Array {
   const payload = utf8.encode(JSON.stringify(input));
   const out = header(FRAME_KIND.input, 0, 0n, payload.byteLength);
   out.set(payload, FRAME_HEADER_BYTES);

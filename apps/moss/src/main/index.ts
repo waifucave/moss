@@ -49,7 +49,7 @@ import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from 
 import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice, releaseCard, updateLine } from "./release";
 import { MossEngine, routineEditOf, routineNewOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
-import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
+import { codecNames, RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { signInThen, startAccountSignIn, startSignIn } from "./account-sign-in";
 import { PAGE_SCHEME, PageFrames } from "./page-frames";
 import { batchProblem, fitPictures, PickedAttachments, type Taken, smallerCopy } from "./attachments";
@@ -1470,7 +1470,7 @@ function wireBridge(): void {
     const display = typeof a.display === "number" && Number.isInteger(a.display) && a.display >= 0 ? a.display : undefined;
     if (computer === undefined || (display === undefined && a.display !== undefined)) return { ok: false, why: windowText("moss.bots.engine.noDisplay") };
     if (!personPressed(w, "watching another environment's screen")) return { ok: false, why: windowText("moss.bots.engine.screenPress") };
-    return remoteScreens.watch(computer, display, ...(a.main === true ? [true] as const : []));
+    return remoteScreens.watch(computer, display, a.main === true ? true : undefined, codecNames(a.codecs));
   });
   on("moss:screen-consumed", (_w, a) => { const s = str(a.session, 128); if (s !== undefined && typeof a.bytes === "number") remoteScreens.consumed(s, a.bytes); });
   handle("moss:screen-write", (_w, a) => { const s = str(a.session, 128); return s !== undefined && a.bytes instanceof Uint8Array ? remoteScreens.write(s, a.bytes) : undefined; });

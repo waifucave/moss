@@ -9,8 +9,8 @@ export interface FloatBridge {
   ownCorner: boolean;
   say(m: FloatSaid): void;
   onMessage(fn: (m: ToFloatPage) => void): void;
-  /** The screen this window was opened for, and no other. */
-  watch(): Promise<RemoteWatch | RemoteDisplays>;
+  /** The screen this window was opened for, and no other; `codecs`: what the page can decode beyond H.264 Baseline. */
+  watch(codecs?: readonly string[]): Promise<RemoteWatch | RemoteDisplays>;
   write(session: string, bytes: Uint8Array): Promise<void>;
   consumed(session: string, bytes: number): void;
 }

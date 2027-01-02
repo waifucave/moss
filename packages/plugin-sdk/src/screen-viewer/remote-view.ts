@@ -3,7 +3,7 @@
 // acknowledges what the viewer consumed back to main, and gives the viewer's acks and inputs to the uplink. Closing the view ends the
 // session on both computers; a session that ends on its own is told to the viewer, which shows why.
 import type { RemoteDisplay, RemoteDisplays, RemoteScreenPort } from "./port";
-import { ScreenViewer, type ViewerOptions } from "./viewer";
+import { decodable, ScreenViewer, type ViewerOptions } from "./viewer";
 
 /** The port the bridge serves, if main serves one. */
 export function remoteScreenPort(bridge: object): RemoteScreenPort | undefined {
@@ -54,7 +54,8 @@ export async function startRemoteView(port: RemoteScreenPort, computer: string, 
     if (viewer !== undefined && s === session) viewer.lost(new Error(why));
     else if (viewer === undefined) earlyEnd.set(s, why);
   });
-  const w = await port.watch(computer, asked?.id, main);
+  const codecs = await decodable(hooks.decoders);
+  const w = await port.watch(computer, asked?.id, main, codecs);
   const off = (): void => { offData(); offEnd(); };
   if (!w.ok || "displays" in w) { off(); return w; }
   const display = asked ?? w.only;
@@ -70,6 +71,7 @@ export async function startRemoteView(port: RemoteScreenPort, computer: string, 
     window: w.window,
     relayed: w.relayed,
     stills: w.stills,
+    codecs,
     ...(display.os !== undefined ? { os: display.os } : {}),
     send: (bytes) => port.write(id, bytes),
     stop: () => port.stop(id),

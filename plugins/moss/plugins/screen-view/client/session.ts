@@ -6,7 +6,7 @@ import { windowText } from "./window-text";
 // are the plugin API's streams (`streams.fromEngine` for the downlink, `streams.intoEngine` for the uplink) on `screen.remote/<session>/<viewer>`,
 // the viewer token being the window's own answer to this plugin's `watch`, which names this plugin as the one viewer. The shared viewer
 // (`@waifucave/moss-plugin-sdk/screen-viewer`) decodes, draws, acknowledges and maps input; closing ends the session on both computers.
-import { ScreenViewer, type ViewerOptions } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { decodable, ScreenViewer, type ViewerOptions } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import type { Core, Display, Streams } from "./types";
 
 /** The plugin this component is: the one viewer a session it starts may be opened by. */
@@ -54,9 +54,10 @@ export async function startSession(deps: SessionDeps, computer: string, asked: D
 /** `main`: of several displays the main one. */
 export async function startSession(deps: SessionDeps, computer: string, asked: Display | undefined, hooks: SessionHooks, main: true | undefined): Promise<Started | Listed>;
 export async function startSession(deps: SessionDeps, computer: string, asked: Display | undefined, hooks: SessionHooks, main?: true): Promise<Started | Listed> {
+  const codecs = await decodable(hooks.decoders);
   let a: { session: string; stream?: string; viewer: string; window: number; relayed?: true; mode?: "stills"; only?: Display; displays?: Display[]; os?: unknown; away?: unknown };
   try {
-    a = await deps.core.call("screen.remote.watch", { computer, ...(asked !== undefined ? { display: asked.id } : main === true ? { main } : {}), window: WINDOW, viewerPlugin: deps.plugin ?? VIEWER_PLUGIN });
+    a = await deps.core.call("screen.remote.watch", { computer, ...(asked !== undefined ? { display: asked.id } : main === true ? { main } : {}), window: WINDOW, ...(codecs.length > 0 ? { codecs } : {}), viewerPlugin: deps.plugin ?? VIEWER_PLUGIN });
   } catch (e) {
     return { ok: false, why: said(e, windowText("moss.screen-view.dynamic.unavailable", { computer })) };
   }
@@ -84,6 +85,7 @@ export async function startSession(deps: SessionDeps, computer: string, asked: D
     window: a.window,
     relayed: a.relayed === true,
     stills: a.mode === "stills",
+    codecs,
     ...(display.os !== undefined ? { os: display.os } : {}),
     send: (bytes) => writer.write(bytes),
     stop: async () => {

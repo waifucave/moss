@@ -77,7 +77,7 @@ if (isRoot && location.pathname === "/menu.html") {
     ownCorner: process.platform !== "win32",
     say: (m) => ipcRenderer.send("moss:float", m),
     onMessage: (fn) => { ipcRenderer.on("moss:float", (_event, m) => fn(m)); },
-    watch: () => ipcRenderer.invoke("moss:float-watch"),
+    watch: (codecs) => ipcRenderer.invoke("moss:float-watch", codecs),
     write: (session, bytes) => ipcRenderer.invoke("moss:float-write", session, bytes),
     consumed: (session, bytes) => ipcRenderer.send("moss:float-consumed", session, bytes),
   };

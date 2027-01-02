@@ -12,7 +12,7 @@
 // dropped until the next keyframe (B is told with an ack, bit 0, and the dropped frames are acknowledged so B's window
 // moves). When A's link to B goes down, the app's view hears a failed `ended` frame.
 import { z } from "zod";
-import { ScreenAway, ScreenControlClip, ScreenControlEvent, ScreenControlMark, ScreenControlNotice, ScreenControlStats, ScreenInput, ScreenViewerClip, ScreenViewerNote, ScreenDisplay, ScreenOs, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_REMOTE_ATTACH_MS, SCREEN_CONTROL_LABEL, SCREEN_STREAM_LABEL, SCREEN_CONTROL_LINE_MAX } from "@waifucave/moss-protocol";
+import { ScreenAway, ScreenRemoteAgain, ScreenControlClip, ScreenControlEvent, ScreenControlMark, ScreenControlNotice, ScreenControlStats, ScreenInput, ScreenViewerClip, ScreenViewerNote, ScreenDisplay, ScreenOs, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_REMOTE_ATTACH_MS, SCREEN_CONTROL_LABEL, SCREEN_STREAM_LABEL, SCREEN_CONTROL_LINE_MAX } from "@waifucave/moss-protocol";
 import { randomBytes } from "node:crypto";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkStream, LinkTransport } from "../contracts/link-transport";
@@ -175,7 +175,7 @@ export class ScreenRemote {
   }
 
   /** Watches `computer`'s one display, or with `main` its main one; with none or several nothing is watched, and what it said of them is the answer. */
-  async watchOnly(owner: string | number, a: { computer: string; main?: true; preview?: boolean; maxKbps?: number; window?: number; viewerPlugin?: string }) {
+  async watchOnly(owner: string | number, a: { computer: string; main?: true; preview?: boolean; maxKbps?: number; window?: number; codecs?: string[]; viewerPlugin?: string }) {
     const listed = await this.displays(a.computer);
     const only = (a.main === true ? listed.displays.find((d) => d.main) : undefined) ?? listed.displays[0];
     if (only === undefined || (listed.displays.length > 1 && a.main !== true)) return listed;
@@ -184,7 +184,7 @@ export class ScreenRemote {
   }
 
   /** Starts watching `computer`'s `display`: B's answer, its stream taken, its control stream opened. The app view then `attach`es. */
-  async watch(owner: string | number, a: { computer: string; display: number; preview?: boolean; maxKbps?: number; window?: number; viewerPlugin?: string }): Promise<{ session: string; viewer: string; stream: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
+  async watch(owner: string | number, a: { computer: string; display: number; preview?: boolean; maxKbps?: number; window?: number; codecs?: string[]; viewerPlugin?: string }): Promise<{ session: string; viewer: string; stream: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
     if (this.closed) throw new ScreenRemoteError("closed", "this environment's screen control is closing");
     const device = this.o.deviceOf(a.computer);
     if (device === undefined) throw new ScreenRemoteError("not_found", `no environment named ${a.computer}`);
@@ -207,8 +207,8 @@ export class ScreenRemote {
     }
   }
 
-  private async watchOne(owner: string | number, a: { computer: string; display: number; preview?: boolean; maxKbps?: number; window?: number; viewerPlugin?: string }, device: string): Promise<{ session: string; viewer: string; stream: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
-    const raw = await this.call(a.computer, "screen.watch", { display: a.display, ...(a.preview ? { preview: true } : {}), ...(a.maxKbps !== undefined ? { maxKbps: a.maxKbps } : {}), ...(a.window !== undefined ? { window: a.window } : {}) });
+  private async watchOne(owner: string | number, a: { computer: string; display: number; preview?: boolean; maxKbps?: number; window?: number; codecs?: string[]; viewerPlugin?: string }, device: string): Promise<{ session: string; viewer: string; stream: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
+    const raw = await this.call(a.computer, "screen.watch", { display: a.display, ...(a.preview ? { preview: true } : {}), ...(a.maxKbps !== undefined ? { maxKbps: a.maxKbps } : {}), ...(a.window !== undefined ? { window: a.window } : {}), ...(a.codecs !== undefined && a.codecs.length > 0 ? { codecs: a.codecs } : {}) });
     const answer = WatchAnswer.safeParse(raw);
     if (!answer.success) throw new ScreenRemoteError("failed", `${a.computer} answered the watch in a form this one doesn't read`);
     const remote = answer.data.stream;
@@ -530,6 +530,13 @@ export class ScreenRemote {
         try {
           value = JSON.parse(new TextDecoder().decode(f.subarray(STREAM_HEADER_BYTES)));
         } catch {
+          continue;
+        }
+        const again = ScreenRemoteAgain.safeParse(value);
+        if (again.success) {
+          // This view's decoder failed: B is asked again, and its stream goes on in what is named now. An answer that never comes leaves the last picture up.
+          this.o.log?.(`remote screen ${s.id} of ${s.computer}: this view can't decode its video, asked again with ${again.data.codecs.join(", ") || "H.264 Baseline alone"}`);
+          this.call(s.computer, "screen.watch", { display: s.display, ...(again.data.codecs.length > 0 ? { codecs: again.data.codecs } : {}) }).catch((e: unknown) => this.finish(s, e instanceof Error ? e.message : "the video can't be shown here", true, "failed"));
           continue;
         }
         const input = ScreenInput.safeParse(value);

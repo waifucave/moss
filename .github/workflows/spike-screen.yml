@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "apps: only MOSS's own windows left out of the pictures, and the sound of one app; sound: only the latter"
+        description: "apps: only MOSS's own windows left out of the pictures, and the sound of one app; sound: only the latter; codecs: only the videos a viewer may name (H.264 High, HEVC) through the helper, and an older MOSS on either side"
         type: string
         default: ""
       before:
@@ -65,7 +65,7 @@ jobs:
 
   host:
     name: host core · ${{ matrix.os }}
-    if: ${{ inputs.only == '' || inputs.only == null }}
+    if: ${{ inputs.only == '' || inputs.only == null || inputs.only == 'codecs' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     strategy:
@@ -86,6 +86,7 @@ jobs:
       # one stuck where no wait is (the phase budget ends it). Each must print the child_timeout row naming its phase, exit non-zero
       # and come back well inside its bound.
       - name: child harness bounds, against a stand-in that never answers
+        if: ${{ inputs.only != 'codecs' }}
         timeout-minutes: 3
         run: |
           H=native/screen/macos/.build/release/screen-harness
@@ -104,13 +105,18 @@ jobs:
           echo "[screen] ${SCREEN_RUNNER} child_timeout_is_bounded=${all}"
           [ "$all" = true ]
       - name: glass-to-glass harness, in process and through the helper
+        if: ${{ inputs.only != 'codecs' }}
         timeout-minutes: 14
         run: native/screen/macos/.build/release/screen-harness all
+      - name: H.264 High and HEVC through the helper
+        timeout-minutes: 11
+        run: native/screen/macos/.build/release/screen-harness codecs
 
   # MOSS's own windows that stay out of the pictures, and whose sound goes with them: the helper as a child, fixtures of the run's own (LeftOutRun.swift,
   # SoundRun.swift).
   apps:
     name: windows left out, sound of one app · ${{ matrix.os }}
+    if: ${{ inputs.only != 'codecs' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     permissions:
@@ -175,7 +181,7 @@ jobs:
   # viewer that acknowledges what it gets. Config, keyframe, a keyframe on request and the stop, printed as rows.
   engine:
     name: engine host · ${{ matrix.os }}
-    if: ${{ inputs.only == '' || inputs.only == null }}
+    if: ${{ inputs.only == '' || inputs.only == null || inputs.only == 'codecs' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     permissions:
@@ -203,6 +209,19 @@ jobs:
       - name: the engine's ScreenHost against the real helper
         timeout-minutes: 5
         run: bun packages/core/test/screen/real-helper.row.ts native/screen/macos/.build/release/moss-screen
+      # The last MOSS whose viewers named no video, by its own source: it watches this one, and this one watches it.
+      - name: an older MOSS on either side
+        timeout-minutes: 4
+        env:
+          OLDER: 7d81508b6ca8ff573b5a715e6a4a9b0b29c270a4
+        run: |
+          git fetch --depth 1 origin "$OLDER"
+          at="$RUNNER_TEMP/older"
+          mkdir "$at"
+          git archive "$OLDER" packages/core packages/protocol packages/plugin-sdk plugins/moss/plugins/trigger-schedule package.json | tar -x -C "$at"
+          ln -s "$PWD/node_modules" "$at/node_modules"
+          for p in core protocol plugin-sdk; do cp -R "packages/$p/node_modules" "$at/packages/$p/node_modules"; done
+          MOSS_OLDER="$at" bun packages/core/test/screen/older.row.ts
 
   # MOSS Screen as the engine starts it: the helper built arm64, laid out as the app (the Beta runner's own layout function, sourced, signed ad hoc: no
   # identity, no timestamp), started through the spawn trampoline on this job's Bun. Rows: it says ready and `responsible`; `permissions` answers two
