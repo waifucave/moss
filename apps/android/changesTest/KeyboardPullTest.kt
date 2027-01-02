@@ -68,6 +68,14 @@ class KeyboardPullTest {
             return At(SystemClock.uptimeMillis(), i?.isVisible(WindowInsetsCompat.Type.ime()) == true, i?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0)
         }
         fun note(): At { val n = now(); if (all.lastOrNull()?.let { it.up != n.up || it.height != n.height } != false) all += n; return n }
+        /** The touches that came to the app's own window: a keyboard on its way out still takes those that fall on it. */
+        val touched = java.util.concurrent.CopyOnWriteArrayList<Triple<Long, Int, Float>>()
+        init {
+            val before = activity.window.callback
+            activity.window.callback = object : android.view.Window.Callback by before {
+                override fun dispatchTouchEvent(event: MotionEvent): Boolean { if (event.actionMasked != MotionEvent.ACTION_MOVE) touched += Triple(SystemClock.uptimeMillis(), event.actionMasked, event.y); return before.dispatchTouchEvent(event) }
+            }
+        }
         init { activity.window.decorView.viewTreeObserver.addOnPreDrawListener { note(); true } }
     }
     private fun Seen.ask(): Seen.At { lateinit var n: Seen.At; instrumentation.runOnMainSync { n = note() }; return n }
@@ -96,6 +104,10 @@ class KeyboardPullTest {
                     node?.let { return Rect().also(it::getBoundsInScreen) }
                     SystemClock.sleep(100)
                 }
+                val there = mutableListOf<String>()
+                fun read(n: AccessibilityNodeInfo?) { if (n == null) return; listOfNotNull(n.contentDescription, n.text).joinToString("/") { it.take(40) }.takeIf { it != "" }?.let { there += it }; for (i in 0 until n.childCount) read(n.getChild(i)) }
+                read(instrumentation.uiAutomation.rootInActiveWindow)
+                log("NO BOX; on the screen: $there; windows: " + system("dumpsys window windows").lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it || "isOnScreen=true" in it }.take(8).joinToString("|"))
                 error("no message box")
             }
             /** Waits until the keyboard has stood still for half a second. */
@@ -140,9 +152,11 @@ class KeyboardPullTest {
                 val after = seen.ask(); val now = box()
                 val ok = all != null && after.up && after.height == full.height
                 log("tap $turn after $way, ${if (rested) "at rest" else "${tapped - left} ms on"}: the keyboard stood ${was.up}/${was.height}, box $at; ${if (ok) "all up after $all ms" else "NOT UP: $after, all up once after $all, box now $now"}")
+                val got = seen.touched.filter { it.first >= tapped - 60 && it.first < tapped + 500 }
+                if (got.isEmpty()) log("tap $turn didn't come to the app's window")
                 if (ok) came += all!! else {
                     never += "turn $turn after $way, ${if (rested) "at rest" else "${tapped - left} ms on"}: $after"
-                    log("since the finger left: " + seen.all.filter { it.at >= left }.take(60).joinToString(" ") { "${it.at - tapped}:${if (it.up) "u" else "d"}${it.height}" })
+                    log("touches of the app: ${got.map { "${it.first - tapped}:${it.second}@${it.third.toInt()}" }}; since the finger left: " + seen.all.filter { it.at >= left }.take(60).joinToString(" ") { "${it.at - tapped}:${if (it.up) "u" else "d"}${it.height}" })
                     log("the system: " + system("dumpsys input_method").lines().filter { Regex("mInputShown|mShowRequested|mImeWindowVis|mServedView|mCurFocusedWindow=|mVisibleRequested|mRequestedShow").containsMatchIn(it) }.joinToString(" | ") { it.trim() }.take(900))
                     log("focused: ${node?.also { it.refresh() }?.isFocused}")
                     val again = box(); tap(again.exactCenterX(), again.exactCenterY()); SystemClock.sleep(1_500); log("a second tap: ${seen.ask()}")
@@ -181,6 +195,7 @@ class KeyboardPullTest {
             }
             lateinit var seen: Seen
             instrumentation.runOnMainSync { seen = Seen(activity) }
+            fun composerNow() = composer()?.let { "${it.top}-${it.bottom}" }
             val whys = linkedMapOf<String, Int>()
             val random = Random(repeats)
             var withKeyboard = 0
@@ -212,7 +227,7 @@ class KeyboardPullTest {
                 val come = tapped?.let { t -> seen.all.firstOrNull { it.at >= t && it.up }?.let { it.at - t } }
                 val why = when { isUp -> "up"; tapped == null -> "was still up as the turn began, and went"; come != null -> "tapped, came after it was looked for"; else -> "tapped, didn't come in the turn" }
                 whys.merge(why, 1, Int::plus)
-                log("turn $turn: began ${started.up}/${started.height}, ${if (tapped == null) "no tap" else "tapped"}, looked after ${looked - (tapped ?: begun)} ms: $isUp; came after $come ms; the turn ended after ${SystemClock.uptimeMillis() - begun} ms; $why")
+                log("turn $turn: ${if (tapped != null && seen.touched.none { it.first in begun..(tapped + 20) }) "NOT THE APP'S TOUCH, " else ""}box ${composerNow()}, began ${started.up}/${started.height}, ${if (tapped == null) "no tap" else "tapped"}, looked after ${looked - (tapped ?: begun)} ms: $isUp; came after $come ms; the turn ended after ${SystemClock.uptimeMillis() - begun} ms; $why")
                 if (turn % 25 == 0) Log.i("KeyboardPull", "turn $turn of $repeats, keyboard was up in $withKeyboard")
             }
             Log.i("KeyboardPull", "done $repeats, keyboard was up in $withKeyboard")

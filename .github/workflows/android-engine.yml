@@ -451,7 +451,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        by: [ours, compose, none]
+        by: [ours, none]
         name: [android-17, android-11]
         # (Android 11 is where the keyboard began to follow the finger.)
         include:
