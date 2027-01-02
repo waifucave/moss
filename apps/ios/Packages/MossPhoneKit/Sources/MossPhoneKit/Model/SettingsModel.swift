@@ -183,6 +183,8 @@ public final class SettingsModel {
 
     /// The pages of the paired environment itself: never of another one the list also shows.
     public var hostHere: Bool { host.offered && selectedList.map { $0.isSelf && $0.online && !$0.older } == true }
+    /// The paired environment's own pages are missing because they couldn't be read: the first page says so, with "Try again".
+    var pagesMissing: Bool { there == nil && host.unread && selectedList.map { $0.isSelf && $0.online && !$0.older } == true }
     /// Whether the tabs may be drawn: the paired environment's pages have been asked for once.
     public var tabsReady: Bool { host.checked || (there == nil && selectedList?.isSelf != true) }
     /// The environment these settings are of, by the name the person knows it by.

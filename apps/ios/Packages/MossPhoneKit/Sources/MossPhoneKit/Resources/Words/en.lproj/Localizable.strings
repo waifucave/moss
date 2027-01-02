@@ -3092,6 +3092,7 @@
 "Some of it is not priced: the cost is at least this" = "Some of it is not priced: the cost is at least this";
 "Some of this card is cut short. Open each \"Show all\" above to allow." = "Some of this card is cut short. Open each \"Show all\" above to allow.";
 "Some of this card is cut short. Open each “Show all” above to allow." = "Some of this card is cut short. Open each “Show all” above to allow.";
+"Some settings didn’t load." = "Some settings didn’t load.";
 "Something else" = "Something else";
 "Something lies over macOS's question on {0}." = "Something lies over macOS's question on {0}.";
 "Something lies over macOS's question on %@." = "Something lies over macOS's question on %1$@.";

@@ -487,6 +487,8 @@ class SettingsModel(
     val hostHere: Boolean get() = editingBot == null && host.offered && selectedList?.let { it.isSelf && it.online && !it.older } == true
     /** Whether the tabs may be drawn: the paired environment's pages have been asked for once. */
     val tabsReady: Boolean get() = host.checked || (there == null && selectedList?.isSelf != true)
+    /** The paired environment's own pages are missing because they couldn't be read: the first page says so, with "Try again". */
+    val pagesMissing: Boolean get() = editingBot == null && there == null && host.unread && selectedList?.let { it.isSelf && it.online && !it.older } == true
     /** The environment these settings are of, by the name the person knows it by. */
     val named: String? get() = there ?: computer?.name
     /** "On Studio", where the person has more than one: said by the fields, so it is clear where a key goes. */

@@ -378,6 +378,10 @@ fun SettingsScreen(
                     }
 
                     val q = query.trim()
+                    if (model.pagesMissing && q.isEmpty()) {
+                        Spacer(Modifier.height(26.dp))
+                        SettingsGroup { ReadAgain(phoneText("Some settings didn’t load.")) { model.host.refresh() } }
+                    }
                     if (model.tabsReady && q.isEmpty()) settingsCards(sections).forEach { card ->
                         Spacer(Modifier.height(26.dp))
                         SettingsGroup {
