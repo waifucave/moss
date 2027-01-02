@@ -82,7 +82,7 @@ export async function runSettings(argv: readonly string[], call: Call, io: Setti
   const verb = first === undefined || first === "--on" ? "list" : first;
   const { on, rest } = takeOn(first === "--on" ? [first, ...more] : more);
   const list = async (computer?: string) =>
-    answered(M.settingsList.result, await call("settings.list", computer === undefined ? {} : { computer })).computers;
+    answered(M.settingsList.result, await call("settings.list", { ...(computer === undefined ? {} : { computer }), whole: true })).computers;
   const target = async (): Promise<{ c: SettingsComputerList; all: SettingsComputerList[] }> => {
     const all = await list(on);
     const c = on === undefined ? all.find((x) => x.self) : all[0];

@@ -361,7 +361,11 @@ describe("this environment's list", () => {
     const wire = settingsListWiring({ home, node: () => ({ registry }), dispatch, plugins: () => plugins as never, attach: () => undefined, setAttach: async () => {}, emit() {}, now: Date.now, log: (l) => { said.push(l); } });
     try {
       for (const caller of [app, phone]) {
-        const [here] = await wire.list.list(caller, "Studio");
+        // One from before the whole list was offered takes 512 of them, with the line; one that asks for it has every one.
+        const [all] = await wire.list.list(caller, "Studio");
+        expect(all!.entries.some(e => e.id === "settings.partial")).toBe(false);
+        expect(all!.entries.filter(e => e.id.startsWith("plugin:test/"))).toHaveLength(pluginCount * 10);
+        const [here] = await wire.list.list(caller, "Studio", false, true);
         expect(new TextEncoder().encode(JSON.stringify(here!.entries)).length).toBeGreaterThan(SETTINGS_RECORD_MAX_BYTES);
         expect(here!.entries.length).toBeLessThanOrEqual(512);
         expect(here!.entries.some(e => e.id === "settings.partial")).toBe(pluginCount === 40);

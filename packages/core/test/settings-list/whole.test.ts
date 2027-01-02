@@ -36,12 +36,12 @@ async function until<T>(what: string, look: () => T | undefined | false | Promis
   }
 }
 
-/** The plugins whose fields make Beta's list long: far over what a record holds, under what an answer may. */
+/** The plugins whose fields make Beta's list long: far over what a record holds, under what one from before `whole` takes. */
 const PLUGINS = 40, FIELDS = 8;
 const NAME = "with a name that is long too ".repeat(4).trim();
 const LONG = "what it is for, in a sentence that is as long as such a sentence gets. ".repeat(3);
 
-async function world(names: readonly string[], older: readonly string[] = []) {
+async function world(names: readonly string[], older: readonly string[] = [], plugins = PLUGINS, beforeWhole: readonly string[] = []) {
   const c = await makeLinkCluster(names, { clock, transport: { features: [LINK_FEATURE_SETTINGS] } });
   stops.push(() => c.close());
   const make = async (name: string, long: boolean) => {
@@ -61,7 +61,7 @@ async function world(names: readonly string[], older: readonly string[] = []) {
       : { key: `f${k}`, type: "string", title: `Field ${k} ${NAME}`, help: LONG, scope: "account", required: false, value: values[`${id}.f${k}`] ?? "first", set: true });
     const wire = settingsListWiring({
       home, node: () => ({ registry }) as never, attach: () => undefined, setAttach: async () => {}, now: Date.now, log() {},
-      plugins: () => (long ? Array.from({ length: PLUGINS }, (_, i) => ({ id: `test/p${i}`, enabled: true, name: `P${i}`, manifest: { settings: { f: { type: "string", title: "F" } } } })) : []) as never,
+      plugins: () => (long ? Array.from({ length: plugins }, (_, i) => ({ id: `test/p${i}`, enabled: true, name: `P${i}`, manifest: { settings: { f: { type: "string", title: "F" } } } })) : []) as never,
       emit: (e) => events.push({ computer: e.computer, ids: e.ids }),
       carry: (...of) => kept.carry(...of), tell: (computer) => place.ask(computer, "list.changed", { type: "settings_changed" }),
       async dispatch(method, params) {
@@ -83,6 +83,8 @@ async function world(names: readonly string[], older: readonly string[] = []) {
           asked.push(raw.method);
           await gate.hold;
           if (old && raw.method === "settings.list") throw new ContractError("invalid", NOT_CARRIED);
+          // (One that answered the question and didn't know `whole` read it without it.)
+          if (beforeWhole.includes(name)) delete (raw as { params?: { whole?: true } }).params?.whole;
           return actHere({ host: {} as never, method: personMethods(laneMethodHandlers(methods)), self: () => ({ name, level: "ask-risky" }), record: (id) => d.registry.get(id) }, raw, deviceOfComputer(d.registry, from));
         },
         changed: (from: string, raw: unknown) => { SettingsChangedThere.parse(raw); asked.push("told"); wire.list.changedThere(from); return { ok: true }; },
@@ -109,8 +111,8 @@ const valueOf = (l: SettingsComputerList, id: string) => l.entries.find((e) => e
 /** Beta's record is on Studio, and it isn't all of Beta's list. */
 const copied = (studio: One) => until("Beta's record", async () => studio.wire.list.recordSource().read(studio.d.transport.links()[0]!.peer) !== undefined);
 
-async function pair(older: readonly string[] = []) {
-  const w = await world(["Studio", "Beta"], older);
+async function pair(older: readonly string[] = [], plugins = PLUGINS, beforeWhole: readonly string[] = []) {
+  const w = await world(["Studio", "Beta"], older, plugins, beforeWhole);
   const studio = await w.make("Studio", false), beta = await w.make("Beta", true);
   await studio.d.transport.connect(beta.d.id);
   await copied(studio);
@@ -168,6 +170,33 @@ describe("another environment's settings, more than its record holds", () => {
     const own = await bytes({ computer: "Studio" });
     console.log(`a phone's read on a touch: ${settings} bytes with the whole list, ${touch} now, ${own} for its own environment alone`);
     expect([touch < settings / 2, own < touch / 2]).toEqual([true, true]);
+  });
+
+  test("more entries than 512 come whole, in their order, to an app and a phone that take them; one from before that gets the 512 it did, with the line", async () => {
+    const { studio, beta } = await pair([], 80);
+    const last = "plugin:test/p79.f7", list = async (caller: Caller, params: object) => (await studio.readAll(caller, params)).find((x) => x.computer === "Beta")!;
+    const own = (await beta.readAll(APP, { computer: "Beta", whole: true }))[0]!;
+    expect(own.entries.length).toBeGreaterThan(80 * FIELDS);
+    const whole = await list(APP, { computer: "Beta", whole: true });
+    expect([ids(whole), partial(whole), valueOf(whole, last)]).toEqual([ids(own), false, "first"]);
+    for (const [who, got] of [["the app", await list(APP, { computer: "Beta" })], ["its page", await list(APP, { look: true })], ["a phone", await list(PHONE, { look: true })], ["Beta's own app", (await beta.readAll(APP, {})).find((x) => x.self)!]] as const)
+      expect([who, got.entries.length, got.entries[0]!.id, got.entries.filter((e) => !e.id.startsWith("plugin:test/")).length]).toEqual([who, 512, "settings.partial", own.entries.filter((e) => !e.id.startsWith("plugin:test/")).length + 1]);
+    expect(ids(await list(PHONE, { look: true, whole: true }))).toEqual(ids(own));
+    // A change past the 512 shows too.
+    studio.events.length = 0;
+    await beta.wire.list.set({ kind: "app" }, { computer: "Beta", id: last, value: "second" });
+    await until("the new value", async () => valueOf(await list(APP, { look: true, whole: true }), last) === "second");
+    // What its record holds stays what every version reads: at most 512, with the line.
+    const record = JSON.parse((await studio.wire.list.recordSource().read(beta.d.id))!) as { id: string }[];
+    expect([record.length <= 512, record[0]!.id]).toEqual([true, "settings.partial"]);
+  });
+
+  test("an environment from before that answers with its 512 and the line, and one that asks like that is given the same", async () => {
+    const { studio, beta } = await pair([], 80, ["Beta"]);
+    const got = (await studio.readAll(APP, { computer: "Beta", whole: true })).find((x) => x.computer === "Beta")!;
+    expect([got.entries.length, partial(got)]).toEqual([512, true]);
+    const r = (await beta.methods["settings.list"]!({ computer: "Beta" }, { caller: APP, from: { device: studio.d.id } })) as { computers: SettingsComputerList[] };
+    expect([r.computers[0]!.entries.length, partial(r.computers[0]!)]).toEqual([512, true]);
   });
 
   test("a key is said to be set, and has no value", async () => {
@@ -274,6 +303,17 @@ test("a phone is given whole lists as far as one answer to it holds them, and th
   expect(await sizes({ kind: "phone", device: id("f") })).toEqual([120, 120, 1]);
 });
 
+test("a list too long for one answer to a phone comes as its first 512 with the line, where those fit", async () => {
+  const entries = Array.from({ length: 900 }, (_, i) => ({ id: `x${i}`, section: "account", title: `X ${i}`, apps: ["moss"], kind: "text", value: "v".repeat(3_000), belongs: "computer", change: "yes", asOf: 5 }));
+  const list = new SettingsList({
+    sources: {} as never, computers: () => [{ name: "Beta", device: "b".repeat(32), self: false, online: true }], peerFeatures: () => [LINK_FEATURE_SETTINGS], request: async () => ({}), emit() {}, now: () => 1,
+    store: { read: () => ({ ["b".repeat(32)]: { text: "[]", at: 1 } }), write() {} }, carry: async () => ({ computers: [{ device: "b".repeat(32), entries }] }),
+  });
+  const read = async (caller: SettingsCaller) => { const e = (await list.list(caller, undefined, true))[0]!.entries; return [e.length, e[0]?.id]; };
+  await list.list({ kind: "app" }, "Beta");
+  expect([await read({ kind: "app" }), await read({ kind: "phone", device: "f".repeat(32) })]).toEqual([[900, "x0"], [512, "settings.partial"]]);
+});
+
 test("a touch while an installed phone's Settings are open doesn't end them: the change after it comes whole; a minute after they closed it doesn't; an app that says it looks is given by its word alone", async () => {
   let now = 1_000_000;
   const beta = "b".repeat(32), entry = { section: "account", title: "X", apps: ["moss"], kind: "text", value: "v", belongs: "computer" }, said: string[] = [];
@@ -337,12 +377,12 @@ test("an environment that couldn't be told of a change is told at the next one w
 });
 
 test("one longer than an answer may be is cut, and says so", async () => {
-  const { SETTINGS_ENTRIES_MAX, SettingsComputerList: Shape } = await import("@waifucave/moss-protocol");
+  const { SETTINGS_WHOLE_MAX, SettingsComputerList: Shape } = await import("@waifucave/moss-protocol");
   const beta = { name: "Beta", linkName: "Beta", device: "b".repeat(32) };
-  const entries = Array.from({ length: SETTINGS_ENTRIES_MAX + 1 }, (_, i) => ({ id: `x${i}`, section: "account", title: `X ${i}`, apps: ["moss"], kind: "state", belongs: "computer", change: "no", asOf: 5 }));
+  const entries = Array.from({ length: SETTINGS_WHOLE_MAX + 1 }, (_, i) => ({ id: `x${i}`, section: "account", title: `X ${i}`, apps: ["moss"], kind: "state", belongs: "computer", change: "no", asOf: 5 }));
   const lists = new WholeLists({ carry: async () => ({ computers: [{ device: beta.device, asOf: 5, entries }] }), changed() {} });
   const got = (await lists.read(beta, [], true))!;
-  expect([got.entries.length, got.entries[0]!.id, got.entries.at(-1)!.id]).toEqual([SETTINGS_ENTRIES_MAX, "settings.partial", `x${SETTINGS_ENTRIES_MAX - 2}`]);
+  expect([got.entries.length, got.entries[0]!.id, got.entries.at(-1)!.id]).toEqual([SETTINGS_WHOLE_MAX, "settings.partial", `x${SETTINGS_WHOLE_MAX - 2}`]);
   expect(Shape.safeParse({ computer: "Beta", device: beta.device, self: false, online: true, entries: got.entries }).success).toBe(true);
 });
 

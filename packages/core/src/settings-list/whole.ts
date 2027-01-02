@@ -2,9 +2,10 @@
 //
 // * **Asked there** (`settings.list`, by the one door, as the cards are: approvals/cards-there.ts) when its settings are read here and it can be reached.
 //   The record's copy answers meanwhile, so nobody waits for it; what was asked stands in the copy's place once it is in, and `settings_changed` says so.
+// * **All of it** (`whole`): one from before that word answers with the 512 entries it always did, and its line says that some are missing.
 // * **Kept in memory alone**, and only while the link is up. Away, older, or with no answer in time: the copy, with its line.
 // * **A change there** is told once to each environment that asked since the last one (`list.changed`): what is open here reads the list again, and that asks.
-import { SETTINGS_ENTRIES_MAX, SettingsEntry, type SettingsRecordEntry } from "@waifucave/moss-protocol";
+import { SETTINGS_WHOLE_MAX, SettingsEntry, type SettingsRecordEntry } from "@waifucave/moss-protocol";
 import { z } from "zod";
 
 /** The row of a list that isn't all of it. */
@@ -25,7 +26,7 @@ const ASK_MS = 30_000, ONCE_MS = 5_000, AGAIN_MS = 150;
 /** After an answer that didn't come, a reader that reads once doesn't wait again for this long. */
 const UNANSWERED_MS = 30_000;
 
-const Answer = z.object({ computers: z.array(z.object({ device: z.string(), asOf: z.number().optional(), entries: z.array(z.unknown()).max(10_000) })).max(64) });
+const Answer = z.object({ computers: z.array(z.object({ device: z.string(), asOf: z.number().optional(), entries: z.array(z.unknown()) })).max(64) });
 const KNOWN = new Set<unknown>(["yes", "confirm", "here", "no"]);
 
 /** Whether a record holds its environment's whole list. One too long leaves out every help first, then entries, which it says. */
@@ -82,9 +83,9 @@ function entriesOf(said: unknown, device: string): { entries: SettingsEntry[]; a
     return p.success ? [p.data] : [];
   });
   // (A later version's may be longer than an answer here holds: what is left out is said.)
-  if (entries.length > SETTINGS_ENTRIES_MAX) {
+  if (entries.length > SETTINGS_WHOLE_MAX) {
     const { rule: _rule, ...line } = limited(true);
-    entries.splice(0, entries.length, { ...line, change: "no", asOf: own.asOf ?? 0 }, ...entries.filter((e) => e.id !== PARTIAL_ID).slice(0, SETTINGS_ENTRIES_MAX - 1));
+    entries.splice(0, entries.length, { ...line, change: "no", asOf: own.asOf ?? 0 }, ...entries.filter((e) => e.id !== PARTIAL_ID).slice(0, SETTINGS_WHOLE_MAX - 1));
   }
   return { entries, ...(own.asOf === undefined ? {} : { asOf: own.asOf }) };
 }
@@ -121,7 +122,7 @@ export class WholeLists {
     let got: ReturnType<typeof entriesOf>, late: ReturnType<typeof setTimeout> | undefined, failed: string | undefined;
     try {
       const said = await Promise.race([
-        this.o.carry?.(c.linkName, "settings.list", { computer: c.linkName }, async () => { w.older = true; return undefined; }),
+        this.o.carry?.(c.linkName, "settings.list", { computer: c.linkName, whole: true }, async () => { w.older = true; return undefined; }),
         new Promise<never>((_done, no) => { late = setTimeout(() => no(new Error("no answer in time")), this.o.askMs ?? ASK_MS); }),
       ]);
       got = entriesOf(said, c.device);

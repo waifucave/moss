@@ -385,7 +385,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   useEffect(() => {
     if (core === undefined) return;
     let live = true;
-    void (core.call as (m: string, p: unknown) => Promise<{ botsRun?: { heldBy?: { kind: string; computer?: string } | null; paused: boolean }; computers?: (Omit<ListedEnvironment, "entries"> & { entries?: ListedEnvironment["entries"] })[] }>)("settings.list", { look: true })
+    void (core.call as (m: string, p: unknown) => Promise<{ botsRun?: { heldBy?: { kind: string; computer?: string } | null; paused: boolean }; computers?: (Omit<ListedEnvironment, "entries"> & { entries?: ListedEnvironment["entries"] })[] }>)("settings.list", { look: true, whole: true })
       .finally(() => { for (const done of listRead.current.splice(0)) done(); })
       .then((r) => {
         if (!live) return;

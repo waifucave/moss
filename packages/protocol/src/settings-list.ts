@@ -171,8 +171,11 @@ export type SettingsRecordEntry = z.infer<typeof SettingsRecordEntry>;
 export const SettingsEntry = z.object({ ...entryFields, change: SettingChange, asOf: Timestamp });
 export type SettingsEntry = z.infer<typeof SettingsEntry>;
 
-/** The most entries one environment's list may have in an answer. */
+/** The most entries of one environment's list in its record, and in the answer to a caller that doesn't ask for the whole list: what an app, a phone or
+ *  an environment from before `whole` takes. */
 export const SETTINGS_ENTRIES_MAX = 512;
+/** The most in the answer to one that does (`settings.list`'s `whole`). */
+export const SETTINGS_WHOLE_MAX = 10_000;
 
 /** One environment's list, as `settings.list` gives it. `older`: its MOSS doesn't take changes from here (update it);
  *  `online: false`: it is off, its last record is shown and nothing on it can be changed. */
@@ -184,7 +187,7 @@ export const SettingsComputerList = z.object({
   older: z.literal(true).optional(),
   /** When it last published its list; absent when no record of it has arrived yet. */
   asOf: Timestamp.optional(),
-  entries: z.array(SettingsEntry).max(SETTINGS_ENTRIES_MAX),
+  entries: z.array(SettingsEntry).max(SETTINGS_WHOLE_MAX),
 });
 export type SettingsComputerList = z.infer<typeof SettingsComputerList>;
 
@@ -311,10 +314,11 @@ export const SETTINGS_LIST_METHODS = {
   settingsList: defineMethod({
     name: "settings.list", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
     chat: "reads",
-    /** `look`: a page of settings is open and shows them. Only then is an environment asked for what its record doesn't hold. */
-    params: z.object({ computer: ComputerName.optional(), look: z.literal(true).optional() }),
+    /** `look`: a page of settings is open and shows them. Only then is an environment asked for what its record doesn't hold. `whole`: the caller takes
+     *  more than `SETTINGS_ENTRIES_MAX` entries of an environment; one that doesn't say so gets that many, with the line that some are missing. */
+    params: z.object({ computer: ComputerName.optional(), look: z.literal(true).optional(), whole: z.literal(true).optional() }),
     result: z.object({ computers: z.array(SettingsComputerList).max(64) }),
-    doc: "Every environment's settings (or one's), each from its own last record (one too long for a record: with `look`, from that environment itself, while it can be reached), with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
+    doc: "Every environment's settings (or one's), each from its own last record (one too long for a record: with `look`, from that environment itself, while it can be reached), with each entry's `change` for this caller and when it was published. At most 512 entries of each, the line `settings.partial` among them where there are more; with `whole`, all of them. A client reads it again after `settings_changed`.",
   }),
   settingsChoices: defineMethod({
     name: "settings.choices", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,

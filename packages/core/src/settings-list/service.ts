@@ -15,7 +15,7 @@
 //   A record that arrives for another environment is told the same way.
 // * A record about environment X that X didn't write is not applied. A record never holds a secret: an entry of kind
 //   `secret` carries only `set`.
-import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, SETTINGS_ENTRIES_MAX, SETTINGS_LIST_METHODS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, type SettingChoice, settingChoiceList, type SettingChoiceList } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, SETTINGS_ENTRIES_MAX, SETTINGS_LIST_METHODS, SETTINGS_WHOLE_MAX, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, type SettingChoice, settingChoiceList, type SettingChoiceList } from "@waifucave/moss-protocol";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { bedrockModelName, bedrockPrice } from "../runtime-sdk/model-plugins/bedrock";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleName, claudeOnGooglePrice } from "../runtime-sdk/model-plugins/google-cloud";
@@ -81,6 +81,8 @@ export const SETTINGS_RECORD_MAX_BYTES = 60 * 1024;
 
 /** The most the other environments' whole lists may have in one answer to a phone. */
 const PHONE_WHOLES_MAX_BYTES = 2 * 1024 * 1024;
+/** And how much of its own environment's list, past the first entries. */
+const PHONE_OWN_MAX_BYTES = 1024 * 1024;
 
 /** Changes come several at a time, and a phone's Settings read again at each: the reads just after the one that was theirs are theirs too. */
 const PHONE_AGAIN_MS = 3_000;
@@ -122,11 +124,15 @@ function priority(id: string): number {
   return id.startsWith("bot:") ? 1 : 0;
 }
 
-function firstSettings(own: OwnSetting[]): OwnSetting[] {
-  if (own.length <= SETTINGS_ENTRIES_MAX) return own;
-  const kept = new Set([...own].sort((a, b) => priority(a.entry.id) - priority(b.entry.id)).slice(0, SETTINGS_ENTRIES_MAX - 1));
-  return [{ entry: limited(false) }, ...own.filter(o => kept.has(o))];
+/** The entries that go to who takes no more than `most`, in their order, under the line that there are more. */
+function firstSettings<T extends { id: string }>(own: readonly T[], line: T, most = SETTINGS_ENTRIES_MAX): readonly T[] {
+  if (own.length <= most) return own;
+  const all = own.filter((e) => e.id !== PARTIAL_ID);
+  const kept = new Set([...all].sort((a, b) => priority(a.id) - priority(b.id)).slice(0, most - 1));
+  return [line, ...all.filter((e) => kept.has(e))];
 }
+/** That line as a caller reads it. */
+const cutLine = (asOf: number): SettingsEntry => { const { rule: _rule, ...line } = limited(false); return { ...line, change: "no", asOf }; };
 
 /** A record's entries, each that parses; one that doesn't (a newer MOSS's) is skipped, never the whole record. */
 export function recordEntries(text: string): SettingsRecordEntry[] {
@@ -248,12 +254,13 @@ export class SettingsList {
     if (this.#wholes.drop(device) && c !== undefined) this.#changedThere(c.name, []);
   }
 
-  /** This environment's own list, for another of the person's (`settings.list` from there): its own alone, and a word when it changes. */
-  async listFor(device: string): Promise<SettingsComputerList[]> {
+  /** This environment's own list, for another of the person's (`settings.list` from there): its own alone, and a word when it changes. `cut`: that one
+   *  didn't say that it takes all of a long one. */
+  async listFor(device: string, cut = false): Promise<SettingsComputerList[]> {
     // (Built first: what was still to be taken is in the answer, and no change after it.)
     await this.#read();
     this.#askers.add(device);
-    return this.list({ kind: "peer", device }, this.#self().name);
+    return this.list({ kind: "peer", device }, this.#self().name, false, cut);
   }
 
   #tellAskers(): void {
@@ -326,14 +333,11 @@ export class SettingsList {
   }
 
   #take(own: OwnSetting[]): void {
-    const all: string[] = [];
     const shown = new Map<string, { text: string; entry: SettingsRecordEntry }>();
     const ids: string[] = [];
-    // This environment's own apps and phones read every entry, as many as an answer may hold. The cap is the record's alone, which goes to the others.
-    const visible = firstSettings(own);
-    for (const o of visible) {
+    // This environment's own apps and phones read every entry, and another environment that asks for them. The caps are the record's, which goes to the others.
+    for (const o of own.length > SETTINGS_WHOLE_MAX ? [{ entry: limited(false) }, ...own.slice(0, SETTINGS_WHOLE_MAX - 1)] : own) {
       const t = JSON.stringify(o.entry);
-      all.push(t);
       // As the record reads back; one unchanged since last time was checked then.
       const before = this.#shown.get(o.entry.id);
       const entry = before?.text === t ? before.entry : SettingsRecordEntry.safeParse(JSON.parse(t)).data;
@@ -343,7 +347,7 @@ export class SettingsList {
     }
     for (const id of this.#shown.keys()) if (!shown.has(id)) ids.push(id);
     this.#shown = shown;
-    const texts = this.#fitting(all, visible);
+    const texts = this.#fitting(firstSettings(own.map((o) => o.entry), limited(false)));
     const text = `[${texts.join(",")}]`;
     const changed = text !== this.#ownText;
     // A local value can change outside the part that fits in the record.
@@ -358,14 +362,15 @@ export class SettingsList {
   }
 
   /** Old readers take the same array of ordinary entries, including a read-only notice if the list still doesn't fit without help. */
-  #fitting(all: string[], own: readonly OwnSetting[]): string[] {
+  #fitting(own: readonly SettingsRecordEntry[]): string[] {
+    const all = own.map((e) => JSON.stringify(e));
     const sizeOf = (texts: readonly string[]): number => texts.reduce((n, t) => n + bytes(t) + 1, 2);
     if (sizeOf(all) <= SETTINGS_RECORD_MAX_BYTES) return all;
-    const short = all.map((_, i) => { const { help: _help, ...rest } = own[i]!.entry; return JSON.stringify(rest); });
+    const short = all.map((_, i) => { const { help: _help, ...rest } = own[i]!; return JSON.stringify(rest); });
     if (sizeOf(short) <= SETTINGS_RECORD_MAX_BYTES) return short;
     const notice = JSON.stringify(limited(true));
     let remaining = SETTINGS_RECORD_MAX_BYTES - 2 - bytes(notice);
-    const rows = short.map((t, i) => ({ t, i, cost: bytes(t) + 1, id: own[i]!.entry.id })).filter(r => r.id !== PARTIAL_ID);
+    const rows = short.map((t, i) => ({ t, i, cost: bytes(t) + 1, id: own[i]!.id })).filter(r => r.id !== PARTIAL_ID);
     const kept = rows.sort((a, b) => priority(a.id) - priority(b.id) || a.cost - b.cost).filter(r => {
       if (r.cost > remaining) return false;
       remaining -= r.cost;
@@ -404,8 +409,9 @@ export class SettingsList {
     return { rows, others };
   }
 
-  /** Every environment's list (or one's), for this caller. `look`: a page of settings is open and shows it. */
-  async list(caller: SettingsCaller, computer?: string, look = false): Promise<SettingsComputerList[]> {
+  /** Every environment's list (or one's), for this caller. `look`: a page of settings is open and shows it. `cut`: the caller is a program that may be from
+   *  before lists of more than `SETTINGS_ENTRIES_MAX` entries, and didn't say that it takes one. */
+  async list(caller: SettingsCaller, computer?: string, look = false, cut = false): Promise<SettingsComputerList[]> {
     const want = computer === undefined ? undefined : this.#find(computer);
     const { rows, others } = want?.self === true ? { rows: [], others: [] } : this.#others(want?.device);
     // The terminal and a tool name one environment, or read once: they hear no change.
@@ -429,22 +435,29 @@ export class SettingsList {
     if (self !== undefined && (want === undefined || want.self)) {
       await this.#read();
       const asOf = this.#o.recordTime?.(self.device) ?? this.#publishedAt;
-      out.push({ computer: self.name, device: self.device, self: true, online: true, asOf, entries: [...this.#shown.values()].map(({ entry }) => entryFor(entry, caller, asOf)) });
+      out.push({ computer: self.name, device: self.device, self: true, online: true, asOf, entries: this.#taken([...this.#shown.values()].map(({ entry }) => entryFor(entry, caller, asOf)), asOf, cut || (caller.kind === "phone" && this.#shownBytes() > PHONE_OWN_MAX_BYTES)) });
     }
     // A phone takes one answer of at most 4 MiB, or none of it: what goes past this shows as its copy there. What it already showed whole comes first.
     let room = caller.kind === "phone" ? PHONE_WHOLES_MAX_BYTES : Infinity;
     const had = phone?.whole ?? new Set<string>();
     for (const { row, whole } of asked.sort((a, b) => Number(had.has(b.row.device)) - Number(had.has(a.row.device)))) {
       const w = await whole;
-      if (w === undefined || w.bytes > room) { had.delete(row.device); continue; }
-      room -= w.bytes;
+      if (w === undefined) { had.delete(row.device); continue; }
+      let entries = this.#taken(w.entries, w.asOf ?? 0, cut), size = entries === w.entries ? w.bytes : bytes(JSON.stringify(entries));
+      // (Too long for a phone as a whole: the first of it, where those fit.)
+      if (size > room && entries === w.entries && entries.length > SETTINGS_ENTRIES_MAX) { entries = this.#taken(w.entries, w.asOf ?? 0, true); size = bytes(JSON.stringify(entries)); }
+      if (size > room) { had.delete(row.device); continue; }
+      room -= size;
       had.add(row.device);
-      row.entries = w.entries;
+      row.entries = entries;
       if (w.asOf !== undefined) row.asOf = w.asOf;
     }
     const order = new Map(this.#o.computers().map((c, i) => [c.device, i]));
     return [...out, ...rows].sort((a, b) => (order.get(a.device) ?? 0) - (order.get(b.device) ?? 0));
   }
+
+  #taken(entries: SettingsEntry[], asOf: number, cut: boolean): SettingsEntry[] { return cut && entries.length > SETTINGS_ENTRIES_MAX ? [...firstSettings(entries, cutLine(asOf))] : entries; }
+  #shownBytes(): number { let n = 0; for (const { text } of this.#shown.values()) n += bytes(text); return n; }
 
   #find(name: string): SettingsComputer {
     const want = name.toLowerCase();

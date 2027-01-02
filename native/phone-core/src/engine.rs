@@ -3500,6 +3500,9 @@ pub fn settings_entry(v: &Value) -> Option<SettingsEntry> {
     })
 }
 
+/// The most entries of one environment's list, as the protocol has it (`SETTINGS_WHOLE_MAX`).
+const SETTINGS_WHOLE_MAX: usize = 10_000;
+
 pub fn settings_computer(v: &Value) -> Option<SettingsComputerList> {
     let computer = value(v, "computer", 63)?;
     let device = value(v, "device", 64)?;
@@ -3512,7 +3515,7 @@ pub fn settings_computer(v: &Value) -> Option<SettingsComputerList> {
         online,
         older: boolean(v, "older").unwrap_or(false),
         as_of: int(v, "asOf"),
-        entries: arr(v, "entries").iter().filter_map(settings_entry).take(512).collect(),
+        entries: arr(v, "entries").iter().filter_map(settings_entry).take(SETTINGS_WHOLE_MAX).collect(),
     })
 }
 
@@ -3587,9 +3590,9 @@ pub async fn settings_list(c: &impl Caller, computer: Option<String>) -> Result<
 }
 
 /// `settings.list` for a page of settings that is open (`look`): the engine then asks the other environments for what their records don't hold, and
-/// says `settings_changed` when it is in. An older engine answers as without it.
+/// says `settings_changed` when it is in. `whole`: this phone takes more than 512 entries of an environment. An older engine answers as without either.
 pub async fn settings_look(c: &impl Caller) -> Result<Vec<SettingsComputerList>, CoreError> {
-    settings_list_of(&c.call_json("settings.list", json!({ "look": true })).await?)
+    settings_list_of(&c.call_json("settings.list", json!({ "look": true, "whole": true })).await?)
 }
 
 /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
