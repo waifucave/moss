@@ -7,7 +7,8 @@
 // * each viewer has its own ack window and write backlog, as the browser's tab streams do (`browser/stream.ts`): a viewer
 //   that falls behind has deltas dropped and waits for a keyframe, a viewer that catches up asks for one, and a viewer's
 //   ack with flags bit 0 asks for one at once. A slow viewer never holds back a fast one: the helper is told a frame
-//   ack with flags bit 0 asks for one at once. A slow viewer never holds back a fast one: the helper is told a frame
+//   arrived when the FIRST viewer that was sent it says so (or at once when no viewer was sent it), and its bitrate
+//   ceiling is the lowest any viewer can take;
 // * a viewer's input arrives on its `screen.control` link stream, in display points, and goes to the helper in global
 //   points; the helper's cursor events go back the same way;
 // * the capture stops when its last viewer leaves, its link goes down or its device is revoked, and the helper is shut
