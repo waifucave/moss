@@ -773,7 +773,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     outputs.macos_legs = rest.outputs.macos_legs || reach.has("macos");
     // (the installers do not run for every edit of ci.yml, NARROW_GLOBAL: an edit of their own job does run them)
     if ([...reach].some((id) => id === "installers" || id.startsWith("installers-"))) areas.installers = true;
-    const off = rest.mac.off.filter((o) => !reach.has(o === "mount" ? "mount-tests" : o === "macos-legs" ? "macos" : o)).filter((o) => o !== "macos-legs" || !areas.link);
+    const off = rest.mac.off.filter((o) => !reach.has(o === "mount" ? "mount-tests" : o === "macos-legs" ? "macos" : o === "app-half" ? "machine-app-mac" : o)).filter((o) => o !== "macos-legs" || !areas.link);
     const macUnits = new Set([...rest.mac.units, ...(reach.has("acceptance") ? STANDING_MAC_UNITS : []), ...(reach.has("acceptance-packaged") ? ["computers"] : [])]);
     return { areas, outputs, units: list, mac: { off, units: list.filter((u) => macUnits.has(u)) }, left, mode: "full", fullWhy };
   }

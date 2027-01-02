@@ -75,6 +75,10 @@ describe("CI's own definition, a selection script or a lockfile", () => {
     expect(job(acceptance, "acceptance")!.macos).toBe(STANDING_MAC_UNITS.length);
     const macos = own([CI], edited("name: macOS (core, cli, scripts, verify, link)", "name: macOS (core, cli, scripts, verify and link)"));
     expect(job(macos, "macos")!.macos).toBe(3);
+    // The machine's two halves on a Mac: an edit of the apps' own starts it alone, one of the steps they share starts both.
+    const half = own([CI], edited("name: ${{ matrix.target }} (app)", "name: ${{ matrix.target }} (the apps)"));
+    expect(macs(half)).toEqual([["machine-app-mac", 1], ["parity-mac", 1]]);
+    expect(macs(own([CI], edited("run: bun scripts/workspaces.ts run test", "run: bun scripts/workspaces.ts  run test")))).toEqual([["machine", 1], ["machine-app-mac", 1], ["parity-mac", 1]]);
   });
 
   test("what every job shares changed, or the texts can't be compared: every Mac job, as before", () => {
