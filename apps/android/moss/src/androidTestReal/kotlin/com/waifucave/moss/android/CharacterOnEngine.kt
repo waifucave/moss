@@ -156,7 +156,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         fun step(what: String) { Log.i("MossE2E", "long chat, step: $what") }
         /** A swipe as a screen's glass gives it: where the finger is, every 8 ms by the glass's own clock, whether or not the app is ready for it. (Not `input swipe`: that one makes its next place only once
          *  the app is through with the last. Where a frame takes more than 40 ms, and here one in two does, the last place is so old as the finger leaves that it counts as
-         *  a finger that had stopped, and the list stands at once. So it was in 105 of its 181 swipes, and in none of a finger's 120; what was counted was how many of them ran on.) */
+         *  a finger that had stopped, and the list stands at once. So it was in 105 of its 181 swipes, and in none of a finger's 720 with half a second after each; what was counted was how many of them ran on.) */
         fun finger(ms: Int = 120) {
             val down = SystemClock.uptimeMillis()
             fun touch(action: Int, at: Long, y: Float) { val e = MotionEvent.obtain(down, at, action, middle.toFloat(), y, 0); e.source = InputDevice.SOURCE_TOUCHSCREEN; check(ui.injectInputEvent(e, false)) { "the touch wasn't taken" }; e.recycle() }
@@ -167,7 +167,8 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             }
             touch(MotionEvent.ACTION_UP, down + ms, low.toFloat())
         }
-        // (Long enough that the list runs on for a while before the next one: a flick of this length takes it 0.7 to 1 s.)
+        // (Half a second after each, so that every one has room to run on. With a quarter, the slowest runner, whose frames take 0.3 s, had none for two of them; the app's own kinds
+        // went 66 to 182 steps then, over the 60 that are asked, and only the 3D one moving on against the app's choice fewer, 40 to 59.)
         fun back(times: Int) = repeat(times) { finger(); SystemClock.sleep(500) }
         fun head() = find("the top of the chat") { it.contentDescription?.toString() == name || it.text?.toString() == name }
         fun stands(says: String?, at: String) { if (says != null) find("her at the top, $at ($says)", 120_000) { it.stateDescription?.toString() == says } }

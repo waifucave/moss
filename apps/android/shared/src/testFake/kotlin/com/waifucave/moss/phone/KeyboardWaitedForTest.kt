@@ -5,22 +5,30 @@ import android.view.WindowInsets
 import android.view.WindowInsetsAnimationController
 import android.view.WindowInsetsAnimationControlListener
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import com.waifucave.moss.phone.ui.bringsKeyboardBack
 import com.waifucave.moss.phone.ui.keyboardFollowsFinger
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,6 +66,26 @@ class KeyboardWaitedForTest {
         open = false
         compose.waitForIdle()
         theSystemGivesItUp()
+    }
+
+    /** A press on the box while the system is still putting the keyboard away may be lost to it: the keyboard is asked for again, and only for a box that has the focus. */
+    @Test fun aPressThatBroughtNoKeyboardAsksForItAgain() {
+        var shows = 0
+        var focused by mutableStateOf(true)
+        val keyboard = object : SoftwareKeyboardController { override fun show() { shows++ }; override fun hide() {} }
+        compose.setContent { CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) { Box(Modifier.size(100.dp).bringsKeyboardBack(focused).testTag("box")) } }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun press() { compose.onNodeWithTag("box").performTouchInput { click() }; compose.mainClock.advanceTimeBy(100) }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals("nobody pressed", 0, shows)
+        press(); compose.mainClock.advanceTimeBy(300)
+        assertEquals("the system has its time first", 0, shows)
+        compose.mainClock.advanceTimeBy(5_000)
+        assertEquals("twice, and then no more", 2, shows)
+        focused = false
+        press(); compose.mainClock.advanceTimeBy(5_000)
+        assertEquals("the person went on to something else", 2, shows)
     }
 
     /** Someone else asks for the keyboard, and the system gives the waiting question up. */

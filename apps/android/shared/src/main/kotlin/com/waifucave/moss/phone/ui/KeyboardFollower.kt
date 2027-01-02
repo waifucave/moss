@@ -14,10 +14,19 @@ import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.splineBasedDecay
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets as LayoutInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -27,8 +36,11 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -40,13 +52,36 @@ internal val LocalKeyboardFollower = staticCompositionLocalOf<KeyboardFollower?>
 internal fun Modifier.keyboardFollowsFinger(open: Boolean, follower: KeyboardFollower? = rememberKeyboardFollower(open)): Modifier =
     if (follower == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) this else nestedScroll(follower)
 
-/** The box is pressed while the keyboard is on its way out: it comes back. */
+/**
+ * The box is pressed and the keyboard comes, also where it is just going. One that the app itself moves turns round. And one the system puts away may be late with that: Android 11
+ * took the going for the last word, and the box stood there with the focus ([focused]) and no keyboard until it was tapped again. So where none has come half a second after the
+ * press, it is asked for once more.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun Modifier.bringsKeyboardBack(): Modifier {
+internal fun Modifier.bringsKeyboardBack(focused: Boolean): Modifier {
     val follower = LocalKeyboardFollower.current
-    if (follower == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return this
-    return pointerInput(follower) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); follower.wanted() } }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val up by rememberUpdatedState(LayoutInsets.isImeVisible)
+    val has by rememberUpdatedState(focused)
+    var presses by remember { mutableIntStateOf(0) }
+    LaunchedEffect(presses) {
+        // (A keyboard that is up as the box is pressed is there, and where the finger pulls it down next it is to go.)
+        if (presses == 0 || up) return@LaunchedEffect
+        repeat(2) {
+            if (withTimeoutOrNull(KEYBOARD_COMES_MS) { snapshotFlow { up }.first { it } } != null || !has) return@LaunchedEffect
+            keyboard?.show()
+        }
+    }
+    return pointerInput(follower) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) follower?.wanted()
+            presses++
+        }
+    }
 }
+private const val KEYBOARD_COMES_MS = 500L
 
 @Composable
 internal fun rememberKeyboardFollower(open: Boolean): KeyboardFollower? {

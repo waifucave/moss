@@ -178,7 +178,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         ) { Icon(MossIcon.Plus.vector, null, tint = c.text, modifier = Modifier.size(24.dp).alpha(if (pickerOpen) 0f else 1f)) }
     }
     val field: @Composable (Modifier) -> Unit = { m ->
-        Box(m.bringsKeyboardBack(), contentAlignment = Alignment.CenterStart) {
+        Box(m.bringsKeyboardBack(focused), contentAlignment = Alignment.CenterStart) {
             if (model.draft.isEmpty()) FadingText(hint, style = if (twoRow) MossType.body else MossType.chat, color = if (twoRow) c.secondary else c.quiet, maxLines = 2, modifier = Modifier.fillMaxWidth().testTag("composer-hint"),
                 textAlign = if (expanded) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.Center)
             BasicTextField(
