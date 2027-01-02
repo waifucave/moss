@@ -73,7 +73,8 @@ final class Leg {
     let kind: Kind, enc: Encoder, dec = Decoder()
     var seen: CVPixelBuffer?
     var encMs: [Double] = [], decMs: [Double] = [], bytes: [Int] = [], dropped = 0, held = 0, failed = 0
-    var close: [Close] = []
+    /// What the viewer sees beside what the screen shows then, and only for the pictures that came.
+    var close: [Close] = [], came: [Close] = []
     init?(_ k: Kind, w: Int, h: Int, kbps: Int, fps: Int) {
         kind = k
         do { enc = try Encoder(k, width: w, height: h, kbps: kbps, fps: fps) } catch { say("\(k.name): can't be made: \((error as NSError).code)"); return nil }
@@ -176,7 +177,7 @@ func measure(_ names: [String], _ only: [String]) {
                     let pb = camera.picture(scene, i * every)
                     last = pb
                     for l in legs { l.take(pb, us: Int64(i) * 1_000_000 / Int64(s.fps), key: i == 0 || i == ask) }
-                    if i >= 10, i < ask, i % 3 == 0 { for l in legs { l.close.append(compare(pb, l.seen!, text: text)) } }
+                    if i >= 10, i < ask, i % 3 == 0 { for l in legs { let c = compare(pb, l.seen!, text: text); l.close.append(c); if l.bytes[i] > 0 { l.came.append(c) } } }
                     if name != "game", i == ask / 2 || i == ask - 1 { read("\(tag) picture=\(i)", legs, pb, text) }
                     if [ask - 1, ask, ask + 1, ask + 5, count - 1].contains(i) { for l in legs { say("\(tag) \(l.kind.name) around_key=\(i - ask) bytes=\(l.bytes[i]) \(words(compare(pb, l.seen!, text: text)))") } }
                     if pictured, i == ask - 1 { cutOuts("\(tag) moving".replacingOccurrences(of: " ", with: "_"), pb, legs, text) }
@@ -184,7 +185,7 @@ func measure(_ names: [String], _ only: [String]) {
                 for l in legs {
                     let n = l.bytes[10..<ask], went = Double(n.reduce(0, +)) * 8 * Double(s.fps) / Double(n.count) / 1000
                     let d = n.map(Double.init)
-                    say("\(tag) \(l.kind.name) moving kbps=\(f(went, 0)) \(words(average(l.close))) worst_tenth_text_ssim=\(f(part(l.close.map(\.textSsim), 0.1), 4)) bytes_p50=\(f(part(d, 0.5), 0)) bytes_p95=\(f(part(d, 0.95), 0)) bytes_max=\(f(d.max() ?? 0, 0)) dropped=\(l.dropped) held=\(l.held) failed=\(l.failed) first_key=\(l.bytes[0]) asked_key=\(l.bytes[ask]) encode_ms=\(f(part(l.encMs, 0.5), 1))/\(f(part(l.encMs, 0.95), 1)) decode_ms=\(f(part(l.decMs, 0.5), 1))/\(f(part(l.decMs, 0.95), 1)) decoder_held=\(l.dec.held) decoder_errors=\(l.dec.errors)")
+                    say("\(tag) \(l.kind.name) moving kbps=\(f(went, 0)) pictures_a_second=\(f(Double(n.filter { $0 > 0 }.count) * Double(s.fps) / Double(n.count), 1)) \(words(average(l.close))) came_text_psnr=\(f(average(l.came).textPsnr)) came_text_ssim=\(f(average(l.came).textSsim, 4)) worst_tenth_text_ssim=\(f(part(l.close.map(\.textSsim), 0.1), 4)) bytes_p50=\(f(part(d, 0.5), 0)) bytes_p95=\(f(part(d, 0.95), 0)) bytes_max=\(f(d.max() ?? 0, 0)) dropped=\(l.dropped) held=\(l.held) failed=\(l.failed) first_key=\(l.bytes[0]) asked_key=\(l.bytes[ask]) encode_ms=\(f(part(l.encMs, 0.5), 1))/\(f(part(l.encMs, 0.95), 1)) decode_ms=\(f(part(l.decMs, 0.5), 1))/\(f(part(l.decMs, 0.95), 1)) decoder_held=\(l.dec.held) decoder_errors=\(l.dec.errors)")
                 }
                 if name == "code-scroll" || name == "web-scroll", let pb = last {
                     for l in legs { var us = Int64(count) * 1_000_000 / Int64(s.fps); still(tag, l, pb, text: text, kbps: s.kbps, us: &us, first: l.bytes.last ?? 0) }

@@ -14,6 +14,8 @@ struct Kind {
     let profile: CFString
     var lowLatency = true
     var encoderID: String? = nil
+    /// The helper sets DataRateLimits too: at most a second's bits in any second.
+    var limit = true
 }
 
 let kinds: [String: Kind] = [
@@ -22,6 +24,8 @@ let kinds: [String: Kind] = [
     "h264-main": Kind(name: "h264-main", codec: kCMVideoCodecType_H264, profile: kVTProfileLevel_H264_Main_AutoLevel),
     "h264-high": Kind(name: "h264-high", codec: kCMVideoCodecType_H264, profile: kVTProfileLevel_H264_High_AutoLevel),
     "h264-chigh": Kind(name: "h264-chigh", codec: kCMVideoCodecType_H264, profile: kVTProfileLevel_H264_ConstrainedHigh_AutoLevel),
+    "h264-base-free": Kind(name: "h264-base-free", codec: kCMVideoCodecType_H264, profile: kVTProfileLevel_H264_Baseline_AutoLevel, limit: false),
+    "h264-high-free": Kind(name: "h264-high-free", codec: kCMVideoCodecType_H264, profile: kVTProfileLevel_H264_High_AutoLevel, limit: false),
     "hevc": Kind(name: "hevc", codec: kCMVideoCodecType_HEVC, profile: kVTProfileLevel_HEVC_Main_AutoLevel),
 ]
 
@@ -73,7 +77,7 @@ final class Encoder {
 
     func setBitrate(_ kbps: Int) {
         status["bitrate"] = VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: kbps * 1000))
-        status["data_rate_limit"] = VTSessionSetProperty(session, key: kVTCompressionPropertyKey_DataRateLimits, value: [NSNumber(value: kbps * 1000 / 8), NSNumber(value: 1)] as CFArray)
+        if kind.limit { status["data_rate_limit"] = VTSessionSetProperty(session, key: kVTCompressionPropertyKey_DataRateLimits, value: [NSNumber(value: kbps * 1000 / 8), NSNumber(value: 1)] as CFArray) }
     }
 
     func encode(_ pb: CVPixelBuffer, atUs us: Int64, key: Bool) -> Outcome {
